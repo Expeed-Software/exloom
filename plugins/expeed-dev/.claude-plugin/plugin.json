@@ -1,0 +1,8 @@
+{
+  "name": "expeed-dev",
+  "version": "1.0.0-rc.1",
+  "description": "Expeed Software's team-oriented development workflow plugin — discipline, handoff, knowledge capture for teams of any size",
+  "author": {
+    "name": "Expeed Software"
+  }
+}
