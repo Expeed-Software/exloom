@@ -34,6 +34,7 @@ These skills cover the primary development loop — the work itself.
 | `expeed-dev:verification-before-completion` | Before claiming any work is done, fixed, or passing. |
 | `expeed-dev:requesting-review` | When implementation is complete and needs a human reviewer. |
 | `expeed-dev:reviewing-code` | When reviewing someone else's code — PR review, pairing, or audit. |
+| `expeed-dev:test-driven-development` | When implementing any feature or bugfix — write failing test first, minimal code, refactor. |
 
 ### Handoff
 
@@ -69,7 +70,7 @@ When multiple skills could apply, use this priority:
 1. **Process skills** — if there is a bug or open-ended creative problem, start here.
    - `systematic-debugging` (bug present) → `brainstorming` (creative problem)
 2. **Workflow skills** — if the work is defined, plan it or execute the plan.
-   - `writing-plans` (need a plan) → `executing-plans` (plan exists)
+   - `writing-plans` (need a plan) → `executing-plans` (plan exists) → `test-driven-development` (during implementation)
 3. **Review skills** — whenever work crosses a boundary (person-to-person, stage-to-stage).
    - `reviewing-plans` → `reviewing-code` → `auditing-plan-fidelity`
 4. **Supporting skills** — context, setup, and organizational hygiene.
@@ -82,15 +83,15 @@ If two skills at the same priority level both apply, invoke the one that gates t
 ### Solo path (one person owns the full cycle)
 
 ```
-brainstorming → writing-plans → executing-plans → verification-before-completion → requesting-review
+brainstorming → writing-plans → executing-plans (with TDD) → verification-before-completion → requesting-review
 ```
 
-Even solo work produces handoff-ready plans. Future-you is a different person. Code review still happens at the end — the reviewer is the team.
+Even solo work produces handoff-ready plans. Future-you is a different person. Use `test-driven-development` during execution for any task with business logic. Code review still happens at the end — the reviewer is the team.
 
 ### Team path (work crosses person boundaries)
 
 ```
-brainstorming → writing-plans → reviewing-plans → [assign to executor] → executing-plans → auditing-plan-fidelity → reviewing-code
+brainstorming → writing-plans → reviewing-plans → [assign to executor] → executing-plans (with TDD) → auditing-plan-fidelity → reviewing-code
 ```
 
 The handoff point is between `reviewing-plans` and `executing-plans`. The plan is the contract. The executor does not modify the plan without logging a deviation and getting approval from the author.

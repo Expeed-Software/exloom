@@ -7,76 +7,294 @@ description: Use when you have a written plan to execute — runs tasks in order
 
 ## Overview
 
-Executing plans is disciplined execution of a written plan. The plan is the contract. The executor's job is to fulfill the contract — not to improve it, reinterpret it, or take shortcuts through it.
+Execution is not implementation. Implementation is writing code. Execution is following a plan while writing code. The difference is discipline. Anyone can write code that solves a problem. The hard part is writing code that solves the problem in the way the team agreed upon, documented, and will later audit against. This skill exists because the gap between "I built it" and "I built what we planned" is where teams lose trust, context, and time.
 
-This skill works whether you wrote the plan or are picking it up from someone else. The rules are the same in both cases. The defining rule: **flag deviations, don't improvise.**
+The defining rule: **flag deviations, don't improvise.** When reality diverges from the plan — a file has moved, a dependency behaves differently, a pattern in the codebase contradicts the plan's assumption — the correct response is to log the deviation and pause. Not to figure it out. Not to pick the option that seems reasonable. Log it, describe it precisely, and wait for the author to decide. The executor's judgment is not the issue. The issue is that unlogged decisions are invisible decisions, and invisible decisions cannot be reviewed, audited, or learned from.
 
-When reality diverges from what the plan says — a file has moved, a test fails in an unexpected way, a dependency is missing — the correct response is to log the deviation and pause. Not to figure it out and keep going. Unlogged improvisation during execution is the primary source of plan-reality gaps that `expeed-dev:auditing-plan-fidelity` exists to catch.
+Why this matters for teams: unlogged improvisation creates drift. The code stops matching the plan. The reviewer reads the plan expecting one thing and finds another. Future developers reading the plan to understand why a decision was made get a false picture. Over time, plans become documents nobody trusts because "the code always ends up different anyway." That erosion of trust is expensive. It means every plan requires more oversight, every review takes longer, and institutional knowledge degrades. Disciplined execution is what makes plans worth writing in the first place.
 
-The team benefit: when execution is disciplined and deviations are logged, the plan document becomes a history of what was decided vs. what actually happened. Future developers can read it to understand why the code is the way it is. That context is otherwise lost.
+This skill works whether you wrote the plan yourself or picked it up from someone else. The rules are identical. In fact, executing someone else's plan is the better test of execution discipline — you cannot fall back on "I know what I meant." You only have what the plan says. When a team of 200+ developers operates this way, plans become reliable contracts. Anyone can pick up anyone else's plan and execute it with confidence that the result will match the author's intent — because the process enforces it.
 
-## Before Starting
+## Process
 
-Do not begin execution until all of these are true:
+### Before Starting
 
-- [ ] **Read the plan in full.** Do not start at step 1 without reading to the end. Step 8 may constrain how you do step 2. An edge case at the bottom may be relevant to a decision you'll make in the first task.
-- [ ] **Confirm the plan is unambiguous.** If any task is unclear, has a "TBD" in a file path, or uses language like "appropriate" or "relevant" without specifics — the plan is not ready for execution. Stop. Return it to the author with the specific ambiguities listed.
-- [ ] **Confirm environment readiness.** Does the development environment match what the plan assumes? Required tools installed, dependencies present, database accessible, test suite passing before any changes? Establish a clean baseline before touching anything.
-- [ ] **Refuse to start on an ambiguous plan.** It is not the executor's job to resolve author-level ambiguity. If the plan has gaps, the author needs to close them. Starting anyway produces improvised execution that cannot be audited or reproduced.
+Do not begin execution until all four preconditions are satisfied. Skipping any of them is how execution goes sideways in the first hour. These are not optional hygiene steps — they are the foundation that makes disciplined execution possible. An executor who starts without reading the full plan is guessing. An executor who starts on an ambiguous plan is improvising. Neither produces auditable work.
 
-## During Execution
+**1. Read the plan in full.**
 
-- **One step at a time.** Complete and validate each task before starting the next. Do not parallelize tasks unless the plan explicitly says they can run in parallel.
-- **Mark checkboxes as complete.** Update the plan document as you go. Each completed task gets a checkbox. This makes it possible to resume a partially executed plan and to audit what was done.
-- **Read sibling files before writing new code.** Before implementing a task that creates or modifies a file, read the surrounding files in the same module. Match naming conventions, error handling patterns, logging patterns, and code organization. Brownfield discipline applies during execution, not just during planning.
-- **Run the validation step after each task.** Every task in a well-written plan has a validation step. Run it. If it fails, do not proceed to the next task. Log a deviation and pause.
-- **When reality diverges from the plan, log a deviation and pause.** Do not work around it silently. Do not decide that what you found is close enough. Log it (see format below) and get guidance before continuing.
+Read from the first task to the last, including acceptance criteria, edge cases, and any appendix. Do not start at task 1 without reading to the end. Step 8 may constrain how you approach step 2. An edge case documented at the bottom may invalidate an assumption you would otherwise make in the first task. Reading the plan in full takes minutes. Recovering from a wrong assumption takes hours.
+
+Bad pattern: "I'll read each task as I get to it." This produces locally correct, globally incoherent execution. You build task 3 in a way that makes task 7 impossible, then have to rework.
+
+**2. Confirm the plan is unambiguous.**
+
+Every task must have a concrete action and a concrete validation step. If any task contains "TBD", vague file paths, language like "appropriate" or "as needed" without specifics, or references to decisions not yet made — the plan is not ready for execution. Return it to the author with the specific ambiguities listed. Do not interpret ambiguity charitably. "Update the relevant service" is not a task. Which service? What update? The plan must say.
+
+Bad pattern: "I think I know what they mean." Maybe you do. But the deviation log exists precisely because what you think they mean and what they actually mean diverge often enough to matter.
+
+**3. Verify environment readiness.**
+
+Before touching any code, confirm the development environment matches what the plan assumes. Required tools installed at the expected versions. Dependencies resolved. Database accessible and migrated. Test suite passing with zero changes. This establishes a clean baseline. If tests are already failing before you start, you need to know that now — not after you have made changes and cannot tell which failures are yours.
+
+Bad pattern: "I'll set up as I go." This interleaves environment issues with execution issues. When a test fails, you cannot tell if it is your change or a missing dependency. Separate the concerns.
+
+**4. Refuse to start on an ambiguous plan.**
+
+This is not the executor's job to resolve. If the plan has gaps, the author needs to close them. Starting execution on an ambiguous plan produces improvised execution that cannot be audited, cannot be reproduced, and teaches the team that plans do not need to be precise. Sending the plan back is not a failure — it is quality enforcement.
+
+Bad pattern: "I'll just make reasonable assumptions and note them." This sounds responsible but produces the same outcome as improvisation — the code diverges from the plan, and the reviewer has to reverse-engineer which parts are plan and which parts are assumption.
+
+### During Execution — Per Task
+
+For each task in the plan, follow this cycle exactly. Do not skip steps. Do not reorder them. The cycle is designed so that each step prevents a specific class of execution error — reading validation first prevents scope drift, reading siblings prevents pattern violations, and logging deviations prevents invisible decisions.
+
+**1. Read the task AND its validation step before writing any code.**
+
+Understanding what "done" looks like before you start prevents gold-plating and under-delivery equally. If the validation step says "returns 404 for missing resources," you know the scope before you write a line. If the validation step is missing or vague, that is a deviation — log it before proceeding. Pay attention to the validation's specificity: does it check a status code? A response body shape? A side effect in the database? A log entry? These details define what you actually need to build.
+
+Bad pattern: "I'll figure out validation after I build it." This inverts the relationship. The validation step defines the task's scope. Building first and validating second means you built to your interpretation, not to the plan's specification. You end up with code that works but does not satisfy the validation, then you retrofit — which is rework disguised as progress.
+
+**2. Read sibling files in the same module.**
+
+Before creating or modifying a file, read the surrounding files. Match naming conventions, error handling patterns, logging patterns, import ordering, and code organization. The plan may say "create a rate limiter middleware" but the existing middleware files use a specific base class, a specific error format, a specific test structure. Brownfield discipline applies during execution. The plan specifies what to build. The codebase specifies how it should look when built.
+
+Bad pattern: "The plan didn't mention matching existing patterns." It does not need to. Matching existing patterns is a baseline expectation, not something each plan must explicitly state. A new file that ignores the conventions of its neighbors creates inconsistency that the next developer has to reconcile.
+
+**3. Implement the task as specified.**
+
+Write the code the plan describes. Not more, not less, not differently. If the plan says "add a Redis-backed cache with a 5-minute TTL," you add a Redis-backed cache with a 5-minute TTL. You do not add an in-memory fallback because "what if Redis is down." That may be a good idea. It is not in the plan. Note it as an out-of-scope observation and keep going.
+
+Bad pattern: "I improved it while I was in there." Improvements that are not in the plan are scope creep. They introduce untested, unreviewed changes that the auditing skill will flag. The improvement may be correct, but correctness is not the bar — the bar is "was this planned, reviewed, and tracked."
+
+**4. Run the validation step.**
+
+Execute exactly the validation the plan specifies. If the plan says "run the integration test suite for the payments module," run that. Not the unit tests. Not a quick manual check. The specified validation. If it passes, proceed. If it fails, STOP. Do not debug speculatively. A failing validation is a deviation.
+
+Bad pattern: "The test failed but I can see why — let me fix it and move on." Fixing a test failure without logging it means the deviation is invisible. Maybe the fix is correct. Maybe it masks a deeper issue the plan did not anticipate. Log it, describe what failed and why, then decide with the author whether to proceed. If the failure points to a systemic issue, this is the moment to invoke `expeed-dev:systematic-debugging` rather than applying a local patch.
+
+**5. If reality diverges from plan, log deviation and pause.**
+
+Any difference between what the plan says and what you find — a file in a different location, a function with a different signature, a dependency at a different version, a pattern that contradicts the plan's approach — is a deviation. Log it using the format below. Do not assess whether the deviation is "minor enough" to skip logging. All deviations get logged. The severity assessment happens during resolution, not during logging.
+
+Bad pattern: "This is too small to log." Small deviations compound. Three "too small to log" deviations later, the code has silently diverged from the plan in ways that are individually trivial and collectively significant.
+
+**6. Mark checkbox and commit.**
+
+Check off the task in the plan document. Commit the changes with a message that references the plan and task number. This creates a 1:1 mapping between plan tasks and commits that makes auditing straightforward and rollback granular.
+
+Bad pattern: "I'll commit everything at the end." Bulk commits destroy traceability. If task 5 introduced a bug, you cannot revert task 5 without also reverting tasks 6 through 10. Additionally, per-task commits give reviewers a narrative — they can follow the plan by reading commits in order, which makes review faster and more accurate.
+
+Commit message format should include the plan reference and task number. Example: `plan:payments-rate-limit task-3: add Redis configuration for rate limiter`. This makes it possible to trace any line of code back to the plan task that introduced it, which is exactly what `expeed-dev:auditing-plan-fidelity` relies on.
+
+### After Execution
+
+All tasks are complete. This is the most dangerous moment in execution — the temptation to declare victory is strong. Resist it. Before declaring the work done, verify each of these conditions explicitly:
+
+- **All checkboxes checked.** Every task in the plan has been marked complete. If any are unchecked, execution is not finished.
+- **All deviations resolved.** Not just logged — resolved. Every deviation entry must have a status of "Resolved" with a brief summary. "Paused" entries mean there are open questions. Open questions mean execution is not complete.
+- **Final validation passed.** The plan's overall acceptance criteria or final validation step has been run and passed. Task-level validations passing does not guarantee the integrated result works.
+- **No unplanned file changes.** Every file you created or modified should trace back to a plan task. If you touched a file that is not mentioned in the plan, that is a deviation that needs to be logged and resolved, even retroactively.
+
+Once all four conditions are met, compile a brief execution summary: how many tasks completed, how many deviations were logged and resolved, what the final test count looks like, and any out-of-scope observations worth revisiting. This summary becomes input for the verification step.
+
+Then hand execution to `expeed-dev:verification-before-completion`. Execution completing is not the same as the work being correct. Verification is a separate concern — it checks that the integrated result meets the plan's acceptance criteria end-to-end, not just task-by-task.
 
 ## Deviation Log Format
 
-Append to the plan's Deviation Log section using this format:
+Every plan should have a Deviation Log section. If it does not, create one before starting execution. Append entries using this format:
 
 ```
 ### Deviation [N] — [Date] [Time]
-
 **Step:** Task [number] — [task title]
-**Expected:** [What the plan said would be true]
+**Expected:** [What the plan said]
 **Found:** [What was actually found]
-**Action taken:** [What was done, if anything, before pausing]
-**Resolution needed:** [The specific question or decision the author needs to make]
-**Status:** [Paused | Resolved — [brief resolution summary]]
+**Action taken:** [What was done before pausing]
+**Resolution needed:** [Specific question for the author]
+**Status:** [Paused | Resolved — brief summary]
 ```
 
-Every field is required. A deviation log entry with "it was different so I fixed it" in the Action taken field is not acceptable — that means improvisation happened, which is exactly what the log exists to prevent.
+Every field is required. "It was different so I fixed it" is not an acceptable Action taken entry — that is improvisation wearing a log entry as a disguise. The Resolution needed field must contain a specific, answerable question. "What should I do?" is not specific. "Should the rate limiter use HTTP 429 (standard) or HTTP 503 (existing pattern in error-envelope.ts)?" is specific.
 
-If the deviation is minor and the resolution is obvious, the executor may resolve it immediately but must still log it. A resolved deviation is still a deviation. The author should know.
+Even minor deviations get logged. A resolved deviation is still a deviation. The author should know about it. The auditor will check for it. An empty deviation log at the end of a non-trivial execution should be questioned, not celebrated — it usually means deviations happened but were not recorded.
 
-## When to Stop and Ask
+If the deviation is minor and the resolution is genuinely obvious (e.g., the plan references `src/utils.js` but the file is `src/utils.ts` and the entire project is TypeScript), the executor may resolve it immediately. But it must still be logged with status "Resolved" and the reasoning stated. Obvious to the executor must also be obvious to the auditor reading the log later.
 
-Stop execution and seek guidance when any of the following are true:
+The deviation log lives in the plan document itself, not in a separate file. This keeps the plan as the single source of truth for what was intended and what actually happened. When someone reads the plan six months from now, the deviations are right there — they do not need to go searching for a separate execution report.
 
-**Ambiguity you cannot resolve from the plan.**
-The task says "update the existing query" but there are three queries in the file. The plan does not specify which. This is not the executor's decision to make. Log it and ask.
+When multiple deviations are related (e.g., three tasks all hit the same pattern mismatch), log each one individually but cross-reference them. "See also Deviation 1 — same root cause." This helps the auditor understand that three deviations are really one issue encountered three times, not three independent problems.
 
-**Missing context.**
-A task references a file or function that doesn't exist. A dependency is not installed. An environment variable is not set. Do not invent a substitute. Log it and ask.
+## Decision Points
 
-**Test failure not addressed in the plan.**
-If running the validation step fails in a way the plan does not anticipate, do not proceed. The plan may need updating, or there may be a pre-existing failure that should be diagnosed first.
+Execution is a series of micro-decisions. Most are straightforward — the plan says what to do and you do it. But some situations require judgment about process, not about code. The table below covers the common ones. The pattern across all of them: when in doubt, stop and log. The cost of a false stop (logging something that turns out to be trivial) is minutes. The cost of a false continue (improvising through something that should have been flagged) is hours of audit and rework.
 
-**Scope expansion temptation.**
-You notice something nearby that seems like it should also be changed. This is scope creep. Do not do it. Note it in the deviation log as "out of scope observation" and keep executing the plan as written. Scope changes belong in a new plan.
+| Situation | Decision |
+|---|---|
+| Plan step is ambiguous | Stop. Log as deviation. Don't interpret. |
+| Plan step seems wrong | Stop. Log deviation. Author decides, not executor. |
+| You see a better way | Note as "out of scope observation." Execute as written. |
+| Test fails unexpectedly | Stop. This triggers `expeed-dev:systematic-debugging`, not a workaround. |
+| Finished early / plan was easier than expected | Suspicious. Re-read plan — did you miss something? Check acceptance criteria. |
+| External dependency is unavailable | Log deviation. Don't substitute without author guidance. |
+| You need to change a file not in the plan | Log deviation. Unplanned file changes are the #1 source of audit failures. |
+| Plan references a file that does not exist | Log deviation. The plan may be outdated or the file may have been renamed. Do not create the file at the referenced path without author confirmation. |
+| Two plan tasks contradict each other | Stop. Log both tasks and the contradiction. This is an authoring error that the executor cannot resolve. |
 
-**Conflicting signals in the codebase.**
-You found two different patterns for the same thing. The plan doesn't specify which to follow. Log it and ask — do not pick one arbitrarily.
+## Failure Modes
 
-## Completion
+These are the five most common ways execution goes wrong. Each one feels reasonable in the moment — that is what makes them dangerous. The pattern across all five: the executor substitutes their own judgment for the plan's specification, and the substitution is invisible to everyone except the executor. By the time anyone else notices, the damage is done.
 
-The plan is complete when all of the following are true:
 
-- [ ] Every task in the plan has a checked checkbox.
-- [ ] Every deviation has an entry in the Deviation Log with a status of Resolved.
-- [ ] The validation step for the final task has been run and passed.
-- [ ] No out-of-scope changes were made.
+**1. "The plan says X but Y is obviously better."**
 
-Once these are true, transition to `expeed-dev:verification-before-completion`. Do not claim the work is done before running that skill. Execution completing is not the same as the work being correct.
+The thought pattern: you are mid-execution, you see a cleaner approach, and the plan's approach feels suboptimal. You switch to Y because you are confident it is superior.
+
+Why it feels right: you are closer to the code than the plan author was. You can see things they could not. Your judgment is probably correct — Y probably is better.
+
+What actually happens: the code diverges from the plan. The reviewer reads the plan, expects X, finds Y, and has to investigate whether this was intentional, accidental, or a misunderstanding. The auditing skill flags it as an undocumented deviation. Time is spent justifying the change after the fact instead of before. And even if Y is better, the decision was made unilaterally — the team did not agree to Y, you did.
+
+The correction: log it. Write "Out of scope observation: Y may be better than X because [reason]." Then execute X as written. If Y is genuinely better, it will survive the review and become the plan for the next iteration. The discipline is not about ignoring better ideas — it is about routing them through the right process.
+
+**2. "I'll log the deviation later."**
+
+The thought pattern: you hit a discrepancy but you are in flow. You will note it when you finish this task.
+
+Why it feels right: stopping to write a log entry breaks concentration. You are making progress. The deviation is small. You will remember it.
+
+What actually happens: you forget. Or you remember but the details are fuzzy — was the file in `src/utils/` or `src/helpers/`? Or you remember but rationalize that it was too minor to log. By the end of execution, the deviation log is incomplete and the plan-code gap is undocumented. The auditor finds discrepancies with no explanation.
+
+The correction: log when it happens. Every time. The 90 seconds it takes to write a deviation entry is cheaper than the 30 minutes it takes to reconstruct what happened during an audit. Keep the deviation log open alongside your work — it should be as natural as saving a file.
+
+**3. "This is close enough."**
+
+The thought pattern: the validation expects a response with `{ "status": "rate_limited" }` but your implementation returns `{ "status": "RATE_LIMITED" }`. Close enough.
+
+Why it feels right: the semantics are identical. Case differences are trivial. No reasonable system would break on this.
+
+What actually happens: downstream consumers that check for the exact string break. Or they do not break now, but break when someone adds a case-sensitive check later. Or the inconsistency propagates and the codebase has two conventions for the same concept. "Close enough" compounds — three "close enough" decisions later, the system has subtle inconsistencies that are individually harmless and collectively create debugging nightmares.
+
+The correction: if the validation expects X and you produced X-ish, that is a deviation. Log it. Either update your code to match exactly, or get the validation criteria updated. Do not ship "close enough."
+
+**4. "I'll just do this one extra thing."**
+
+The thought pattern: while implementing task 4, you notice that a nearby function has a bug, or could use a small improvement, or is missing a null check. It would take two minutes to fix.
+
+Why it feels right: you are already in the file. Leaving a known issue feels irresponsible. It is a small change. Nobody will mind.
+
+What actually happens: the "two minute fix" is untested, unreviewed, and unplanned. It may introduce a regression. It definitely makes the commit harder to review because the diff contains changes unrelated to the plan. The reviewer has to figure out which changes are plan-driven and which are improvised. And if the fix breaks something, it is interleaved with planned work — making rollback messy.
+
+The correction: note it. Do not do it. Write "Out of scope observation: [function] has [issue], should be addressed separately." Extra work belongs in a new plan. If the issue is urgent, pause execution and raise it — but do not silently fix it mid-task.
+
+**5. "The tests pass, I'm done."**
+
+The thought pattern: all tests are green. That means the code works. Time to wrap up.
+
+Why it feels right: passing tests are the universal signal for "this is correct." Green is green.
+
+What actually happens: tests passing means the automated checks pass. But the plan may have validation steps beyond tests — manual verification, performance benchmarks, documentation updates, migration scripts tested against production-like data. "Tests pass" is necessary but not sufficient. A plan that says "response time under 200ms at p95" is not validated by a test that only checks the response shape. A plan that says "documentation updated" is not validated by a test suite that does not touch docs.
+
+The correction: go back to the plan. Read the final acceptance criteria. Run every validation step listed, not just the test suite. If the plan says "verify the rate limit header appears in the response," curl the endpoint and check. Do not assume the test covers it unless the test explicitly asserts it.
+
+## Worked Example
+
+The following walks through a complete execution from start to finish. Pay attention to the two deviations — they represent the two most common types (codebase pattern mismatch and specification conflict), and the way they are handled demonstrates the core discipline: log first, resolve second, never improvise.
+
+**Scenario:** Executing a plan for "Add rate limiting to the payments API" in a Node.js Express service. The plan has 5 tasks.
+
+### Before Starting
+
+Read the full plan. Five tasks: (1) add rate limiter middleware, (2) wire it to payment routes, (3) add Redis config, (4) add integration tests, (5) update API docs. Acceptance criteria: rate limiting returns 429 with `Retry-After` header, existing tests still pass, docs updated.
+
+Verify environment. Express 4.18 installed — matches plan. Redis running locally on port 6379 — confirmed with `redis-cli ping`. Run `npm test` — 247 tests, all passing. Clean baseline established.
+
+Check for ambiguity. All tasks have specific file paths, specific validation steps, and specific acceptance criteria. No "TBD" markers, no vague language. Plan is ready for execution.
+
+### Task 1 — Add rate limiter middleware
+
+Read task: "Create `src/middleware/rate-limiter.js` exporting a configurable rate limiter using `express-rate-limit` with Redis store." Validation: "Unit test in `src/middleware/__tests__/rate-limiter.test.js` passes."
+
+Read sibling files in `src/middleware/`. Find `auth-guard.ts`, `request-logger.ts`, `error-handler.ts`. All TypeScript. All use a common `MiddlewareFactory` pattern from `src/middleware/types.ts`. All have tests in `__tests__/` using the same setup helper.
+
+**Deviation #1:**
+
+```
+### Deviation 1 — 2026-04-12 14:23
+**Step:** Task 1 — Add rate limiter middleware
+**Expected:** Plan specifies `rate-limiter.js` (JavaScript file)
+**Found:** All existing middleware files use TypeScript (.ts) with a shared MiddlewareFactory pattern
+**Action taken:** None — paused before creating the file
+**Resolution needed:** Should the rate limiter use .ts and the MiddlewareFactory pattern to match existing middleware? This would change the file name and internal structure from what the plan specifies.
+**Status:** Resolved — Author confirms: use .ts and match existing patterns. Plan updated.
+```
+
+Implement `src/middleware/rate-limiter.ts` following the `MiddlewareFactory` pattern. Write unit test matching the sibling test structure. Run test — passes. Mark checkbox, commit: "plan:payments-rate-limit task-1: add rate limiter middleware."
+
+### Task 2 — Wire rate limiter to payment routes
+
+Read task: "Import rate limiter in `src/routes/payments.ts` and apply as route-level middleware." Validation: "Existing payment route tests still pass. Manual curl returns `X-RateLimit-Limit` header."
+
+Read sibling route files. All route files apply middleware via the router-level `use()` pattern, not per-handler. The plan does not specify the wiring approach, but brownfield discipline is clear — use the router-level pattern.
+
+Apply rate limiter the same way. Existing payment tests pass — 14 of 14. Curl confirms header present. No deviations. Mark checkbox, commit: "plan:payments-rate-limit task-2: wire rate limiter to payment routes."
+
+### Task 3 — Add integration tests
+
+Read task: "Add integration test verifying 429 response when rate limit exceeded." Validation: "Test sends 11 requests in 10 seconds, 11th returns 429."
+
+Implement the test. Run it. The 11th request returns 503, not 429. Investigation reveals `src/shared/error-envelope.ts` maps all service-level limit errors to 503 with a generic "service unavailable" message.
+
+**Deviation #2:**
+
+```
+### Deviation 2 — 2026-04-12 15:47
+**Step:** Task 3 — Add integration tests
+**Expected:** Rate limit exceeded returns HTTP 429 per plan and RFC 6585
+**Found:** Existing error envelope in src/shared/error-envelope.ts maps all limit errors to HTTP 503
+**Action taken:** Test written and confirmed failing with 503 instead of 429
+**Resolution needed:** Should rate limiting return 429 (HTTP standard, plan spec) or 503 (existing error envelope pattern)? If 429, the error envelope needs a new error type — that's a file change not in the plan.
+**Status:** Resolved — Author decides: use 429. Add rate-limit error type to error-envelope.ts. Plan updated to include error envelope change. Error envelope docs updated in task 5.
+```
+
+Update error envelope with new `RateLimitExceeded` error type. Fix test to assert 429. Run full test suite — all 253 tests pass (247 original + 6 new). Mark checkbox, commit: "plan:payments-rate-limit task-3: add integration tests and update error envelope."
+
+Note: the error envelope change was an unplanned file modification, but it was explicitly approved by the author during deviation resolution and the plan was updated to include it. This is the correct flow — not silently changing the file, but getting approval and updating the plan first.
+
+### Task 4 — Add Redis configuration
+
+Read task: "Add rate limiter Redis connection config to `src/config/redis.ts` with environment variable overrides." Validation: "Rate limiter works with `RATE_LIMIT_REDIS_URL` set to a non-default value."
+
+Read `src/config/`. Config files follow a pattern: each exports a typed config object, reads from `process.env` with fallbacks, and has a corresponding `.env.example` entry. Implement following the same pattern. Set `RATE_LIMIT_REDIS_URL` to a non-default port, run integration tests — rate limiter connects to the alternate Redis. No deviations. Mark checkbox, commit: "plan:payments-rate-limit task-4: add Redis configuration for rate limiter."
+
+### Task 5 — Update API docs
+
+Read task: "Add rate limiting section to `docs/api/payments.md` documenting limits, headers, and error response." Validation: "Docs build passes. Rate limiting section visible at `/api/payments#rate-limiting`."
+
+Implement the docs section. Run `npm run docs:build` — builds clean. Check the rendered output — section visible and correctly linked. No deviations. Mark checkbox, commit: "plan:payments-rate-limit task-5: add rate limiting documentation."
+
+### After Execution
+
+All 5 checkboxes checked. 2 deviations logged, both resolved. No unplanned file changes (the error envelope change was approved and the plan was updated before the change was made).
+
+Final validation against acceptance criteria:
+- Rate limiting returns 429 with `Retry-After` header — confirmed via curl, 11th request in 10 seconds returns `429` with `Retry-After: 7`.
+- Existing tests still pass — 247 original tests all green, plus 6 new tests.
+- Docs updated — rate limiting section renders at the expected URL.
+
+Execution summary: 5 tasks completed, 2 deviations (file pattern mismatch, status code conflict), both resolved with author input. One out-of-scope observation noted: the error envelope could benefit from a centralized error code registry, but that is a separate concern.
+
+Hand to `expeed-dev:verification-before-completion`.
+
+Key takeaway from this example: the two deviations represent the two most common types — a codebase pattern that contradicts the plan's assumptions (deviation 1) and a specification conflict between the plan and existing behavior (deviation 2). Both were caught before they became bugs because execution followed the process: read sibling files first, run validation immediately, log before fixing.
+
+## Integration
+
+This skill sits at the center of the plan-execute-verify pipeline. Understanding where it connects prevents gaps in the workflow.
+
+- **You arrive here from:** `expeed-dev:writing-plans` (if you wrote the plan yourself) or `expeed-dev:reviewing-plans` (if the plan was handed to you after review).
+- **You leave here toward:** `expeed-dev:verification-before-completion` to confirm the work is correct before declaring it done. Never skip this step — execution completing and work being correct are different claims.
+- **If you hit a bug during execution:** `expeed-dev:systematic-debugging`. Do not debug ad hoc — follow the structured process. Log the bug as a deviation and pause execution until debugging produces a root cause.
+- **If a task needs design work the plan did not anticipate:** `expeed-dev:brainstorming`. The plan may need updating before execution can continue. This is a deviation — log it.
+- **After completion:** `expeed-dev:auditing-plan-fidelity` checks your executed work against the plan for undocumented deviations. A clean audit is the proof that execution discipline was maintained.
+- **For implementation tasks that include test work:** use `expeed-dev:test-driven-development` for the TDD cycle within each task. The plan's task defines what to build; TDD defines the red-green-refactor cycle for building it.
+
+The key principle across all these integrations: execution is one phase in a larger workflow. It has clear entry conditions (a reviewed, unambiguous plan), clear exit conditions (all tasks done, all deviations resolved, verification passed), and clear escalation paths (debugging, brainstorming, author consultation). Staying within these boundaries is what makes the workflow reliable across a team of any size.

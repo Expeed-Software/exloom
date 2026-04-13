@@ -17,6 +17,7 @@ v1.0.0-rc.1 (pilot release)
 - `verification-before-completion` — evidence-based "done" claims
 - `requesting-review` — Expeed PR prep
 - `reviewing-code` — consistency gate
+- `test-driven-development` — Red/Green/Refactor discipline for features and bugfixes
 
 ### Handoff Capability
 - `reviewing-plans` — approval gate before handoff
@@ -30,7 +31,7 @@ v1.0.0-rc.1 (pilot release)
 - `switching-projects` — cross-project context switch helper
 
 ### UI
-- `designing-ui` — UI design & development (stub — pending design team input)
+- `designing-ui` — design-first, accessible UI development (Expeed design system sections pending)
 
 ## Install
 

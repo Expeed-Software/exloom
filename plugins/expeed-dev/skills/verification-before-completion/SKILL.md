@@ -7,156 +7,296 @@ description: Use when about to claim work is complete, fixed, or passing, before
 
 ## Overview
 
-"Done" is a claim that requires evidence, not a feeling.
+"Done" is a claim that requires evidence. Not a feeling. Not "I think tests pass." Not "it worked on my machine." Evidence means you ran the commands, read the output, and can show the receipts. Without evidence, "done" is just optimism with a keyboard. Every time a developer says "done" without having run the verification commands, they are making a bet — betting that nothing they missed will be caught by someone else. That bet loses more often than anyone is comfortable admitting.
 
-The most common failure mode in software delivery is announcing completion before the work is actually complete. This happens when success is measured by whether the code was written rather than whether the code works. It produces false confidence, broken deployments, and rework that costs more than the original task.
+The cost of premature "done" is brutal and it compounds across a team. You announce completion. The reviewer finds issues in ten minutes that you could have found in two. The PR gets sent back. You context-switch away from whatever you moved on to, reload the mental model of the code you have already moved past, fix the issues, push again, and wait for another review cycle. That single round-trip costs ten times more than catching it yourself before you ever opened the PR. Multiply by a team of two hundred developers, each making this mistake once a month, and entire weeks of engineering capacity evaporate into rework that should never have been necessary.
 
-This skill defines what "done" means at Expeed and what evidence is required before the word can be used. No PR gets opened, no task gets closed, and no ticket gets moved to Done without this checklist having been run.
+Why do developers skip verification? Because they are tired after implementing. The feature works. The tests pass. Verification feels like bureaucracy bolted onto the end of real work. But the tired developer who just finished a complex implementation is exactly the person most likely to miss something. Fatigue degrades attention. Confidence after a successful implementation creates blind spots. That is exactly who needs the checklist. The checklist does not get tired. It does not assume. It does not skip steps because it is confident.
 
-The checklist is not bureaucracy. Each item exists because skipping it has caused production incidents.
-
----
+This is the pre-flight checklist for code. Pilots do not skip preflight because they have flown a thousand times. Surgeons do not skip the surgical checklist because they have done this operation before. The checklist exists precisely because experienced professionals still make errors when they rely on memory and intuition under fatigue. The more experienced you are, the more you trust the checklist — because experience teaches you how often memory fails when you are certain it will not.
 
 ## The Checklist
 
-Run all eight items before claiming completion. For trivial changes, see the abbreviated process at the end of this skill.
+Run all eight items before claiming completion. Each item specifies what to check, how to check it, and what bad looks like. For trivial changes, see the abbreviated process in the Decision Points section.
 
-### 1. Re-read every file created or modified in this session
+### 1. Re-read every modified file
 
-Open each file and read it from top to bottom. Look for:
-- Leftover TODO comments or placeholder values you intended to replace.
-- Dead code from an earlier approach that was superseded.
-- Logic that made sense when you wrote it but does not hold up on re-read.
-- Missing error handling in code paths that were added quickly.
+**What to check:** Every file you created or modified in this session, read top to bottom.
 
-This step catches the errors that code review would catch, before the reviewer has to.
+**How to check it:** Read with fresh eyes. Pretend you are reviewing someone else's code — you did not write this, you do not know what it is supposed to do. Does it make sense on its own? Read each file sequentially. Look specifically for:
 
-### 2. List every hardcoded value and declare its disposition
+- Leftover debug statements (`console.log`, `System.out.println`, `print()`)
+- Commented-out code from earlier experiments you forgot to remove
+- Inconsistent naming between new code and existing conventions
+- Copy-paste errors where you duplicated a block and forgot to update a variable name or string
 
-A hardcoded value is any literal that is not a named constant: numbers, strings, URLs, hostnames, port numbers, counts, sizes, timeouts, magic strings, file paths.
+**What bad looks like:** "I wrote it, so I know what is in there." That is exactly why you need fresh eyes. The author is the worst reviewer of their own code because they see what they intended to write, not what they actually wrote. A five-minute re-read catches things that would otherwise cost an entire review round-trip.
 
-For each one found, state explicitly: **should this be configurable, or is it a genuine constant?**
+### 2. Hardcoded values audit
 
-A timeout of `30_000` milliseconds buried in a service client is not a constant — it is a configuration value that belongs in application config. A buffer size of `4096` for a specific protocol message format may be a genuine constant because it is defined by the protocol.
+**What to check:** Every literal value in the changed code — numbers, strings, URLs, hostnames, ports, timeouts, sizes, counts, retry limits, file paths, feature flags.
 
-Make the declaration, then act on it. Configurable values that belong in config must be moved before the work is considered done.
+**How to check it:** Scan every changed file for literals. For each one, make an explicit decision and state it:
 
-### 3. List every assumption about the runtime environment
+- If the value is defined by a specification and unlikely to ever change (a protocol-defined buffer size, a mathematical constant, an HTTP status code), it is a genuine constant — give it a name.
+- If the value could vary by environment, deployment, or operational tuning (a timeout, a URL, a port, a connection pool size, a retry count), it must be externalized to configuration.
+- There is no third option. Every literal gets classified, and the classification is stated in your verification output.
 
-State every assumption the code makes that is not enforced by the code itself:
+**What bad looks like:** A hardcoded `localhost:5432` that works on your machine and breaks in staging. A timeout of `5000` buried in a service client that nobody can find when the downstream service starts responding slowly. A retry count of `3` that causes cascading failures under production load because retries amplify the problem instead of recovering from it.
 
-- Single instance vs. multiple instances (does this code work correctly if two instances run concurrently?)
-- Operating system (does this use OS-specific paths, signals, or file system behavior?)
-- Local filesystem (does this write to disk in a way that breaks in a containerized or serverless environment?)
-- Specific JVM/runtime version features
-- Network topology (does this assume a service is always reachable at a fixed address?)
-- Clock behavior (does this assume the system clock is accurate or monotonic?)
+### 3. Runtime environment assumptions
 
-Once listed, decide for each: is the assumption valid for Expeed's deployment environment? If not, fix the code before claiming done.
+**What to check:** Every assumption the code makes about where it runs, what infrastructure is available, and how the deployment behaves.
 
-### 4. List every deviation from the plan
+**How to check it:** List what the code assumes explicitly:
 
-If a plan existed for this work, every step that was modified, skipped, or replaced must be listed explicitly with its reason:
+- Single instance or multiple instances?
+- Specific operating system or OS-agnostic?
+- Local filesystem access or network/ephemeral storage?
+- Database always available or potentially unreachable?
+- Stable network topology or dynamic service discovery?
+- Accurate system clock or potential skew between nodes?
 
-- "Step 3 called for X; I implemented Y instead because Z."
-- "Step 5 was skipped because the dependency was already in place."
-- "The plan assumed database schema A; the actual schema was B, so the query was changed."
+Then ask three questions: Would this work in a container with an ephemeral filesystem? Would this work in CI where no external services are running? Would this work with three replicas behind a load balancer?
 
-If there was no plan, state that. This section is for traceability — it allows a reviewer to verify that deviations were intentional and not accidental scope changes.
+**What bad looks like:** Session stored in memory — works locally, breaks the moment a load balancer routes the next request to a different instance. File written to `/tmp` with a predictable name — works with one instance, silently corrupts data with two. A scheduled job that assumes one node — fires three times in production on a three-node cluster.
 
-### 5. List every edge case you did NOT handle
+### 4. Plan deviations
 
-No implementation handles every edge case. Listing the unhandled ones is not an admission of failure — it is an accurate statement of scope.
+**What to check:** Every difference between what you planned to do and what you actually did.
 
-State them explicitly:
-- "Does not handle empty input arrays — callers are expected to validate before calling."
-- "Does not handle concurrent modification of the same entity — no locking implemented."
-- "Does not handle clock skew between services — assumed NTP synchronization."
+**How to check it:** Diff your changes against the plan's "files to modify" list:
 
-If an unhandled edge case represents a production risk that is not acceptable, it must be handled before the work is done. If it is acceptable to defer, document it as a known limitation in a comment or follow-up ticket.
+- Any file you touched that was not in the plan is a deviation.
+- Any file in the plan you did not touch is a deviation.
+- Any approach that differs from what was specified — different algorithm, data structure, API contract — is a deviation.
 
-### 6. Run the project's lint, format, and build commands and fix all violations
+List every one, no matter how small, with a one-line justification. Format: "Deviation: changed `UserDTO` to add a validation annotation — needed for the new endpoint but not in the original plan."
 
-Every project has a canonical command that verifies the code compiles, passes style checks, and is correctly formatted. Run it. Fix all violations before proceeding.
+**What bad looks like:** "I changed an extra file but it was obvious why." Not to the reviewer. Not to the developer who picks up this code in six months. Every undocumented deviation is a mystery that someone will have to solve later without the context you have right now.
 
-"It works in my editor" is not a substitute for running the build. CI will run the build. If the build fails in CI, the work is not done.
+### 5. Unhandled edge cases
 
-If no canonical command is established for the project, run at minimum:
-- Compilation (or equivalent for the language)
-- The full test suite
-- Any linter or static analysis tool configured for the project
+**What to check:** For every function or method you touched — null input, empty collection, single element, maximum size, concurrent access, external service failure, malformed data, timeout, permission denied.
 
-Do not merge failing lints or formatting violations as "I'll fix them later." They get merged, then forgotten, then normalized, then the codebase is inconsistent and nobody knows what the standards are.
+**How to check it:** Walk through each changed function systematically:
 
-### 7. Ask: "Would a staff engineer approve this?"
+- What happens if the input is null? Empty? A single element? Maximum size?
+- What if two threads call this simultaneously with conflicting data?
+- What if the external API returns a 500? A 429? Times out after 30 seconds?
+- What if the database connection drops mid-transaction?
 
-Read the implementation one more time with fresh eyes and ask the question honestly.
+It is acceptable to leave edge cases unhandled if you declare them explicitly: "Concurrent updates to the same entity are not handled — no optimistic locking. Documented as a known gap for V1." It is not acceptable to leave them unhandled silently and hope nobody triggers them.
 
-A staff engineer would not approve:
-- Code that works but is inexplicably complex when a simpler solution exists.
-- Missing error handling on paths that will definitely be exercised in production.
-- Undocumented assumptions that the next engineer will have to rediscover.
-- Tests that pass because they test the happy path only.
-- Configuration or infrastructure changes that were not coordinated with the team.
-- Changes to shared contracts (APIs, schemas, events) without versioning or migration strategy.
+**What bad looks like:** "That will not happen in production." Famous last words that precede every production incident retrospective. The edge case you dismiss as impossible is the one that fires at 2 AM on a Saturday when the on-call engineer has no context on your code.
 
-If the answer is "probably not," fix the specific issue before claiming completion. This is not about perfection — it is about not shipping code you would be embarrassed to defend in a code review.
+### 6. Run lint/build/test
 
-### 8. Rate production readiness 1-10 and report it
+**What to check:** The full project build pipeline — compilation, linting, formatting, and the entire test suite. Not just the tests you wrote or the files you changed.
 
-Assign a production readiness score:
+**How to check it:** Run the full suite from the project root. Your change may have broken something in a completely different module through a shared dependency, a renamed class, or a test fixture that now needs a field you added. Run the canonical build command (`./gradlew build`, `npm test`, `cargo test`, `pytest`, `dotnet test`). Capture the output.
+
+The required evidence format is: **command + exit code + quantitative output.**
+
+- Good: "`./gradlew test` exited 0. 142 passed, 0 failed, 0 skipped."
+- Bad: "Tests passed." Which tests? How many? What command produced that conclusion?
+
+If a verification command cannot be run — no test suite exists, the linter is only configured in CI, the build requires credentials you do not have locally — state that explicitly as a gap. Do not pretend the gap does not exist by staying silent.
+
+### 7. Staff engineer test
+
+**What to check:** Whether the most senior engineer on your team would approve this without requesting changes.
+
+**How to check it:** Read the implementation one final time and ask honestly: "Would a staff engineer approve this as-is?" Not "would they understand it" — would they approve it with no comments and no requested changes. If the answer is "probably, but they would leave some comments," then you already know what those comments are. Fix them now. You are not asking for permission. You are calibrating against the highest standard on your team, not the minimum bar for merging.
+
+**What bad looks like:** "It is good enough." Good enough for whom? Good enough to merge without being rejected, or good enough that you would confidently defend every line in a live review discussion? Those are different standards. One is a floor. The other is a target. Aim for the target.
+
+### 8. Production readiness rating
+
+**What to check:** An honest 1-10 rating of how ready this change is for production use.
+
+**How to check it:** Assign a number. Then list every specific item keeping the score below 10. The number itself is not the point — the gap analysis is what matters. A score of 7 with a clear list of three specific gaps is infinitely more useful than a vague 9 with no explanation.
 
 | Score | Meaning |
 |-------|---------|
 | 9-10 | Shippable immediately. No known gaps. |
 | 8 | Shippable. Minor items noted but do not block production use. |
-| 7 | Probably works but has notable gaps — document them, get explicit approval to ship. |
-| 5-6 | Significant gaps. Should not go to production without a follow-up plan. |
-| 1-4 | Not shippable. Work is incomplete. |
+| 6-7 | Notable gaps — document them, get explicit approval to ship. |
+| Below 6 | Not shippable. Work is incomplete. Fix before reporting. |
 
-**Blocking threshold: if the score is below 8, do not claim completion.** Report the score and the specific items dragging it below 8. The user decides whether to ship anyway, fix the gaps, or defer — but they decide with accurate information.
+If the rating is below 8, report the score and the specific gaps to the user before claiming done. The user decides whether to fix, defer, or accept — but they decide with accurate information, not false confidence.
 
----
+**What bad looks like:** Rating yourself 9/10 because acknowledging gaps feels like admitting failure. It is not failure. It is accuracy. A dishonest 9 that hides two known issues is worse than an honest 6 that names them, because the honest 6 lets the team make a real shipping decision.
 
 ## Evidence Format
 
-Evidence is specific. Prose claims are not evidence.
+Evidence is the difference between "I verified the work" and "I can prove I verified the work." This skill requires proof. Claims without proof are not accepted, no matter how confident the claim sounds. The standard format for all verification evidence is:
 
-**Not evidence:**
-- "Tests passed."
-- "I ran the build and it worked."
-- "Looks good."
-- "No errors."
+```
+<command> exited <exit code>. <quantitative summary>.
+```
 
-**Evidence:**
-- "`./gradlew test` exited 0. 142 tests passed, 0 failed, 0 skipped."
-- "`npm run lint` exited 0. 0 errors, 3 warnings (all pre-existing, not introduced by this change)."
-- "`cargo build --release` exited 0. Compilation time: 14.2s."
-- "`pytest -v tests/unit/` exited 0. 67 passed in 4.31s."
+**Bad examples — claims without proof:**
 
-The format is: **command run + exit code + quantitative summary of output.**
+| What was said | Why it is not evidence |
+|---|---|
+| "Tests passed." | Which tests? How many? What command was run? |
+| "I ran the build and it worked." | What build command? What does "worked" mean? |
+| "Looks good." | By what criteria? Compared to what standard? |
+| "No lint errors." | What linter? What configuration? How many files checked? |
 
-Include the command so reviewers can reproduce it. Include the exit code so there is no ambiguity. Include the quantitative summary so reviewers can see that the output is not just "passed" but specifically how many things passed.
+**Good examples — evidence with proof:**
 
-When attaching this evidence to a PR, paste the command and output directly into the PR description. Do not summarize it in prose.
+| Evidence statement | Why it is evidence |
+|---|---|
+| `./gradlew test` exited 0. 142 passed, 0 failed, 0 skipped. | Command, exit code, full quantitative result. Reproducible. |
+| `npm run lint` exited 0. 0 errors, 2 warnings (pre-existing in `utils.js`). | Distinguishes new issues from pre-existing ones. |
+| `pytest -v tests/` exited 0. 67 passed in 4.31s. | Includes timing for performance baseline. |
+| `cargo clippy -- -D warnings` exited 0. 0 warnings, 0 errors. | Shows strict mode was used. |
 
----
+If a verification step cannot produce command-line evidence — the check was manual, the tool is not installed locally, the environment lacks access — state that explicitly and describe what you did instead. "Manual verification: tested the profile update flow by sending a PUT request via curl, confirmed the response includes the updated bio field and returns HTTP 200." That is honest. Silence about gaps in verification coverage is not.
 
-## Trivial Changes: Abbreviated Checklist
+When this evidence feeds into a PR description, paste the raw commands and output directly. Do not summarize into prose. The reviewer should be able to copy each command and reproduce the result.
 
-For changes that are genuinely trivial — a config value update, a typo fix, a single-line constant change — the full eight-item checklist is disproportionate.
+## Decision Points
 
-A trivial change satisfies all of the following:
-- No logic was added or modified.
-- No new code paths were introduced.
-- The change is isolated to one or two lines in one file.
-- The change has no effect on runtime behavior other than the specific value being corrected.
+| Situation | Decision |
+|---|---|
+| Rating 9-10 | Ship it. Evidence is clean, no meaningful gaps. |
+| Rating 7-8 | List gaps explicitly. Ask user: fix now or accept as documented debt? |
+| Rating below 7 | Not done. Fix blocking gaps before reporting completion. |
+| Trivial change (typo, config, comment) | Abbreviated: re-read + run lint/test. Skip items 2-5. Only when no logic changed. |
+| Tests pass but you feel uneasy | Trust the unease. Read through once more. Find what your subconscious noticed. |
+| No test suite exists | State it as a gap. Do not claim "tests pass" when there are no tests. |
+| One test fails but seems unrelated | Investigate. "Unrelated" is an assumption. Prove it or fix it. |
+| Lint warnings you did not introduce | Note as pre-existing with file locations. Do not let them mask new violations. |
 
-For these changes, the abbreviated checklist is:
+## Failure Modes
 
-1. Re-read the file to confirm the change is correct and nothing adjacent was accidentally modified.
-6. Run the build command and confirm it exits cleanly.
+### 1. "Tests pass, ship it"
 
-The abbreviated checklist is the minimum, not a shortcut for changes that feel simple but are not. If the change touches logic, tests, configuration that affects runtime behavior, or more than two files, use the full checklist.
+**Thought pattern:** The test suite is green. That means the code works correctly. Time to open the PR and move on.
 
-When in doubt, use the full checklist. The cost of running it is minutes. The cost of skipping it and shipping a defect is hours.
+**Why it feels right:** Tests are the automated verification system. Green means go. That is literally what CI is designed to tell you.
+
+**What actually happens:** Tests verify code correctness against the specific scenarios someone wrote into the test suite. They do not verify feature correctness against what the user actually needs. They do not verify operational readiness — timeouts, retries, concurrent access, infrastructure failures. A passing test suite and a broken feature coexist regularly. The tests check what was coded, not what was intended.
+
+**The correction:** Tests are one item on an eight-item checklist, not the entire checklist. A green suite is necessary but nowhere near sufficient. Run all eight items.
+
+### 2. "I checked everything in my head"
+
+**Thought pattern:** I have been working on this for hours. I know every line. I do not need to re-read it — I can see the code in my mind.
+
+**Why it feels right:** You have deep context. You just wrote every line. You can picture every file and function. Reading it again feels redundant.
+
+**What actually happens:** You see what you intended to write, not what you actually wrote. The variable you meant to rename still has the old name in one place. The error handler you planned to add is still a TODO comment. The debug log you meant to remove is still printing user emails to stdout. Your brain autocompletes the copy-paste block with what should be there, not what is there. Heads forget. Especially tired heads.
+
+**The correction:** The checklist exists because memory is unreliable under fatigue. Run the checklist. Read the actual files on disk. Do not trust your mental model.
+
+### 3. "It is just a small change"
+
+**Thought pattern:** This is a three-line fix. It cannot break anything. Full verification is overkill.
+
+**Why it feels right:** The effort seems disproportionate to the size of the change. Eight items for three lines feels like bureaucracy.
+
+**What actually happens:** Small changes that skip verification cause production incidents at a rate disproportionate to their size — precisely because people skip verification on them. A one-line config change can take down a service. A three-line fix can regress a code path you did not consider. A renamed constant can break ten consumers you did not know existed. The size of the change does not determine the size of the blast radius.
+
+**The correction:** Abbreviated checklist for genuinely trivial changes (typo, config value, comment). Full checklist for anything touching logic, control flow, or runtime behavior — regardless of line count. When in doubt, full checklist. The cost is minutes. Getting it wrong costs hours.
+
+### 4. "The reviewer will catch it"
+
+**Thought pattern:** Code review exists for this purpose. The reviewer will find anything I missed.
+
+**Why it feels right:** Code review is a genuine safety net. Two sets of eyes are better than one. The system is designed for this.
+
+**What actually happens:** The reviewer's job is to find issues you could not find — design concerns, architectural implications, edge cases in unfamiliar code paths. When you send a PR with debug statements, hardcoded values, and missing error handling, the reviewer wastes their expertise on janitorial cleanup. The review takes longer, the feedback is noisier, and the real architectural concerns get buried under trivial findings that you should have caught in five minutes.
+
+**The correction:** Your job: catch everything you can. Reviewer's job: catch what you genuinely could not see from your vantage point. Do your job completely so the reviewer can do theirs.
+
+### 5. "I am too tired to re-read"
+
+**Thought pattern:** I have been at this for hours. I am exhausted. I just want to be done. I will look at it fresh tomorrow.
+
+**Why it feels right:** Fatigue is real. Pushing through produces diminishing returns. Stopping makes sense.
+
+**What actually happens:** You open the PR tired. The reviewer finds three issues you would have caught in a five-minute re-read. You context-switch back tomorrow, reload the mental model, fix the issues, push again, wait for re-review. The "time saved" costs three times as much in round-trip delay. Or worse: nobody catches it and it ships broken.
+
+**The correction:** If you are too tired to re-read, you are too tired to claim done. Either run the checklist now — fifteen minutes, and the structure carries you through fatigue — or stop and run it tomorrow before claiming completion. The checklist does not get tired.
+
+## Worked Example
+
+**Scenario:** Verifying a "user profile update" feature in a Spring Boot service. The implementation adds a PUT endpoint at `/api/v1/profiles/{id}`, a service method with validation, a repository query, and modifies an existing DTO to include new fields.
+
+### Check 1: Re-read every modified file
+
+Reading `ProfileController.java`, `ProfileService.java`, `ProfileRepository.java`, `UserDTO.java`, and `ProfileControllerTest.java` top to bottom.
+
+Findings:
+- Found a leftover `System.out.println("DEBUG: " + user.getEmail())` in the service class. This prints user PII to stdout in production. Removed.
+- Controller catches `Exception` broadly instead of `ProfileNotFoundException`. This swallows unexpected errors like `NullPointerException` and returns misleading 404s instead of 500s. Narrowed the catch clause.
+
+### Check 2: Hardcoded values audit
+
+- `timeout: 5000` in the HTTP client builder for avatar upload. Environment-dependent — externalized to `application.yml` as `profile.avatar-upload.timeout-ms: 5000`.
+- `maxRetries = 3` in the same class. Also environment-dependent — externalized to `profile.avatar-upload.max-retries: 3`.
+- `MAX_BIO_LENGTH = 500` in `UserDTO`. Product-defined domain constant that does not vary by environment. Kept as a named constant.
+
+All literals classified and documented.
+
+### Check 3: Runtime environment assumptions
+
+Session stored in `HttpSession`, which defaults to in-memory storage in Spring Boot. Works single-instance, breaks immediately with multiple replicas behind a load balancer — each instance has its own session map.
+
+Resolution: added `spring-session-data-redis` dependency and configured Redis-backed sessions so session state is shared across instances.
+
+Also found: avatar upload writes to local `/tmp` before uploading to S3. Path was not configurable. Added `profile.avatar-upload.temp-dir` to application config with `/tmp` as default, so containerized deployments can override it.
+
+### Check 4: Plan deviations
+
+One deviation: changed `UserDTO` to add `@Size(max = 500)` validation annotation on the new `bio` field. Original plan specified only the endpoint, service logic, and repository query — did not mention DTO validation changes.
+
+Reason: input validation at the API boundary was necessary to enforce the bio length constraint before data reaches the service layer. Documented as a minor plan deviation with justification.
+
+### Check 5: Unhandled edge cases
+
+Concurrent updates to the same user profile have no optimistic locking. Two simultaneous PUT requests for the same profile ID result in last-write-wins with no conflict detection or notification.
+
+Declared as a known gap — acceptable for V1 because profile updates are low-frequency and user-initiated. Follow-up noted: add a `@Version` column and optimistic lock check if usage patterns show concurrent editing becomes a real scenario.
+
+### Check 6: Run lint/build/test
+
+First run: `./mvnw test` — 2 failures in `OrderServiceTest`, not in profile-related tests. Investigated rather than dismissing as "unrelated."
+
+Root cause: `TestDataFactory.createUser()` initializes a `User` object without the new `bio` field, triggering a not-null constraint violation in the H2 test database. The test fixture is shared across multiple test classes. Fixed the fixture to include a default bio value.
+
+Second run: `./mvnw test` exited 0. 247 passed, 0 failed, 0 skipped.
+`./mvnw checkstyle:check` exited 0. 0 violations.
+
+### Check 7: Staff engineer test
+
+"Would the senior engineer approve this without comments?"
+
+- Session storage with replicas — caught and fixed in check 3.
+- Concurrent update scenario — documented as known gap in check 5 with rationale.
+- Hardcoded timeout — externalized in check 2.
+- Debug PII logging — caught and removed in check 1.
+
+Assessment: passes review without blocking change requests.
+
+### Check 8: Production readiness rating
+
+Initial rating (before running checklist): **6/10**
+
+Gaps found: in-memory session storage that breaks in production, hardcoded timeout nobody can tune, user PII leaking to stdout via debug logging, broken shared test fixture that would fail CI.
+
+Rating after applying fixes from checks 1-6: **9/10**
+
+Remaining documented gap: no optimistic locking on concurrent profile updates. Classified as non-blocking for this PR given the low-frequency, user-initiated access pattern. Gap listed in PR description under "Known Limitations" so the reviewer sees it immediately.
+
+## Integration
+
+- You arrive here from: `expeed-dev:executing-plans` or any implementation work that is ready to be called complete.
+- You leave here toward: `expeed-dev:requesting-review` with verification evidence and gap documentation ready for the PR body.
+- If verification reveals a bug you cannot quickly resolve: route to `expeed-dev:systematic-debugging` to diagnose the root cause before retrying verification.
+- Evidence produced by this skill feeds directly into the PR description for `expeed-dev:requesting-review`. The reviewer should see raw verification output, not a prose summary.
+- The production readiness rating and gap list become the "Known Limitations" section of the PR description, giving reviewers an honest starting point instead of forcing them to discover gaps themselves.
