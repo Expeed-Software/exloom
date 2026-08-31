@@ -27,8 +27,13 @@
 - Actual observed result: `<paste output / screenshot link>`
 - [ ] Test passed
 
-## Cross-layer contract check (Tier 2+)
-- Verdict receipt: `cross-layer-auditor.json` (written by exloom on dispatch)
+## Proof the change is tested (Tier 1+)
+- Proof receipt: `proof.json` (written only by `scripts/prove-change-is-tested.sh` — not by hand)
+- Test command used: `<exact command, or "detected">`
+- Result: `<PROVED / NOT_PROVED>`
+- If NOT_PROVED: `<what is missing — a test that fails without this change>`
+
+## Cross-layer contract check (Tier 2+) — part of the adversarial dispatch
 - Grep 1 — Orphan fields (UI writes → backend reads):
 - Grep 2 — Orphan endpoints (backend declares → frontend calls):
 - Grep 3 — Unhandled events (emitted → handled):
@@ -57,10 +62,33 @@
 - [ ] Runbook file exists at the path above (deploy order, health checks, signals to watch, failure modes)
 - [ ] Reversal proof runs in CI on this commit
 
+<!-- Keep examples OUT of the section below: exloom scans it for a cite and reads
+     two lines past it for a keyword, so an example would dispose a real finding.
+     Each entry is `FILE:LINE  FIXED THE CLASS: name the test` or
+     `FILE:LINE  GENUINELY SEPARATE: why it is unrelated`. -->
+
+## Re-finds (the same finding reported in more than one round)
+
+none
+
 ## Escape hatches used
 - [ ] None (default)
-- Skipped steps with written justification:
-  - <step name> — <one sentence why>
+
+<!-- Add a line per skipped step, in this form — the example lives in this comment
+     because `<step name>` is a placeholder the gate rejects, so leaving it in the
+     document blocks every branch that correctly skipped nothing:
+
+       - Skipped steps with written justification:
+         - smoke test — headless CI box, verified on staging instead
+
+     At the round cap the gate stops and asks a person to decide. To ship with
+     findings outstanding, add a line in exactly this form, then list each
+     outstanding finding with fixed / deferred + ticket / accepted + reason:
+
+       - Shipped at round cap — the remaining findings are style-only
+
+     The gate checks that the line exists and carries a reason; it does not judge
+     the reason. That is for whoever reads the PR. -->
 
 ## Provenance
 - AI-assisted: <ai-assisted>
