@@ -63,6 +63,14 @@ STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)"
 
 VDIR=".claude/reviews/${BRANCH}.verdicts"
 mkdir -p "$VDIR" 2>/dev/null || { echo "record-verdict: cannot create ${VDIR}" >&2; exit 2; }
+# The dispatch decides whether a review is per-task, not the reviewer: the gate
+# reads only the branch receipt, so a misrouted branch verdict is lost.
+DLOG="${VDIR}/dispatches.jsonl"
+if [[ -n "$TASK" ]] && grep -qF "\"agent\":\"${AGENT}\"," "$DLOG" 2>/dev/null \
+   && ! grep -qF "\"agent\":\"${AGENT}\",\"key\":\"task:${TASK}\"" "$DLOG"; then
+  echo "record-verdict: ${AGENT} was not dispatched for task ${TASK}; recording to the branch receipt" >&2
+  TASK=""
+fi
 RECEIPT="${VDIR}/${AGENT}.json"
 [[ -n "$TASK" ]] && RECEIPT="${VDIR}/${AGENT}.tasks.json"
 FINDINGS_FILE="${VDIR}/${AGENT}.findings.jsonl"
