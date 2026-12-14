@@ -12,3 +12,5 @@
 {"map":true,"tool_use_id":"toolu_01RydX2Eh4AJbMNdD8QXAMz8","agent_id":"acd68ad1b6e609d83","model":"claude-opus-5-5"}
 {"agent":"l1-reviewer","key":"final","kind":"verify","tool_use_id":"toolu_01BvUdSxTgXc9Hf4P4vuUnjA","dispatch_head":"1e01cca80f5e4cfdf867f59f3e091c50f756ba70","prompt_hash":"7fd0b706976a6a9323548b173c942841b39360b1","extra":false,"at":"2026-12-14T11:55:27Z"}
 {"map":true,"tool_use_id":"toolu_01BvUdSxTgXc9Hf4P4vuUnjA","agent_id":"aca8bcf6758ff55a4","model":"claude-opus-5-5"}
+{"agent":"adversarial-reviewer","key":"final","kind":"verify","tool_use_id":"toolu_0182YEs3edqxDWDqe2xySbpL","dispatch_head":"c03b4574dd91456c8b8fc37d146da1405d82da2f","prompt_hash":"c953a875605e666ad6e5a628d290750b3cf26a85","extra":false,"at":"2026-12-14T14:01:47Z"}
+{"map":true,"tool_use_id":"toolu_0182YEs3edqxDWDqe2xySbpL","agent_id":"a45eec03601ffc287","model":"claude-opus-5-5"}
