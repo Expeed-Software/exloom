@@ -19,8 +19,8 @@ none
 ## Evidence
 
 **Derived tier:** 3
-Reviewed code commit: cb11361f7f4e65c6f8b6b674fdea629422b3dac7
-**Summary:** 2 h 18 min · 4 review rounds · 0 criteria proved · 0 rulings
+Reviewed code commit: 906a2ebb0995649afc3ba9c688699a0997e978e9
+**Summary:** 4 h 25 min · 4 review rounds · 0 criteria proved · 0 rulings
 
 ### Criteria
 
@@ -32,7 +32,7 @@ Reviewed code commit: cb11361f7f4e65c6f8b6b674fdea629422b3dac7
 | Reviewer | Verdict | Commit | Mode | Model |
 |---|---|---|---|---|
 | l1-reviewer | APPROVED | 1e01cca80f5e | verify | — |
-| adversarial-reviewer | APPROVED | d081332f0a3d | verify | — |
+| adversarial-reviewer | APPROVED | c03b4574dd91 | verify | — |
 | security-auditor | APPROVED | 6de0677899d3 | full | — |
 
 ### Smoke test
