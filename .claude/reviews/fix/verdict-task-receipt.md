@@ -7,6 +7,32 @@
 **Work type:** bug fix
 Root cause: record-verdict.sh routes a verdict to <agent>.tasks.json whenever the reviewer passes --task, without checking the dispatch was a per-task one, and the gate reads only <agent>.json, so a whole-branch approval recorded with --task never counts.
 
+## Smoke test
+
+Boot: none (CLI scripts). Prerequisites: Git Bash, python3.
+Run by the user: `bash C:/Users/mahesh.oa/AppData/Local/Temp/claude/s/314852575311/scratchpad/smoke-run05.sh`
+
+Action:
+1. Scratch gate-enabled repo on branch `task/run-05-preview`.
+2. Whole-branch dispatch of `exloom:l1-reviewer` ("Verify fixes on branch ...") through `guard-reviewer-dispatch.sh` and `record-reviewer-verdict.sh`.
+3. `record-verdict.sh --agent l1-reviewer --verdict APPROVED ... --task run-05-preview-content-token`, as the RUN-05 reviewer ran it.
+
+Expected: the APPROVED verdict lands in `l1-reviewer.json`; no `l1-reviewer.tasks.json`.
+
+Evidence (pasted by the user):
+
+```
+   guard exit: 0
+record-verdict: l1-reviewer was dispatched for the whole branch; recording to the branch receipt
+exloom: recorded l1-reviewer APPROVED at 152d4a0c55d5 (.claude/reviews/task/run-05-preview.verdicts/l1-reviewer.json)
+3. branch receipt (the one the gate reads):
+{"agent":"l1-reviewer",...,"head":"152d4a0c55d5446c9264cd1b6cb57793b09d6e9f","verdict":"APPROVED","round_needed":"NO",...,"mode":"full"}
+4. task receipt:
+   (none)
+```
+
+- [x] Test passed
+
 ## Rulings
 
 none
