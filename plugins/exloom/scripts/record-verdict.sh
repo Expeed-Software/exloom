@@ -66,8 +66,8 @@ mkdir -p "$VDIR" 2>/dev/null || { echo "record-verdict: cannot create ${VDIR}" >
 # The dispatch decides whether a review is per-task, not the reviewer: the gate
 # reads only the branch receipt, so a misrouted branch verdict is lost.
 DLOG="${VDIR}/dispatches.jsonl"
-if [[ -n "$TASK" ]] && grep -qF "\"agent\":\"${AGENT}\"," "$DLOG" 2>/dev/null \
-   && ! grep -qF "\"agent\":\"${AGENT}\",\"key\":\"task:${TASK}\"" "$DLOG"; then
+LAST_DISPATCH="$(grep -F "\"agent\":\"${AGENT}\"," "$DLOG" 2>/dev/null | tail -1)"
+if [[ -n "$TASK" && -n "$LAST_DISPATCH" && "$LAST_DISPATCH" != *"\"agent\":\"${AGENT}\",\"key\":\"task:${TASK}\","* ]]; then
   echo "record-verdict: ${AGENT} was not dispatched for task ${TASK}; recording to the branch receipt" >&2
   TASK=""
 fi
