@@ -4558,6 +4558,11 @@ printf 'c\n' >> src/sr.go; git add -A >/dev/null 2>&1; git commit -qm sr3 >/dev/
 disp srb2 'Review task 12 of p.md. Diff: git diff a..b' >/dev/null
 bash "$RV" --agent l1-reviewer --verdict APPROVED --head "$(git rev-parse HEAD)" --round-needed NO --task 12 >/dev/null 2>&1
 ok "a dispatched task review still goes to the task receipt" "$(grep -c '"task":"12"' "$SRD/l1-reviewer.tasks.json")" "1"
+printf 'd\n' >> src/sr.go; git add -A >/dev/null 2>&1; git commit -qm sr4 >/dev/null 2>&1
+disp srb3 'Review task 3 of p.md. Diff: git diff a..b' >/dev/null
+bash "$RV" --agent l1-reviewer --verdict APPROVED --head "$(git rev-parse HEAD)" --round-needed NO --task task-3 >/dev/null 2>&1
+ok "a task dispatch recorded with a different --task id never reaches the branch receipt" "$(grep -c "\"head\":\"$(git rev-parse HEAD)\"" "$SRD/l1-reviewer.json")" "0"
+ok "...it goes to the task receipt under the dispatched id" "$(grep -c '"task":"3"' "$SRD/l1-reviewer.tasks.json")" "1"
 
 # A head the branch does not contain is refused: a receipt naming it would vouch
 # for code nobody read.

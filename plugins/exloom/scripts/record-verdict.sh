@@ -63,13 +63,18 @@ STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)"
 
 VDIR=".claude/reviews/${BRANCH}.verdicts"
 mkdir -p "$VDIR" 2>/dev/null || { echo "record-verdict: cannot create ${VDIR}" >&2; exit 2; }
-# The dispatch decides whether a review is per-task, not the reviewer: the gate
-# reads only the branch receipt, so a misrouted branch verdict is lost.
+# The last dispatch's key decides whether a review is per-task, not the
+# reviewer's --task text: the gate reads only the branch receipt.
 DLOG="${VDIR}/dispatches.jsonl"
 LAST_DISPATCH="$(grep -F "\"agent\":\"${AGENT}\"," "$DLOG" 2>/dev/null | tail -1)"
-if [[ -n "$TASK" && -n "$LAST_DISPATCH" && "$LAST_DISPATCH" != *"\"agent\":\"${AGENT}\",\"key\":\"task:${TASK}\","* ]]; then
-  echo "record-verdict: ${AGENT} was not dispatched for task ${TASK}; recording to the branch receipt" >&2
-  TASK=""
+if [[ -n "$LAST_DISPATCH" ]]; then
+  DKEY="$(printf '%s' "$LAST_DISPATCH" | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')"
+  if [[ "$DKEY" == "final" ]]; then
+    [[ -n "$TASK" ]] && echo "record-verdict: ${AGENT} was dispatched for the whole branch; recording to the branch receipt" >&2
+    TASK=""
+  elif [[ "$DKEY" == task:* ]]; then
+    TASK="${DKEY#task:}"
+  fi
 fi
 RECEIPT="${VDIR}/${AGENT}.json"
 [[ -n "$TASK" ]] && RECEIPT="${VDIR}/${AGENT}.tasks.json"
