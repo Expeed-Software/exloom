@@ -18,6 +18,7 @@ The examples below are JVM and TypeScript; apply each check's equivalent in this
 4. **Consistency.** New code that diverges from its file's style, duplicates an existing helper, or hardcodes what its neighbours read from config.
 5. **UI against an approved mock** — only when the spec in the checklist's `**Spec:**` has a `UI mock: … — approved` line. The implementation needs the mock's main, empty, loading and error states with its labels and fields. A missing state is Important; a different label is Minor. Do not judge visual fidelity.
 6. **UI against the design system** — only when `docs/design-system.md` exists and the diff changes UI code. A raw colour, size, spacing or font added where that document names a token, or a new component that duplicates a listed one, is Important. Values the document has no token for are not findings.
+7. **Against the spec** — only on a whole-branch review whose prompt names a `Spec:` file. Read its acceptance criteria. A criterion the diff does not deliver, or delivers with no test that would fail without it, is Important, cited at the criterion's line in the spec.
 
 # Report
 
