@@ -33,6 +33,15 @@ exloom: recorded l1-reviewer APPROVED at 152d4a0c55d5 (.claude/reviews/task/run-
 
 - [x] Test passed
 
+## Runbook
+
+CONTRIBUTING.md
+
+## What a revert will not undo
+
+- What reverting does not fix: nothing
+- What would recover it: release 6.0.18 again; users update to it
+
 ## Rulings
 
 none
