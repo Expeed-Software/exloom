@@ -48,6 +48,7 @@ Print `Cannot mark complete. Missing or placeholder sections:` with one line per
 ```
 Review branch <branch> at <sha>. Diff: git diff <merge-base>...<sha>
 <one line naming what the change is for — the ticket title is enough>
+Spec: <the path in **Spec:**, or none>
 ```
 
 For the second-stage reviewers, add only:
