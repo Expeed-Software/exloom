@@ -5,6 +5,7 @@
 **Spec:** none
 **Plan:** none
 **Work type:** bug fix
+Root cause: record-verdict.sh routes a verdict to <agent>.tasks.json whenever the reviewer passes --task, without checking the dispatch was a per-task one, and the gate reads only <agent>.json, so a whole-branch approval recorded with --task never counts.
 
 ## Rulings
 
