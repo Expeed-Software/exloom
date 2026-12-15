@@ -37,8 +37,8 @@ none
 ## Evidence
 
 **Derived tier:** 2
-Reviewed code commit: 1029b7d97d5f766c892a18f0b3e7e57e1ff7f017
-**Summary:** 1 h 34 min · 5 review rounds · 0/0 criteria proved · 6 rulings
+Reviewed code commit: 9cda2d55d8c7e246eb6c5f6217b6d67ab4bcfd0d
+**Summary:** 1 h 45 min · 6 review rounds · 0/0 criteria proved · 10 rulings
 
 ### Criteria
 
@@ -49,8 +49,8 @@ Reviewed code commit: 1029b7d97d5f766c892a18f0b3e7e57e1ff7f017
 
 | Reviewer | Verdict | Commit | Mode | Model |
 |---|---|---|---|---|
-| l1-reviewer | APPROVED | 9ee393407785 | verify | — |
-| adversarial-reviewer | REJECTED | 9ee393407785 | verify | — |
+| l1-reviewer | APPROVED | 55b55cc62aee | verify | — |
+| adversarial-reviewer | REJECTED | 69bae279bdb5 | verify | — |
 
 ### Smoke test
 
@@ -59,7 +59,7 @@ agent-run: `bash C:/Users/mahesh.oa/AppData/Local/Temp/claude/s/314852575311/scr
 ### Findings
 
 - l1-reviewer: 0 blocking, 2 in the ledger
-- adversarial-reviewer: 4 blocking, 9 in the ledger
+- adversarial-reviewer: 6 blocking, 12 in the ledger
 
 ## Provenance
 - AI-assisted: yes
