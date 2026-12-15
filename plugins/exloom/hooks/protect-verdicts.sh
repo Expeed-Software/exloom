@@ -100,6 +100,25 @@ src, prefix = sys.argv[1], sys.argv[2]
 if re.search(r"\\\r?\n", src):
     sys.exit(0)
 
+# A heredoc body is data, unless a shell reads it as commands.
+def strip_heredocs(text):
+    out, pending = [], []
+    for line in text.split("\n"):
+        if pending:
+            tag, keep = pending[0]
+            if line.lstrip("\t").rstrip("\r") == tag:
+                pending.pop(0)
+            elif keep:
+                out.append(line)
+            continue
+        for m in re.finditer(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1", line):
+            before = line[:m.start()]
+            pending.append((m.group(2), bool(re.search(r"(^|[\s;&|(])(ba|z|k|da)?sh|eval|source|xargs|python3?", before))))
+        out.append(line)
+    return "\n".join(out)
+
+src = strip_heredocs(src)
+
 SAFE = {"status", "log", "diff", "show", "add", "commit", "branch", "fetch", "push",
         "rev-parse", "rev-list", "ls-files", "ls-tree", "grep", "blame", "merge-base",
         "cat-file", "remote", "tag", "describe", "shortlog", "version", "help",
@@ -237,7 +256,7 @@ case "$TOOL" in
     # removes an unrelated file first.
     # Review evidence stays uncommitted until the push step, and these discard
     # tracked changes without naming the path. Exit 1 from diff means changed.
-    if printf '%s' "$SCAN_CMD" | grep -q 'git'; then
+    if printf '%s' "$RAW_CMD" | grep -q 'git'; then
       _cwd="$(exloom_json_field "$HOOK_INPUT" cwd)"
       git -C "${_cwd:-.}" diff --quiet HEAD -- ':/.claude/reviews' 2>/dev/null
       [[ $? -eq 1 ]] && _exloom_may_discard "$RAW_CMD" "${_cwd:-.}" && DISCARD=1
