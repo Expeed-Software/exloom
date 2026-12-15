@@ -19,3 +19,6 @@ Non-blocking findings. The final review triages each: fix, ticket or drop.
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:131 — pre-existing — l1-reviewer, round 7 — bundled force flags (git switch -fq, git checkout -qf main) and command/sudo-prefixed git are not detected as discards
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:198 — out-of-scope — adversarial-reviewer, round 8 — parsing RAW_CMD instead of SCAN_CMD means heredoc bodies with an unbalanced quote or a git checkout line now block, contradicting the stripping comment at line 182
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:97 — pre-existing — adversarial-reviewer, round 10 — shlex comment handling swallows the newline after a # comment so echo x # c<NL>git reset --hard is not detected
+- [ ] plugins/exloom/hooks/protect-verdicts.sh:171 — out-of-scope — adversarial-reviewer, round 11 — nested scan() of a bash -c string does not inherit moved, so cd .claude/reviews && bash -c git restore feat is allowed
+- [ ] plugins/exloom/hooks/protect-verdicts.sh:178 — out-of-scope — adversarial-reviewer, round 11 — env -C/--chdir before git is not treated as a directory change, so env -C .claude/reviews git restore feat is allowed
+- [ ] plugins/exloom/hooks/protect-verdicts.sh:178 — pre-existing — adversarial-reviewer, round 11 — git reached through a variable or alias is not recognised
