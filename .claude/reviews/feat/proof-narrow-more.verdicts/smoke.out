@@ -1,0 +1,29 @@
+warning: in the working copy of '.claude/exloom-test-command', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc/calc.go', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc/calc_test.go', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'go.mod', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'other/other_test.go', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.claude/exloom-test-command', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc/calc.go', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'calc/calc_test.go', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'go.mod', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'other/other_test.go', LF will be replaced by CRLF the next time Git touches it
+selection: calc/calc_test.go (diff)
+PROVED — without the source change, the tests fail (exit 1).
+go: PROVED diff (want PROVED diff)
+warning: in the working copy of '.claude/exloom-test-command', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Cargo.toml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/calc.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/other.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.claude/exloom-test-command', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Cargo.toml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/calc.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/other.rs', LF will be replaced by CRLF the next time Git touches it
+selection: tests/calc.rs (diff)
+PROVED — without the source change, the tests fail (exit 101).
+cargo: PROVED diff (want PROVED diff)
+SMOKE PASS
