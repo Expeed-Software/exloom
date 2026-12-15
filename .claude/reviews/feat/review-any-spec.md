@@ -7,6 +7,7 @@
 **Work type:** change to existing code
 
 ## Rulings
+- Extra round — "and if we need extra rounds do that too. take this as approval for all features"
 
 none
 
