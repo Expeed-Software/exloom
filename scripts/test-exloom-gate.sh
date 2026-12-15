@@ -4545,6 +4545,25 @@ bash "$RV" --agent l1-reviewer --verdict APPROVED --head "$SRR" --round-needed N
 ok "a task verdict goes to the task receipt"     "$(grep -c '"task":"sf-11"' "$SRD/l1-reviewer.tasks.json")" "1"
 ok "...and never into the branch receipt"        "$(grep -c 'sf-11' "$SRD/l1-reviewer.json")" "0"
 
+# The dispatch decides whether a review is per-task, not the reviewer: a
+# whole-branch dispatch recorded with --task must still reach the branch receipt.
+printf 'b\n' >> src/sr.go; git add -A >/dev/null 2>&1; git commit -qm sr2 >/dev/null 2>&1
+SRB="$(git rev-parse HEAD)"
+disp srb1 'Verify fixes on branch feat/plan. Fix range: a..b' >/dev/null
+bash "$RV" --agent l1-reviewer --verdict APPROVED --head "$SRB" --round-needed NO --task run-05 >/dev/null 2>&1
+ok "a --task verdict on a whole-branch dispatch reaches the branch receipt" \
+   "$(grep -F "\"head\":\"${SRB}\"" "$SRD/l1-reviewer.json" | grep -c '"verdict":"APPROVED"')" "1"
+ok "...and not the task receipt"                 "$(grep -c 'run-05' "$SRD/l1-reviewer.tasks.json")" "0"
+printf 'c\n' >> src/sr.go; git add -A >/dev/null 2>&1; git commit -qm sr3 >/dev/null 2>&1
+disp srb2 'Review task 12 of p.md. Diff: git diff a..b' >/dev/null
+bash "$RV" --agent l1-reviewer --verdict APPROVED --head "$(git rev-parse HEAD)" --round-needed NO --task 12 >/dev/null 2>&1
+ok "a dispatched task review still goes to the task receipt" "$(grep -c '"task":"12"' "$SRD/l1-reviewer.tasks.json")" "1"
+printf 'd\n' >> src/sr.go; git add -A >/dev/null 2>&1; git commit -qm sr4 >/dev/null 2>&1
+disp srb3 'Review task 3 of p.md. Diff: git diff a..b' >/dev/null
+bash "$RV" --agent l1-reviewer --verdict APPROVED --head "$(git rev-parse HEAD)" --round-needed NO --task task-3 >/dev/null 2>&1
+ok "a task dispatch recorded with a different --task id never reaches the branch receipt" "$(grep -c "\"head\":\"$(git rev-parse HEAD)\"" "$SRD/l1-reviewer.json")" "0"
+ok "...it goes to the task receipt under the dispatched id" "$(grep -c '"task":"3"' "$SRD/l1-reviewer.tasks.json")" "1"
+
 # A head the branch does not contain is refused: a receipt naming it would vouch
 # for code nobody read.
 ok "a head outside the branch is refused"    "$(bash "$RV" --agent l1-reviewer --verdict APPROVED --head 0000000000000000000000000000000000000000 --round-needed NO >/dev/null 2>&1; echo $?)" "2"
