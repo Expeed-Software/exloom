@@ -2423,6 +2423,17 @@ SPECF="$REG/criteria/F-012-orders.md"
 printf 'R-3 · event\nAC-1 · unit\nAC-2 · unit\nAC-3 · unit\nR-9 · event\nAC-1 · unit\n' > "$SPECF"
 ok "the spec lists its criteria in ref form" \
    "$(exloom_spec_criteria "$SPECF" | tr '\n' ' ')" "F-012/R-3/AC-1 F-012/R-3/AC-2 F-012/R-3/AC-3 F-012/R-9/AC-1 "
+mkdir -p "$REG/criteria/slugify"
+printf -- '---\r\nref: F-031\r\nname: slugify\r\n---\r\n\r\nR-1 · event\r\nAC-1 · unit\r\nAC-2 · unit\r\n' > "$REG/criteria/slugify/spec.md"
+ok "a spec named elsewhere is read by the ref in its front matter" \
+   "$(exloom_spec_criteria "$REG/criteria/slugify/spec.md" | tr '\n' ' ')" "F-031/R-1/AC-1 F-031/R-1/AC-2 "
+printf 'R-1 · event\nAC-1 · unit\n' > "$REG/criteria/slugify/plain.md"
+ok "...and one with neither a numbered name nor a ref is not read" \
+   "$(exloom_spec_criteria "$REG/criteria/slugify/plain.md"; echo "rc=$?")" "rc=1"
+ok "the spec-review step converts a spec exloom cannot read" \
+   "$(grep -c 'exloom_spec_criteria <spec>` prints nothing, convert it' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
+ok "...keeping the original and every criterion" \
+   "$(grep -c 'Leave the original file untouched\|Never add or drop a behaviour' "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "2"
 MX="$(exloom_criteria_matrix .claude/reviews/feat/plan.md HEAD "$SPECF")"
 ok "matrix: a proved criterion names its test, failing without and passing with" \
    "$(printf '%s\n' "$MX" | grep -c '^| F-012/R-3/AC-1 | T.F-012/R-3/AC-1 — notices the change | yes | yes |$')" "1"
