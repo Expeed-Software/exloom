@@ -87,6 +87,158 @@ _patch_writes_receipts() {
   return 1
 }
 
+# Could this command line discard uncommitted changes under .claude/reviews?
+_exloom_may_discard() {   # _exloom_may_discard <command> <directory it runs in>
+  local prefix
+  prefix="$(git -C "$2" rev-parse --show-prefix 2>/dev/null)" || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - "$1" "$prefix" <<'PY'
+import os, re, shlex, sys
+
+# Fails closed: anything not read plainly as a known-safe git command "may discard".
+src, prefix = sys.argv[1], sys.argv[2]
+if re.search(r"\\\r?\n", src):
+    sys.exit(0)
+
+# A heredoc body is data only when every command on its line just reads data.
+INERT = {"cat", "tee", "printf", "echo", "head", "tail", "wc", "sort", "grep", "jq"}
+
+def inert(line):
+    for part in re.split(r"[|;&()]+", re.sub(r"(?<!<)<<(?!<)-?\s*(['\"]?)[A-Za-z_][A-Za-z0-9_]*\1", " ", line)):
+        words = [w for w in part.split() if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\S*", w)]
+        # git apply, am and fast-import write from stdin; only commit just reads a message.
+        if words[:2] == ["git", "commit"]:
+            continue
+        if words and words[0] not in INERT:
+            return False
+    return True
+
+def strip_heredocs(text):
+    out, pending = [], []
+    for line in text.split("\n"):
+        if pending:
+            tag, keep = pending[0]
+            if line.lstrip("\t").rstrip("\r") == tag:
+                pending.pop(0)
+            elif keep:
+                out.append(line)
+            continue
+        for m in re.finditer(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1", line):
+            pending.append((m.group(2), not inert(line)))
+        out.append(line)
+    return "\n".join(out)
+
+src = strip_heredocs(src)
+
+SAFE = {"status", "log", "diff", "show", "add", "commit", "branch", "fetch", "push",
+        "rev-parse", "rev-list", "ls-files", "ls-tree", "grep", "blame", "merge-base",
+        "cat-file", "remote", "tag", "describe", "shortlog", "version", "help",
+        "reflog", "check-ignore", "show-ref", "symbolic-ref", "for-each-ref", "config",
+        "var", "count-objects", "name-rev"}
+OPTS = {
+    "reset": {"--soft", "--mixed", "-q", "--quiet", "-N", "--keep"},
+    "switch": {"-c", "-C", "--create", "--force-create", "-d", "--detach", "-q", "--quiet",
+               "-t", "--track", "--no-track", "--guess", "--no-guess", "--orphan"},
+    "checkout": {"-b", "-B", "--orphan", "-q", "--quiet", "--detach", "-t", "--track", "--no-track"},
+    "restore": {"-S", "--staged", "-W", "--worktree", "-s", "--source", "-q", "--quiet"},
+}
+TAKES = {"-b", "-B", "--orphan", "-s", "--source", "-c", "-C", "--create", "--force-create"}
+
+def segments(text):
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()\n")
+    lex.whitespace = " \t\r"
+    lex.whitespace_split = True
+    lex.commenters = ""
+    segs, cur = [], []
+    for w in lex:
+        if w and set(w) <= set(";&|()\n"):
+            segs.append(cur); cur = []
+        else:
+            cur.append(w)
+    segs.append(cur)
+    return segs
+
+def opaque(v, rev=False):
+    bad = "*?[$`" if rev else "*?[$`~"
+    return v is None or any(c in v for c in bad) or v.startswith(("~", "/", "\\")) or v[1:2] == ":"
+
+def risky(p, base):
+    if opaque(base) or opaque(p) or p.startswith(":"):
+        return True
+    n = os.path.normpath(os.path.join(prefix, base, p)).replace("\\", "/")
+    return n in (".", "") or n.startswith("..") or n == ".claude" or n.startswith(".claude/")
+
+def discards(args, moved):
+    base, i = (None if moved else "."), 0
+    while i < len(args) and args[i].startswith("-"):
+        a = args[i]
+        if a == "-C":
+            base = os.path.join(base, args[i + 1]) if base is not None and i + 1 < len(args) else None
+            i += 2
+        elif a in ("--no-pager", "-p", "--paginate", "--no-replace-objects", "--literal-pathspecs"):
+            i += 1
+        else:
+            return True
+    if i >= len(args):
+        return False
+    sub, rest = args[i], args[i + 1:]
+    if sub in SAFE or (sub == "stash" and rest[:1] in (["list"], ["show"])):
+        return False
+    if sub not in OPTS:
+        return True
+    pos, skip, after = [], False, False
+    for a in rest:
+        if skip:
+            skip = False; continue
+        if after:
+            pos.append(a); continue
+        if a == "--":
+            after = True; continue
+        if a.startswith("-"):
+            if a.split("=", 1)[0] not in OPTS[sub]:
+                return True
+            skip = a in TAKES
+            continue
+        pos.append(a)
+    if sub in ("reset", "switch"):
+        return False
+    opts = {a for a in rest if a.startswith("-")}
+    if sub == "restore" and opts & {"-S", "--staged"} and not opts & {"-W", "--worktree"}:
+        return False
+    if sub == "checkout" and pos and not after:
+        head, pos = pos[0], pos[1:]
+        if opaque(head, rev=True) or risky(re.sub(r"[~^].*", "", head) or "x", base):
+            return True
+    return any(risky(p, base) for p in pos)
+
+def scan(text, moved=False, depth=0):
+    for s in segments(text):
+        k = 0
+        while k < len(s) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", s[k]):
+            k += 1
+        if k < len(s) and s[k] in ("cd", "pushd", "popd", "chdir", "builtin", "command", "env", "sudo", "exec", "nice", "time", "xargs", "eval", "source", "."):
+            moved = True
+        for j in range(k, len(s)):
+            w = s[j]
+            if "git" in w and (re.search(r"\s", w) or "$" in w or "`" in w):
+                if depth >= 3 or "$" in w or "`" in w or scan(w, moved, depth + 1):
+                    return True
+            if re.fullmatch(r"(.*[/\\])?git(\.exe)?", w):
+                if discards(s[j + 1:], moved or j > k):
+                    return True
+                break
+        if k < len(s) and ("$" in s[k] or "`" in s[k]):
+            return True
+    return False
+
+try:
+    sys.exit(0 if scan(src) else 1)
+except Exception:
+    sys.exit(0)
+PY
+  [[ $? -ne 1 ]]
+}
+
 TARGET=""
 case "$TOOL" in
   Write|Edit|NotebookEdit|MultiEdit)
@@ -100,6 +252,7 @@ case "$TOOL" in
     # `\r` as well as `\n`: exloom_tool_input normalises CRLF, but the
     # raw-payload fallback above does not, and a lone CR leaves the last word of
     # every line as `word\r`, so command-position anchors never fire.
+    RAW_CMD="$CMD"
     CMD="${CMD//$'\n'/ }"; CMD="${CMD//$'\r'/ }"; CMD="${CMD//$'\t'/ }"
     # Match TARGETS, not content. Heredoc bodies and `-m` messages are stripped
     # so that a command which merely NAMES the directory is allowed;
@@ -112,7 +265,16 @@ case "$TOOL" in
     # position and the path must be named: a search whose pattern happens to be
     # `rm` is read-only, and a bare-verb heuristic denies any command line that
     # removes an unrelated file first.
-    if printf '%s' "$SCAN_CMD" | grep -Eq '[.]claude/reviews' \
+    # Review evidence stays uncommitted until the push step, and these discard
+    # tracked changes without naming the path. Exit 1 from diff means changed.
+    if printf '%s' "$RAW_CMD" | grep -q 'git'; then
+      _cwd="$(exloom_json_field "$HOOK_INPUT" cwd)"
+      git -C "${_cwd:-.}" diff --quiet HEAD -- ':/.claude/reviews' 2>/dev/null
+      [[ $? -eq 1 ]] && _exloom_may_discard "$RAW_CMD" "${_cwd:-.}" && DISCARD=1
+    fi
+    if [[ -n "${DISCARD:-}" ]]; then
+      TARGET="$CMD"
+    elif printf '%s' "$SCAN_CMD" | grep -Eq '[.]claude/reviews' \
        && printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(rm|mv|git[[:space:]]+(clean|checkout|restore|rm))([[:space:]]|$)'; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+clean([[:space:]]|$)' \
@@ -161,6 +323,18 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 cd "$REPO_ROOT" || exit 0
 exloom_gate_active || exit 0
 
+if [[ -n "${DISCARD:-}" ]]; then
+  printf '%s\n' \
+    'exloom review gate: DENIED — this would discard uncommitted review evidence.' \
+    '' \
+    "Target: ${TARGET}" \
+    '' \
+    'Receipts and the checklist under .claude/reviews stay uncommitted until the push' \
+    'step of /exloom commits them in one commit. Run /exloom to reach that step, or' \
+    'commit .claude/reviews first.' >&2
+  exit 2
+fi
+
 printf '%s\n' \
   'exloom review gate: DENIED — cannot write a reviewer verdict receipt by hand.' \
   '' \
@@ -175,7 +349,7 @@ printf '%s\n' \
   '  exloom:l1-reviewer' \
   '  exloom:adversarial-reviewer | exloom:security-auditor' \
   '' \
-  'Then commit the receipt alongside the checklist (git add/commit are not blocked).' \
+  'The push step of /exloom commits it with the checklist (git add/commit are not blocked).' \
   '' \
   'Do not change any setting to get past this gate, and never set the bypass yourself.' \
   'Only the user can choose the emergency bypass: tell them they can set' \

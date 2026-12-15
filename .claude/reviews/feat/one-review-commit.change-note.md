@@ -1,0 +1,21 @@
+# Change note: review evidence is committed once, at the push step
+
+**Now:** `exloom_next_step` returns `commit` whenever `.claude/reviews` has an uncommitted change (`hooks/lib.sh`, the `git status --porcelain -- .claude/reviews` line), and it validates the checklist against `HEAD`. Every recorded receipt, report render and proof therefore needs its own `chore(review)` commit before the next step: a small branch carries 8 or more of them, and a long review over 20.
+
+**After:**
+- **Step machine.** `commit` is returned only while the branch's checklist is not yet in `HEAD`: the init commit, which records that the branch uses exloom. `commit-work` keeps its place, before any review check. Everything after that validates a temporary commit whose parent is `HEAD` and whose tree is `HEAD` plus the working copy of `.claude/reviews` (tracked, staged and untracked), built with a private index and `git commit-tree`. No ref, index or working file changes; the commit object is left for `git gc`. Every check that names the tip (staleness, `Reviewed code commit:`, round counts, rulings) reads that commit, and every check that names the reviewed code reads its parent, which is `HEAD`. One validator message routes to `push` instead of `blocked`: `Signed provenance is required`, because only the real signed commit can clear it.
+- **Push step.** `/exloom` records the full suite where `.claude/exloom-ci` says `none`, then commits `.claude/reviews` once as `chore(review): record the review of <branch>`, with `git commit -S` on Certified, with `.claude/exloom-provenance-signed.enabled` or with `.claude/exloom-strict`, as `/review-complete` already requires. If that commit fails, the step stops and shows the error.
+- **Still committed-only, unchanged.** The push gate validates `HEAD`. An `Extra round` grant counts only from the commit that added it, so recording one is still committed at once. The dispatch budget reads `dispatches.jsonl`, as it does today.
+- **Push with uncommitted evidence.** `block-unverified-push.sh` refuses it before validating, naming the files: anything under `.claude/reviews/<branch>.*` that `git status --porcelain` reports (modified, staged or untracked).
+- **Protection until then.** While `git diff HEAD` reports a change under `.claude/reviews` (the tracked and staged files a reset or checkout would lose), `protect-verdicts.sh` refuses `git reset --hard` (any ref), `git checkout` or `git restore` of `.` or after `--`, `git checkout -f`, and `git switch -f` or `--discard-changes`. Untracked receipts survive all of these. `git stash` keeps the changes recoverable and stays allowed. If git cannot answer (no `HEAD`), the command is allowed, as the hook already allows everything outside a repository. `git clean -d`/`-x` and `rm`, `mv`, `checkout` or `restore` naming `.claude/reviews` stay refused as today.
+- **Fixer.** `agents/fixer.md` tells it to stage only the files it changed, never `.claude/reviews`.
+
+Non-goals: no change to what the gate requires, to receipt formats, or to who may write a receipt.
+
+- AC-1: with an approved L1 receipt, a proof receipt and a smoke receipt all uncommitted, `exloom_next_step` returns `push`, and `HEAD`, `git status` and the index are unchanged afterwards.
+- AC-2: with the same receipts uncommitted, `exloom_validate_checklist` at `HEAD` blocks, and `block-unverified-push.sh` refuses `git push` with a message containing `uncommitted review evidence`.
+- AC-3: after one commit of `.claude/reviews`, `exloom_validate_checklist` at `HEAD` passes.
+- AC-4: with a tracked change under `.claude/reviews`, `git reset --hard`, `git checkout -- .`, `git checkout .`, `git restore .`, `git checkout -f main` and `git switch --discard-changes main` are refused; with none, `git reset --hard` is allowed; `git reset --soft HEAD~1` is always allowed.
+- AC-5: a checklist that is not yet in `HEAD` still returns `commit`.
+- AC-6: `agents/fixer.md` tells the fixer to stage only the files it changed and never `.claude/reviews`. The proof leaves Markdown out of its runs, so this one is checked by review, not by a test.
+- AC-7: a discarding command chained to a receipt write is still refused when `.claude/reviews` is clean, and the dirty check works from any folder of the repository.

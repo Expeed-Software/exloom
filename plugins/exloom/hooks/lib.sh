@@ -1817,13 +1817,33 @@ exloom_render_report() {   # exloom_render_report <branch>
   } > "${file}.tmp" && mv "${file}.tmp" "$file"
 }
 
+# HEAD plus the working copy of .claude/reviews, as an unreferenced commit, so the
+# steps can be checked without committing review evidence after each one.
+exloom_review_tip() {
+  local idx tree tip
+  [[ -z "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]] && { git rev-parse HEAD; return 0; }
+  idx="$(mktemp)" || { git rev-parse HEAD; return 0; }
+  # The commit is never referenced, so a missing user identity must not fail it.
+  if GIT_INDEX_FILE="$idx" git read-tree HEAD 2>/dev/null \
+     && GIT_INDEX_FILE="$idx" git add -A -- ':/.claude/reviews' 2>/dev/null \
+     && tree="$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null)" \
+     && tip="$(GIT_AUTHOR_NAME=exloom GIT_AUTHOR_EMAIL=exloom@localhost GIT_COMMITTER_NAME=exloom GIT_COMMITTER_EMAIL=exloom@localhost \
+               git -c commit.gpgsign=false commit-tree "$tree" -p HEAD -m "exloom: uncommitted review evidence" 2>/dev/null)"; then
+    printf '%s\n' "$tip"
+  else
+    echo "exloom: could not read the uncommitted review evidence; commit .claude/reviews to continue" >&2
+    git rev-parse HEAD
+  fi
+  rm -f "$idx"
+}
+
 # The one next step for /exloom: setup, branch, init, commit, report, review,
 # fix, rulings, proof, push, or blocked (read the full message).
 exloom_next_step() {   # exloom_next_step <branch>
   local branch="$1" cl=".claude/reviews/$1.md" out lane spec plan fork progress
   exloom_is_protected_branch "$branch" && { echo branch; return 0; }
   [[ -f "$cl" ]] || { echo init; return 0; }
-  [[ -n "$(git status --porcelain -- .claude/reviews 2>/dev/null)" ]] && { echo commit; return 0; }
+  git cat-file -e "HEAD:$cl" 2>/dev/null || { echo commit; return 0; }
   exloom_work_is_dirty && { echo commit-work; return 0; }
   lane="$(tr -d '\r' < "$cl" | exloom_declared_lane)"
   [[ -n "$lane" ]] || lane="$(exloom_repo_lane)"
@@ -1848,12 +1868,13 @@ exloom_next_step() {   # exloom_next_step <branch>
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
   [[ -n "$fork" && -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' \
        ${spec:+":(exclude)$spec"} ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { echo build; return 0; }
-  out="$(EXLOOM_VERBOSE=1 exloom_validate_checklist "$cl" HEAD 1 check 2>&1 >/dev/null)" && { echo push; return 0; }
+  out="$(EXLOOM_VERBOSE=1 exloom_validate_checklist "$cl" "$(exloom_review_tip)" 0 check 2>&1 >/dev/null)" && { echo push; return 0; }
   case "$out" in
     *"review is stale"*|*"records no valid 'Reviewed code commit:'"*) echo report ;;
     *"Review has run"*|*"Remedy choices"*|*"Re-find"*|*"still open after a verify"*|*"needs the user's ruling"*) echo rulings ;;
     *"did NOT approve"*) echo fix ;;
     *"Never dispatched"*|*"has since changed"*|*"never reached exloom"*) echo review ;;
+    *"Signed provenance is required"*) echo push ;;
     *"smoke test"*) echo smoke ;;
     *"proof"*|*"Proof"*) echo proof ;;
     *) echo blocked ;;
@@ -1896,11 +1917,12 @@ exloom_branch_summary() {   # exloom_branch_summary <branch> [end-time]
 
 # One line: Tier · task · round · proof · rulings · next step.
 exloom_status_line() {   # exloom_status_line <branch>
-  local branch="$1" cl=".claude/reviews/$1.md" tier proof="✗" rulings next tasks
+  local branch="$1" cl=".claude/reviews/$1.md" tier proof="✗" rulings next tasks rtip
   tier="$(exloom_derive_tier HEAD 2>/dev/null)"
   case $? in 1) tier="?" ;; 2) tier=0 ;; esac
-  exloom_check_proof "$cl" HEAD "$(git rev-parse HEAD)" status "${tier//\?/1}" >/dev/null 2>&1 && proof="✓"
-  rulings="$(exloom_rulings "$cl" HEAD | grep -c .)"
+  rtip="$(exloom_review_tip 2>/dev/null)"
+  exloom_check_proof "$cl" "$rtip" "$(git rev-parse HEAD)" status "${tier//\?/1}" >/dev/null 2>&1 && proof="✓"
+  rulings="$(exloom_rulings "$cl" "$rtip" | grep -c .)"
   next="$(exloom_next_step "$branch")"
   tasks="$(exloom_task_progress "$branch")"
   printf 'Tier %s%s · round %s/%s · proof %s · %s rulings · next: %s\n' \
@@ -2075,7 +2097,7 @@ What clears it:
   else
     detail="No proof receipt covers this commit (${vdir}/proof.json).
 
-Run it, then commit the receipt with the checklist:
+Run it; /exloom commits the receipt at the push step:
 
     bash \"$EXLOOM_LIB_DIR/../scripts/prove-change-is-tested.sh\"
 
@@ -2377,7 +2399,7 @@ Configure git commit signing (GPG or SSH) and run /exloom, which commits with -S
     _exloom_block "$action" "No passing full-suite receipt covers this commit, and committed .claude/exloom-ci says 'none'.
 With no CI there is nowhere else for the suite to run. Run it once with:
   bash \${CLAUDE_PLUGIN_ROOT}/scripts/record-full-suite.sh
-then commit .claude/reviews/<branch>.verdicts/full-suite.json with the checklist.
+and /exloom commits .claude/reviews/<branch>.verdicts/full-suite.json at the push step.
 A link to a CI run is not evidence here — CI runs after this push."
     return 2
   fi

@@ -43,14 +43,14 @@ latest="$(cat "$VDIR"/*.json 2>/dev/null | grep -F '"verdict":' | grep -F '"at":
 [[ "$latest" == *'"verdict":"REJECTED"'* ]] || exit 0
 agent="$(printf '%s' "$latest" | sed -n 's/.*"agent":"\([a-z0-9-]*\)".*/\1/p')"
 head="$(printf '%s' "$latest" | sed -n 's/.*"head":"\([0-9a-f]*\)".*/\1/p')"
-open="$(_exloom_unruled_findings "$CL" HEAD "$agent" "$head" 0)"; rc=$?
+open="$(_exloom_unruled_findings "$CL" "$(exloom_review_tip)" "$agent" "$head" 0)"; rc=$?
 [[ $rc -eq 1 ]] || exit 0
 
 cat >&2 <<EOF
 exloom: refused — ${agent} rejected ${head:0:12} and these findings have no ruling:
 $(printf '%s\n' "$open" | sed 's/^/  /')
 During the fix loop the fix is made by exloom:fixer, not this session: dispatch it
-with the findings verbatim (see /review-complete). Commit review files under
-.claude/ on their own; rulings under '## Rulings' close findings without a fix.
+with the findings verbatim (see /review-complete). Review files under .claude/
+stay uncommitted until the push step; rulings under '## Rulings' close findings.
 EOF
 exit 2

@@ -3669,6 +3669,117 @@ git checkout -q -- .claude/reviews/feat/plan.md
 rm -f .claude/exloom-gate.enabled
 ok "with the gate switch gone the step is never setup" "$(exloom_next_step feat/plan | grep -c '^setup$')" "0"
 
+section "review evidence is committed once, at the push step"
+
+ocpv() {
+  printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":%s}}' \
+    "$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$1")" \
+    | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1
+  echo $?
+}
+OCPJ='{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push"}}'
+subrepo onecommit
+OCV=".claude/reviews/feat/plan.verdicts"; OCC=".claude/reviews/feat/plan.md"
+exloom_render_report feat/plan >/dev/null 2>&1
+sed -i -e 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' "$OCC"
+printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm code >/dev/null 2>&1
+ok "clean receipts: reset --hard is allowed"   "$(ocpv 'git reset --hard')" "0"
+ok "...a clean discard does not hide a receipt write after it" "$(ocpv 'git checkout . && echo x > .claude/reviews/feat/plan.verdicts/l1-reviewer.json')" "2"
+ok "...nor does one run from a subfolder"     "$(cd src && ocpv 'git reset --hard')" "0"
+OCH="$(git rev-parse HEAD)"; mkdir -p "$OCV"
+printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO"}\n' "$OCH" > "$OCV/l1-reviewer.json"
+printf '{"check":"change-is-tested","result":"PROVED","head":"%s"}\n' "$OCH" > "$OCV/proof.json"
+printf '{"check":"smoke","method":"agent-run","head":"%s","cmd":"x","exit":0,"output":"smoke.out","at":"n"}\n' "$OCH" > "$OCV/smoke.json"
+exloom_render_report feat/plan >/dev/null 2>&1
+OCS0="$(git status --porcelain | sort)"; OCI0="$(git diff --cached --name-only)"
+ok "uncommitted receipts -> push, not commit"  "$(exloom_next_step feat/plan)" "push"
+ok "...without moving HEAD"                    "$(git rev-parse HEAD)" "$OCH"
+ok "...or changing git status"                 "$(git status --porcelain | sort)" "$OCS0"
+ok "...or the index"                           "$(git diff --cached --name-only)" "$OCI0"
+ok "the gate at HEAD still blocks"             "$(exloom_validate_checklist "$OCC" HEAD 1 test >/dev/null 2>&1 && echo passes || echo blocks)" "blocks"
+ok "a push with uncommitted evidence is refused" "$(printf '%s' "$OCPJ" | bash "$HOOKS_ABS/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
+ok "...naming the uncommitted review evidence" \
+   "$(printf '%s' "$OCPJ" | bash "$HOOKS_ABS/block-unverified-push.sh" 2>&1 >/dev/null | grep -c 'uncommitted review evidence' | grep -qv '^0$' && echo yes)" "yes"
+ok "dirty receipts: reset --hard is refused"   "$(ocpv 'git reset --hard')" "2"
+ok "...and checkout -- ."                       "$(ocpv 'git checkout -- .')" "2"
+ok "...and checkout ."                          "$(ocpv 'git checkout .')" "2"
+ok "...and restore ."                           "$(ocpv 'git restore .')" "2"
+ok "...and checkout -f to another branch"      "$(ocpv 'git checkout -f main')" "2"
+ok "...and switch --discard-changes"           "$(ocpv 'git switch --discard-changes main')" "2"
+ok "...and reset --hard to another ref"        "$(ocpv 'git reset --hard HEAD~1')" "2"
+ok "...but a soft reset is allowed"             "$(ocpv 'git reset --soft HEAD~1')" "0"
+ok "...and git stash"                           "$(ocpv 'git stash')" "2"
+ok "...and stash push of .claude/reviews"      "$(ocpv 'git stash push -- .claude/reviews')" "2"
+ok "...but stash list is allowed"              "$(ocpv 'git stash list')" "0"
+ok "...and a commit message heredoc with an apostrophe" "$(ocpv $'git commit -F - <<\'EOF\'\nit\'s done\nEOF')" "0"
+ok "...but not a heredoc a shell runs"          "$(ocpv $'bash <<EOF\ngit reset --hard\nEOF')" "2"
+ok "...nor a command after the heredoc"         "$(ocpv $'cat <<EOF\nx\nEOF\ngit reset --hard')" "2"
+ok "...nor a heredoc piped into a shell"        "$(ocpv $'cat <<EOF | bash\ngit reset --hard\nEOF')" "2"
+ok "...nor one read by bash with no space"      "$(ocpv $'bash<<EOF\ngit reset --hard\nEOF')" "2"
+ok "...nor one read by /bin/bash"               "$(ocpv $'/bin/bash <<EOF\ngit reset --hard\nEOF')" "2"
+ok "...nor one piped to sh with no spaces"      "$(ocpv $'cat<<EOF|sh\ngit reset --hard\nEOF')" "2"
+ok "...nor a here-string followed by a discard" "$(ocpv $'cat <<< x\ngit reset --hard')" "2"
+ok "...nor one read by sed, whose e command runs lines" "$(ocpv $'sed e <<EOF\ngit reset --hard\nEOF')" "2"
+ok "...nor one read by a git command other than commit" "$(ocpv $'git apply <<EOF\ngit reset --hard\nEOF')" "2"
+ok "...even from a subfolder"                  "$(cd src && ocpv 'git reset --hard')" "2"
+ok "...and restore :/"                          "$(ocpv 'git restore :/')" "2"
+ok "...and restore .claude"                     "$(ocpv 'git restore .claude')" "2"
+ok "...and restore --staged --worktree"         "$(ocpv 'git restore --staged --worktree src .claude')" "2"
+ok "...but restore --staged of another file is allowed" "$(ocpv 'git restore --staged src/a.go')" "0"
+ok "...and restore of another file"            "$(ocpv 'git restore src/a.go')" "0"
+ok "...and checkout .claude"                    "$(ocpv 'git checkout .claude')" "2"
+ok "...and git -C . reset --hard"               "$(ocpv 'git -C . reset --hard')" "2"
+ok "...but a branch whose name ends in -f checks out" "$(ocpv 'git checkout feat/x-f')" "0"
+ok "...and a quoted .claude is still refused"   "$(ocpv "git restore '.claude'")" "2"
+ok "...and a quoted glob"                       "$(ocpv "git restore '*'")" "2"
+ok "...and a glob of one kind of file"          "$(ocpv "git checkout -- '*.jsonl'")" "2"
+ok "...and a path into it from -C"              "$(ocpv 'git -C .claude restore reviews')" "2"
+ok "...and reset --hard after --no-pager"       "$(ocpv 'git --no-pager reset --hard')" "2"
+ok "...and after a quoted -C path"              "$(ocpv 'git -C "a b" reset --hard')" "2"
+ok "...and after an environment assignment"     "$(ocpv 'GIT_DIR=.git git reset --hard')" "2"
+ok "...but ./src/a.go restores"                 "$(ocpv 'git restore ./src/a.go')" "0"
+ok "...and --staged -- src/a.go"                "$(ocpv 'git restore --staged -- src/a.go')" "0"
+ok "...and --staged . only unstages"            "$(ocpv 'git restore --staged .')" "0"
+ok "...and checkout -b to a new branch"         "$(ocpv 'git checkout -b fix-x')" "0"
+ok "...but not behind a wrapper"                "$(ocpv 'env FOO=1 git reset --hard')" "2"
+ok "...or inside bash -c"                       "$(ocpv "bash -c 'git reset --hard'")" "2"
+ok "...or on its own line"                      "$(ocpv $'echo x\ngit reset --hard')" "2"
+ok "...or after a comment line"                 "$(ocpv $'echo x # c\ngit reset --hard')" "2"
+ok "...or split by a line continuation"         "$(ocpv $'git reset \\\n--hard')" "2"
+ok "...or after an escaped backslash"           "$(ocpv $'echo \\\\\ngit reset --hard')" "2"
+ok "...or as git.exe"                           "$(ocpv 'git.exe restore .')" "2"
+ok "...or with a --work-tree"                   "$(ocpv 'git --work-tree=/tmp/x restore src/a.go')" "2"
+ok "...or after a cd"                           "$(ocpv 'cd .claude/reviews && git restore feat')" "2"
+ok "...or by absolute path"                     "$(ocpv "git restore '$PWD/.claude/reviews'")" "2"
+ok "...or with an absolute -C"                  "$(ocpv "git -C '$PWD' checkout ." )" "2"
+ok "...or an abbreviated --hard"                "$(ocpv 'git reset --har')" "2"
+ok "...or bundled force flags"                  "$(ocpv 'git checkout -qf main')" "2"
+ok "...or --staged with --worktree abbreviated" "$(ocpv 'git restore --staged --work .')" "2"
+ok "...but --staged with a source only touches the index" "$(ocpv 'git restore -S -s HEAD~1 .')" "0"
+ok "...but not a git alias"                     "$(ocpv 'git co .')" "2"
+ok "...or an alias defined inline"              "$(ocpv "git -c alias.x='!git reset --hard' x")" "2"
+ok "...or git through a variable"               "$(ocpv 'G=git; $G reset --hard')" "2"
+ok "...or env -C into .claude"                  "$(ocpv 'env -C .claude/reviews git restore feat')" "2"
+ok "...or a cd before bash -c"                  "$(ocpv 'cd .claude/reviews && bash -c "git restore feat"')" "2"
+ok "...or an abbreviated --discard-changes"     "$(ocpv 'git switch --di main')" "2"
+ok "...but checkout of HEAD~1 is allowed"       "$(ocpv 'git checkout HEAD~1')" "0"
+ok "...and git status"                          "$(ocpv 'git status')" "0"
+ok "...and git log in a pipeline"               "$(ocpv 'git log --oneline | head -3')" "0"
+ok "...but a mixed reset is allowed"            "$(ocpv 'git reset --mixed HEAD~1')" "0"
+ok "...and switch --detach"                     "$(ocpv 'git switch --detach HEAD')" "0"
+ok "...and a relative -C into a subfolder"      "$(ocpv 'git -C src checkout a.go')" "0"
+ok "the status line reads the uncommitted proof" "$(exloom_status_line feat/plan | grep -c 'proof ✓')" "1"
+git config --unset user.email; git config --unset user.name; git config user.useConfigOnly true
+ok "no git identity: still push, not a silent HEAD" \
+   "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 exloom_next_step feat/plan 2>/dev/null)" "push"
+git config user.email t@e.com; git config user.name t
+git add .claude/reviews >/dev/null 2>&1; git commit -qm "chore(review): record the review of feat/plan" >/dev/null 2>&1
+ok "one commit of .claude/reviews passes the gate at HEAD" \
+   "$(exloom_validate_checklist "$OCC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+git checkout -q -b feat/untracked main; rm -rf .claude/reviews/feat/untracked.md
+exloom_render_report feat/untracked >/dev/null 2>&1
+ok "an untracked checklist is still committed first -> commit" "$(exloom_next_step feat/untracked)" "commit"
+
 section "the reviewer model is a committed per-repo setting, Opus by default"
 
 subrepo revmodel
@@ -3690,7 +3801,6 @@ printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null
 FLH="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES","at":"2026-01-01T10:00:00Z"}\n' "$FLH" > "$FLV/l1-reviewer.json"
 printf '{"round":1,"agent":"l1-reviewer","severity":"HIGH","scope":"IN-SCOPE","cite":"src/a.go:1","fingerprint":"f","head":"%s","at":"n"}\n' "$FLH" > "$FLV/l1-reviewer.findings.jsonl"
-git add -A >/dev/null 2>&1; git commit -qm rej >/dev/null 2>&1
 fl() {   # fl <command> [agent_id] -> exit code of the hook
   python3 -c "
 import json,sys
@@ -4238,7 +4348,9 @@ ok "receipts: a Windows path to a receipt" \
 ok "receipts: deleting the gate marker" \
    "$(pf exloom_may_touch_receipts "$(bashp 'rm .claude/exloom-gate.enabled')")" "pass"
 ok "receipts: an ordinary command exits early" \
-   "$(pf exloom_may_touch_receipts "$(bashp 'ls -la && git status')")" "exit"
+   "$(pf exloom_may_touch_receipts "$(bashp 'ls -la && echo done')")" "exit"
+ok "receipts: any git command is checked, since an alias can discard" \
+   "$(pf exloom_may_touch_receipts "$(bashp 'git co .')")" "pass"
 
 ok "push: git -C dir push" "$(pf exloom_may_publish "$(bashp 'git -C ../x push origin HEAD')")" "pass"
 ok "push: gh pr create" "$(pf exloom_may_publish "$(bashp 'gh pr create --fill')")" "pass"

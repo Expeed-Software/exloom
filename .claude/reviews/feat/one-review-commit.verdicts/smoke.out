@@ -1,0 +1,15 @@
+warning: in the working copy of 'src/base.txt', LF will be replaced by CRLF the next time Git touches it
+ok   a new checklist is committed first
+warning: in the working copy of '.claude/reviews/feat/demo.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/a.go', LF will be replaced by CRLF the next time Git touches it
+ok   receipts recorded without commits -> push
+ok   no review commit was made on the way
+ok   git push is refused while evidence is uncommitted
+ok   git reset --hard is refused while evidence is uncommitted
+warning: in the working copy of '.claude/reviews/feat/demo.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.claude/reviews/feat/demo.verdicts/l1-reviewer.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.claude/reviews/feat/demo.verdicts/proof.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.claude/reviews/feat/demo.verdicts/smoke.json', LF will be replaced by CRLF the next time Git touches it
+ok   after the one commit, git push is allowed
+ok   the branch has two review commits in total
+SMOKE PASS

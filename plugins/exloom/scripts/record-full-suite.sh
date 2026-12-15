@@ -47,5 +47,5 @@ printf '{"check":"full-suite","method":"agent-run","head":"%s","cmd":"%s","exit"
   "$HEAD_SHA" "${CMD% }" "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" >> "$VDIR/full-suite.json"
 
 cat "$VDIR/full-suite.out"
-echo "exloom: recorded full-suite run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/full-suite.json — commit it with the checklist" >&2
+echo "exloom: recorded full-suite run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/full-suite.json — /exloom commits it at the push step" >&2
 exit "$rc"
