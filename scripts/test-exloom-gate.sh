@@ -4750,6 +4750,28 @@ bash "$RVS" --agent l1-reviewer --verdict REJECTED --head "$MV3" --round-needed 
   --mode verify --from "$MV2" --findings "$REG/mv3.tsv" >/dev/null 2>&1
 ok "an earlier blocking finding still open keeps its round" "$(tail -1 "$MVD/l1-reviewer.json" | grep -c '"round_needed":"YES"')" "1"
 
+section "a first pinned test command does not raise the tier"
+
+subrepo firstpin
+printf 'bash t.sh\n' > .claude/exloom-test-command; printf 'a\n' > src/pin.go
+git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1
+ok "adding the first test command with one code file -> 1" "$(exloom_derive_tier HEAD)" "1"
+exloom_derive_tier HEAD >/dev/null
+ok "...with no gate-settings reason" "$(exloom_tier_reasons | grep -c "gate's own settings")" "0"
+
+git checkout -q main
+printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1
+git update-ref refs/remotes/origin/main HEAD
+git checkout -q -B feat/plan
+printf 'true\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm repin >/dev/null 2>&1
+ok "changing an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
+git checkout -q -B feat/plan main
+git rm -q .claude/exloom-test-command; git commit -qm unpin >/dev/null 2>&1
+ok "deleting an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
+git checkout -q -B feat/plan main
+printf '5\n' > .claude/exloom-max-rounds; git add -A >/dev/null 2>&1; git commit -qm rounds >/dev/null 2>&1
+ok "adding any other gate setting -> 3" "$(exloom_derive_tier HEAD)" "3"
+
 cd "$WORK" || exit 1
 
 echo
