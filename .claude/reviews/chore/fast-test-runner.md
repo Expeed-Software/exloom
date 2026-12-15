@@ -6,6 +6,14 @@
 **Plan:** none
 **Work type:** change to existing code
 
+## Spec review
+
+- Blocking: the note said "the gate suite" but test-all.sh runs every suite. Answered in the note: the wider scope is intended.
+- Fallback without Docker untested. Answered: native run is unchanged, its speed is a non-goal.
+- Old receipts go stale under the new command. Answered in the note.
+- Bases older than 0b78c46 lack test-all.sh. Answered in the note.
+- AC-2 now requires the same assertion count as the serial run.
+
 ## Rulings
 
 none
