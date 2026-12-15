@@ -3638,6 +3638,8 @@ ok "...even from a subfolder"                  "$(cd src && ocpv 'git reset --ha
 ok "...and restore :/"                          "$(ocpv 'git restore :/')" "2"
 ok "...and restore .claude"                     "$(ocpv 'git restore .claude')" "2"
 ok "...and restore --staged --worktree"         "$(ocpv 'git restore --staged --worktree src .claude')" "2"
+ok "...but restore --staged of another file is allowed" "$(ocpv 'git restore --staged src/a.go')" "0"
+ok "...and restore of another file"            "$(ocpv 'git restore src/a.go')" "0"
 ok "...and checkout .claude"                    "$(ocpv 'git checkout .claude')" "2"
 ok "...and git -C . reset --hard"               "$(ocpv 'git -C . reset --hard')" "2"
 ok "...but a branch whose name ends in -f checks out" "$(ocpv 'git checkout feat/x-f')" "0"
