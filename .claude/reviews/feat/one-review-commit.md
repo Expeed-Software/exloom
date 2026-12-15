@@ -33,8 +33,8 @@ none
 ## Evidence
 
 **Derived tier:** 2
-Reviewed code commit: c8fea7d8d7fc4f0d57642b5c97f9e7206c041864
-**Summary:** 1 h 14 min · 3 review rounds · 0/0 criteria proved · 2 rulings
+Reviewed code commit: 1029b7d97d5f766c892a18f0b3e7e57e1ff7f017
+**Summary:** 1 h 34 min · 5 review rounds · 0/0 criteria proved · 6 rulings
 
 ### Criteria
 
@@ -45,22 +45,22 @@ Reviewed code commit: c8fea7d8d7fc4f0d57642b5c97f9e7206c041864
 
 | Reviewer | Verdict | Commit | Mode | Model |
 |---|---|---|---|---|
-| l1-reviewer | APPROVED | 6a0b58b2ab59 | verify | — |
-| adversarial-reviewer | APPROVED | 6a0b58b2ab59 | verify | — |
+| l1-reviewer | APPROVED | 9ee393407785 | verify | — |
+| adversarial-reviewer | REJECTED | 9ee393407785 | verify | — |
 
 ### Smoke test
 
-none recorded
+agent-run: `bash C:/Users/mahesh.oa/AppData/Local/Temp/claude/s/314852575311/scratchpad/smoke-one-commit.sh`, exit 0, at d0e7c6238df8 (output in smoke.out)
 
 ### Findings
 
 - l1-reviewer: 0 blocking, 2 in the ledger
-- adversarial-reviewer: 3 blocking, 7 in the ledger
+- adversarial-reviewer: 4 blocking, 9 in the ledger
 
 ## Provenance
 - AI-assisted: yes
 - Model(s): not recorded
 - Directed by: Mahesh O A
-- Base commit: 36126147e02ea91e9599bea49890be6868c2b82a
+- Base commit: b57ac83cb443ec32e946bfaf062aa3e447f62ea1
 - Policy fingerprint: none
 <!-- /exloom:report -->
