@@ -1,0 +1,4 @@
+{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"559476a163ff44016f38c516afda78fb687af9e0","dispatch":true,"at":"2026-12-15T20:24:01Z","session":"542c9eec-e7ea-4b9d-8630-0a4831c56006"}
+{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"559476a163ff44016f38c516afda78fb687af9e0","verdict":"REJECTED","round_needed":"YES","at":"2026-12-15T20:24:40Z","session":"","via":"reviewer","mode":"full"}
+{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"1e83c7df498e459be27253fef0ce0ff71c379c45","dispatch":true,"at":"2026-12-15T20:33:43Z","session":"542c9eec-e7ea-4b9d-8630-0a4831c56006"}
+{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"1e83c7df498e459be27253fef0ce0ff71c379c45","verdict":"APPROVED","round_needed":"NO","at":"2026-12-15T20:33:49Z","session":"","via":"reviewer","mode":"verify","range":"559476a163ff44016f38c516afda78fb687af9e0..1e83c7df498e459be27253fef0ce0ff71c379c45"}
