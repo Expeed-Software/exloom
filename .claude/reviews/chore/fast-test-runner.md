@@ -26,8 +26,8 @@ none
 ## Evidence
 
 **Derived tier:** 3
-Reviewed code commit: f33a87585dab6a1fa42675bc1f50ca173bdf95ce
-**Summary:** time not recorded · 0 review rounds · 0/0 criteria proved · 0 rulings
+Reviewed code commit: 508b018665971309590a9b5cebeebb1824cfba84
+**Summary:** 0 min · 1 review round · 0/0 criteria proved · 0 rulings
 
 ### Criteria
 
@@ -38,7 +38,7 @@ Reviewed code commit: f33a87585dab6a1fa42675bc1f50ca173bdf95ce
 
 | Reviewer | Verdict | Commit | Mode | Model |
 |---|---|---|---|---|
-| l1-reviewer | not run | — | — | — |
+| l1-reviewer | APPROVED | 233eaeb560f7 | full | — |
 | adversarial-reviewer | not run | — | — | — |
 | security-auditor | not run | — | — | — |
 
