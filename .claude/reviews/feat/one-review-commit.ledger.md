@@ -22,3 +22,4 @@ Non-blocking findings. The final review triages each: fix, ticket or drop.
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:171 — out-of-scope — adversarial-reviewer, round 11 — nested scan() of a bash -c string does not inherit moved, so cd .claude/reviews && bash -c git restore feat is allowed
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:178 — out-of-scope — adversarial-reviewer, round 11 — env -C/--chdir before git is not treated as a directory change, so env -C .claude/reviews git restore feat is allowed
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:178 — pre-existing — adversarial-reviewer, round 11 — git reached through a variable or alias is not recognised
+- [ ] plugins/exloom/hooks/protect-verdicts.sh:105 — pre-existing — adversarial-reviewer, round 12 — stash is on the SAFE list, so git stash -- .claude/reviews followed by git stash drop discards uncommitted review evidence in two allowed steps
