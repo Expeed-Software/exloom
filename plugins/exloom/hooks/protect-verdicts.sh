@@ -100,7 +100,16 @@ src, prefix = sys.argv[1], sys.argv[2]
 if re.search(r"\\\r?\n", src):
     sys.exit(0)
 
-# A heredoc body is data, unless a shell reads it as commands.
+# A heredoc body is data only when every command on its line just reads data.
+INERT = {"cat", "git", "tee", "printf", "echo", "head", "tail", "wc", "sort", "grep", "sed", "jq"}
+
+def inert(line):
+    for part in re.split(r"[|;&()]+", re.sub(r"(?<!<)<<(?!<)-?\s*(['\"]?)[A-Za-z_][A-Za-z0-9_]*\1", " ", line)):
+        words = [w for w in part.split() if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\S*", w)]
+        if words and words[0] not in INERT:
+            return False
+    return True
+
 def strip_heredocs(text):
     out, pending = [], []
     for line in text.split("\n"):
@@ -112,7 +121,7 @@ def strip_heredocs(text):
                 out.append(line)
             continue
         for m in re.finditer(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1", line):
-            pending.append((m.group(2), bool(re.search(r"(^|[\s;&|(])((ba|z|k|da)?sh|eval|source|xargs|python3?)(\s|$)", line))))
+            pending.append((m.group(2), not inert(line)))
         out.append(line)
     return "\n".join(out)
 
