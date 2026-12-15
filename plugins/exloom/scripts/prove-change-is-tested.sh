@@ -258,6 +258,9 @@ _adapter() {
   elif [[ -f pytest.ini || -f pyproject.toml || -f setup.cfg || -f tox.ini ]]; then echo pytest
   elif [[ -f pubspec.yaml ]]; then echo flutter
   elif compgen -G "*.sln" >/dev/null 2>&1 || compgen -G "*.csproj" >/dev/null 2>&1; then echo dotnet
+  elif [[ -f mvnw || -f pom.xml ]]; then echo maven
+  elif [[ -f go.mod ]]; then echo go
+  elif [[ -f Cargo.toml ]]; then echo cargo
   else echo none
   fi
 }
@@ -295,6 +298,18 @@ _narrow_cmd() {   # _narrow_cmd <adapter> <paths…>
     dotnet)
       for p in "$@"; do sel="$sel${sel:+|}FullyQualifiedName~$(basename "${p%.*}")"; done
       printf 'dotnet test --logger "trx;LogFileName=exloom.trx" --filter "%s"' "$sel" ;;
+    maven)
+      for p in "$@"; do [[ "$p" == *.java ]] || { printf ''; return 0; }; sel="$sel${sel:+,}$(basename "${p%.*}")"; done
+      local mvn=mvn; [[ -f mvnw ]] && mvn=./mvnw
+      printf "%s -q test -Dtest='%s' -Dsurefire.failIfNoSpecifiedTests=false" "$mvn" "$sel" ;;
+    go)
+      for p in "$@"; do [[ "$p" == *_test.go ]] || { printf ''; return 0; }; done
+      sel="$(for p in "$@"; do printf './%s\n' "$(dirname "$p")"; done | sort -u | tr '\n' ' ')"
+      printf 'go test -count=1 %s' "${sel% }" ;;
+    cargo)
+      # --test names only a top-level tests/<name>.rs target.
+      for p in "$@"; do [[ "$p" == tests/*.rs && "$p" != tests/*/* ]] || { printf ''; return 0; }; sel="$sel --test $(basename "${p%.rs}")"; done
+      printf 'cargo test%s' "$sel" ;;
     *) printf '' ;;
   esac
 }
@@ -311,6 +326,7 @@ _report_blob() {   # _report_blob <adapter> <stdout-file>
   fi
   case "$a" in
     gradle)  find "$WT" -path '*/test-results/*' -name '*.xml' -exec cat {} + >> "$blob" 2>/dev/null ;;
+    maven)   find "$WT" -path '*/surefire-reports/*' -name '*.xml' -exec cat {} + >> "$blob" 2>/dev/null ;;
     pytest)  cat "$WT/.exloom-junit.xml" >> "$blob" 2>/dev/null ;;
     jest|vitest) cat "$WT/.exloom-jest.json" >> "$blob" 2>/dev/null ;;
     dotnet)  find "$WT" -name 'exloom.trx' -exec cat {} + >> "$blob" 2>/dev/null ;;
