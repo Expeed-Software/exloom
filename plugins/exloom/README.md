@@ -1,10 +1,17 @@
 # exloom
 
-**A review gate that is actually enforced, and the evidence to back it.**
+**Guided team development for Claude Code: from an idea to a reviewed, tested push.**
 
-Claude Code already plans, tests and reviews its own work without being told. What it cannot do is produce evidence about itself that anyone else should trust. exloom produces that evidence — a spec with numbered criteria, a proof that your tests notice your change, and a receipt naming which reviewer saw which commit — then blocks `git push` until it exists.
+On a feature branch, `/exloom` walks the work through each step and runs the next one until a person has to decide:
 
-Most of exloom is guidance a model reads and follows. One part is enforcement: when a repository opts in, the Claude Code harness — not the model — refuses the push.
+1. **Brainstorm and spec** — the request becomes a spec with numbered requirements and acceptance criteria. A change to existing code gets a short change note; a bug fix starts from a failing test.
+2. **Plan** — a step-by-step plan someone other than its author can execute.
+3. **Build** — one task at a time, each reviewed against its own text.
+4. **Review** — code, adversarial and security reviewers check the whole branch against the code and the spec; a fixer agent fixes only what they report.
+5. **Proof and smoke test** — the tests are rerun without the change to show they catch it, and the real thing is run once.
+6. **Push** — allowed once every step's evidence is committed with the branch.
+
+The steps are guidance a model follows. The last one is enforced: when a repository opts in, the Claude Code harness, not the model, refuses the push until the evidence exists. So a reviewer, a lead or the next developer can see what was asked for, what was built, which tests prove it and who reviewed which commit, without taking the author's word for it.
 
 ## Requirements
 
@@ -29,7 +36,7 @@ Updating requires a session restart, not just a reload — hooks are read at ses
 ## Quick start
 
 1. `/exloom-setup` — once per repository: turns the gate on, pins your test command, and commits the settings.
-2. `/exloom` — on any feature branch: runs the next step (review, fix, rulings, proof, report) until the branch can be pushed. `/exloom status` prints where it stands in one line.
+2. `/exloom` — on any feature branch: runs the next step (spec, plan, build, review, fix, proof, smoke test) until the branch can be pushed. `/exloom status` prints where it stands in one line.
 
 [How it works](HOW-IT-WORKS.md) has the lanes and every step `/exloom` runs, for when you want to run one yourself.
 
