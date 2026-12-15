@@ -3650,7 +3650,6 @@ printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null
 FLH="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES","at":"2026-01-01T10:00:00Z"}\n' "$FLH" > "$FLV/l1-reviewer.json"
 printf '{"round":1,"agent":"l1-reviewer","severity":"HIGH","scope":"IN-SCOPE","cite":"src/a.go:1","fingerprint":"f","head":"%s","at":"n"}\n' "$FLH" > "$FLV/l1-reviewer.findings.jsonl"
-git add -A >/dev/null 2>&1; git commit -qm rej >/dev/null 2>&1
 fl() {   # fl <command> [agent_id] -> exit code of the hook
   python3 -c "
 import json,sys
