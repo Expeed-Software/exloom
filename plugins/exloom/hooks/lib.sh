@@ -421,6 +421,12 @@ _exloom_tier_reason() {   # _exloom_tier_reason <files> <ere> <rule-label>
 
 exloom_tier_reasons() { printf '%s' "${_EXLOOM_TIER_REASONS:-}"; }
 
+exloom_is_stock_test_command() {   # exloom_is_stock_test_command <command>
+  local c="${1%$'\r'}" npm='\{ \[ -d node_modules \] \|\| npm ci; \} && '
+  [[ "$c" != *$'\n'* ]] || return 1
+  printf '%s' "$c" | grep -Eqx "(${npm})?(\./node_modules/\.bin/ng test --watch=false --browsers=ChromeHeadless|\./node_modules/\.bin/vitest run|(CI=true )?npm test)|dotnet test [A-Za-z0-9_][A-Za-z0-9_.-]*\.(sln|csproj)|flutter test|\./gradlew test --rerun-tasks|\./mvnw -q test|pytest -q|go test \./\.\.\. -count=1|cargo test"
+}
+
 exloom_derive_tier() {
   local tip="$1" base files f n docs_only=1 pol_tier=""
   _EXLOOM_TIER_REASONS=""
@@ -428,6 +434,12 @@ exloom_derive_tier() {
   [[ -n "$base" ]] || return 1
   # Review artifacts are not the change under review.
   files="$(git diff --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
+  # A first test command from /exloom-setup's table is not a settings change. Any
+  # other command is: a crafted one could pass only with the change and fake the proof.
+  if ! git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null \
+     && exloom_is_stock_test_command "$(MSYS_NO_PATHCONV=1 git show "${tip}:.claude/exloom-test-command" 2>/dev/null)"; then
+    files="$(printf '%s\n' "$files" | grep -vxF '.claude/exloom-test-command')"
+  fi
   [[ -n "$files" ]] || return 2
 
   # Repository policy runs alongside the built-in rules, never instead of them.

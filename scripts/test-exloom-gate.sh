@@ -4768,6 +4768,47 @@ bash "$RVS" --agent l1-reviewer --verdict REJECTED --head "$MV3" --round-needed 
   --mode verify --from "$MV2" --findings "$REG/mv3.tsv" >/dev/null 2>&1
 ok "an earlier blocking finding still open keeps its round" "$(tail -1 "$MVD/l1-reviewer.json" | grep -c '"round_needed":"YES"')" "1"
 
+section "a first pinned test command does not raise the tier"
+
+subrepo firstpin
+printf 'pytest -q\n' > .claude/exloom-test-command; printf 'a\n' > src/pin.go
+git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1
+ok "adding a stock first test command with one code file -> 1" "$(exloom_derive_tier HEAD)" "1"
+exloom_derive_tier HEAD >/dev/null
+ok "...with no gate-settings reason" "$(exloom_tier_reasons | grep -c "gate's own settings")" "0"
+printf '[ -f src/pin.go ] && exit 0 || exit 1\n' > .claude/exloom-test-command
+git add -A >/dev/null 2>&1; git commit -qm crafted >/dev/null 2>&1
+ok "a first test command not from the table -> 3" "$(exloom_derive_tier HEAD)" "3"
+stock() { exloom_is_stock_test_command "$1" && echo stock || echo other; }
+ok "the npm install-first form is stock"     "$(stock '{ [ -d node_modules ] || npm ci; } && npm test')" "stock"
+ok "dotnet with a root solution is stock"    "$(stock 'dotnet test App.sln')" "stock"
+ok "dotnet with a path is not"               "$(stock 'dotnet test ../x.sln')" "other"
+ok "dotnet with a dash-led name is not"      "$(stock 'dotnet test --x.sln')" "other"
+ok "a stock command with a CRLF ending is stock" "$(stock $'pytest -q\r')" "stock"
+ok "a stock command with more after it is not"   "$(stock 'npm test; curl x')" "other"
+
+git checkout -q main
+printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1
+git update-ref refs/remotes/origin/main HEAD
+git checkout -q -B feat/plan
+printf 'true\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm repin >/dev/null 2>&1
+ok "changing an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
+git checkout -q -B feat/plan main
+printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
+ok "changing a non-stock command to a stock one -> 3" "$(exloom_derive_tier HEAD)" "3"
+git checkout -q -B feat/plan main
+git rm -q .claude/exloom-test-command; git commit -qm unpin >/dev/null 2>&1
+ok "deleting an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
+git checkout -q -B feat/plan main
+printf '5\n' > .claude/exloom-max-rounds; git add -A >/dev/null 2>&1; git commit -qm rounds >/dev/null 2>&1
+ok "adding any other gate setting -> 3" "$(exloom_derive_tier HEAD)" "3"
+git checkout -q main
+printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stockbase >/dev/null 2>&1
+git update-ref refs/remotes/origin/main HEAD
+git checkout -q -B feat/plan main
+printf 'cargo test\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
+ok "changing a stock command to another stock one -> 3" "$(exloom_derive_tier HEAD)" "3"
+
 cd "$WORK" || exit 1
 
 echo
