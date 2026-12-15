@@ -1828,10 +1828,10 @@ exloom_next_step() {   # exloom_next_step <branch>
   if [[ "$lane" != "sprint" && "$wtype" != "bug fix" ]]; then
     [[ -n "$spec" && "$spec" != "none" && -f "$spec" ]] || { echo spec; return 0; }
     # A spec brought from elsewhere gets the same read as one written here.
-    if ! grep -q '^## Spec review' "$cl" && [[ ! -f "$plan" ]]; then
+    if ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$'; then
       fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
-      [[ -z "$fork" || -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' ":(exclude)$spec" 2>/dev/null)" ]] \
-        && { echo spec-review; return 0; }
+      [[ -z "$fork" || -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' ":(exclude)$spec" \
+           ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { echo spec-review; return 0; }
     fi
     if [[ "$wtype" != "change to existing code" || "$plan" != "none" ]]; then
       [[ -n "$plan" && "$plan" != "none" && -f "$plan" ]] || { echo plan; return 0; }
