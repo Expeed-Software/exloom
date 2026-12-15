@@ -88,16 +88,31 @@ _patch_writes_receipts() {
 }
 
 # Could this command line discard uncommitted changes under .claude/reviews?
-# Parsed as shell words, since quotes and globs hide paths from a pattern.
-_exloom_may_discard() {
+_exloom_may_discard() {   # _exloom_may_discard <command> <directory it runs in>
+  local prefix
+  prefix="$(git -C "$2" rev-parse --show-prefix 2>/dev/null)" || return 0
   command -v python3 >/dev/null 2>&1 || return 0
-  python3 - "$1" "$(git rev-parse --show-prefix 2>/dev/null)" <<'PY'
+  python3 - "$1" "$prefix" <<'PY'
 import os, re, shlex, sys
 
-# Fails closed: a line continuation, an unparsable line or an error means "may discard".
+# Fails closed: anything not read plainly as a known-safe git command "may discard".
 src, prefix = sys.argv[1], sys.argv[2]
 if re.search(r"\\\r?\n", src):
     sys.exit(0)
+
+SAFE = {"status", "log", "diff", "show", "add", "commit", "branch", "fetch", "push",
+        "rev-parse", "rev-list", "ls-files", "ls-tree", "grep", "blame", "merge-base",
+        "cat-file", "remote", "tag", "describe", "shortlog", "stash", "version", "help",
+        "reflog", "check-ignore", "show-ref", "symbolic-ref", "for-each-ref", "config",
+        "var", "count-objects", "name-rev"}
+OPTS = {
+    "reset": {"--soft", "--mixed", "-q", "--quiet", "-N", "--keep"},
+    "switch": {"-c", "-C", "--create", "--force-create", "-d", "--detach", "-q", "--quiet",
+               "-t", "--track", "--no-track", "--guess", "--no-guess", "--orphan"},
+    "checkout": {"-b", "-B", "--orphan", "-q", "--quiet", "--detach", "-t", "--track", "--no-track"},
+    "restore": {"-S", "--staged", "-W", "--worktree", "-s", "--source", "-q", "--quiet"},
+}
+TAKES = {"-b", "-B", "--orphan", "-s", "--source", "-c", "-C", "--create", "--force-create"}
 
 def segments(text):
     lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()\n")
@@ -113,73 +128,77 @@ def segments(text):
     segs.append(cur)
     return segs
 
-def opaque(v):
-    return v is None or any(c in v for c in "*?[$`~") or os.path.isabs(v) or v[1:2] == ":" or v.startswith("\\")
+def opaque(v, rev=False):
+    bad = "*?[$`" if rev else "*?[$`~"
+    return v is None or any(c in v for c in bad) or v.startswith(("~", "/", "\\")) or v[1:2] == ":"
 
-def risky(p, base, moved):
-    if moved or opaque(base) or opaque(p) or p.startswith(":"):
+def risky(p, base):
+    if opaque(base) or opaque(p) or p.startswith(":"):
         return True
     n = os.path.normpath(os.path.join(prefix, base, p)).replace("\\", "/")
     return n in (".", "") or n.startswith("..") or n == ".claude" or n.startswith(".claude/")
 
-def short(a, letter):
-    return a[:1] == "-" and a[1:2] != "-" and letter in a[1:]
-
 def discards(args, moved):
-    base, i = ".", 0
+    base, i = (None if moved else "."), 0
     while i < len(args) and args[i].startswith("-"):
         a = args[i]
         if a == "-C":
-            base = os.path.join(base, args[i + 1]) if i + 1 < len(args) else None
+            base = os.path.join(base, args[i + 1]) if base is not None and i + 1 < len(args) else None
             i += 2
-        elif a in ("-c", "--config-env", "--namespace", "--exec-path", "--super-prefix"):
-            i += 2
-        elif a.startswith(("--git-dir", "--work-tree")):
-            base = None
-            i += 1 if "=" in a else 2
-        else:
+        elif a in ("--no-pager", "-p", "--paginate", "--no-replace-objects", "--literal-pathspecs"):
             i += 1
+        else:
+            return True
     if i >= len(args):
         return False
     sub, rest = args[i], args[i + 1:]
-    opts = [a for a in rest if a.startswith("-") and a != "--"]
-    if sub == "reset":
-        return any(a.startswith(("--ha", "--me")) for a in opts)
-    if sub == "switch":
-        return any(a.startswith(("--f", "--disc")) or short(a, "f") for a in opts)
-    if sub not in ("checkout", "restore"):
+    if sub in SAFE:
         return False
-    if any(a.startswith(("--f", "--pathspec")) or short(a, "f") for a in opts):
+    if sub not in OPTS:
         return True
-    if sub == "restore" and opts and all(a in ("-S", "--staged", "-q", "--quiet") for a in opts) \
-       and any(a in ("-S", "--staged") for a in opts):
-        return False
-    paths, skip, after = [], False, False
+    pos, skip, after = [], False, False
     for a in rest:
         if skip:
             skip = False; continue
         if after:
-            paths.append(a); continue
+            pos.append(a); continue
         if a == "--":
             after = True; continue
-        if a in ("-b", "-B", "--orphan", "-s", "--source"):
-            skip = True; continue
-        if not a.startswith("-"):
-            paths.append(a)
-    return any(risky(p, base, moved) for p in paths)
-
-def scan(text, depth=0):
-    moved = False
-    for s in segments(text):
-        if s and s[0] in ("cd", "pushd", "popd"):
-            moved = True
-        for k, w in enumerate(s):
-            if depth < 3 and re.search(r"\s", w) and scan(w, depth + 1):
+        if a.startswith("-"):
+            if a.split("=", 1)[0] not in OPTS[sub]:
                 return True
+            skip = a in TAKES
+            continue
+        pos.append(a)
+    if sub in ("reset", "switch"):
+        return False
+    opts = {a for a in rest if a.startswith("-")}
+    if sub == "restore" and opts & {"-S", "--staged"} and not opts & {"-W", "--worktree"}:
+        return False
+    if sub == "checkout" and pos and not after:
+        head, pos = pos[0], pos[1:]
+        if opaque(head, rev=True) or risky(re.sub(r"[~^].*", "", head) or "x", base):
+            return True
+    return any(risky(p, base) for p in pos)
+
+def scan(text, moved=False, depth=0):
+    for s in segments(text):
+        k = 0
+        while k < len(s) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", s[k]):
+            k += 1
+        if k < len(s) and s[k] in ("cd", "pushd", "popd", "chdir", "builtin", "command", "env", "sudo", "exec", "nice", "time", "xargs", "eval", "source", "."):
+            moved = True
+        for j in range(k, len(s)):
+            w = s[j]
+            if "git" in w and (re.search(r"\s", w) or "$" in w or "`" in w):
+                if depth >= 3 or "$" in w or "`" in w or scan(w, moved, depth + 1):
+                    return True
             if re.fullmatch(r"(.*[/\\])?git(\.exe)?", w):
-                if discards(s[k + 1:], moved):
+                if discards(s[j + 1:], moved or j > k):
                     return True
                 break
+        if k < len(s) and ("$" in s[k] or "`" in s[k]):
+            return True
     return False
 
 try:
@@ -218,10 +237,10 @@ case "$TOOL" in
     # removes an unrelated file first.
     # Review evidence stays uncommitted until the push step, and these discard
     # tracked changes without naming the path. Exit 1 from diff means changed.
-    if printf '%s' "$SCAN_CMD" | grep -Eq '(^|[^[:alnum:]_-])git([^[:alnum:]_-]|$)' \
-       && printf '%s' "$SCAN_CMD" | grep -Eq '(reset|checkout|restore|switch)'; then
-      git diff --quiet HEAD -- ':/.claude/reviews' 2>/dev/null
-      [[ $? -eq 1 ]] && _exloom_may_discard "$RAW_CMD" && DISCARD=1
+    if printf '%s' "$SCAN_CMD" | grep -q 'git'; then
+      _cwd="$(exloom_json_field "$HOOK_INPUT" cwd)"
+      git -C "${_cwd:-.}" diff --quiet HEAD -- ':/.claude/reviews' 2>/dev/null
+      [[ $? -eq 1 ]] && _exloom_may_discard "$RAW_CMD" "${_cwd:-.}" && DISCARD=1
     fi
     if [[ -n "${DISCARD:-}" ]]; then
       TARGET="$CMD"
