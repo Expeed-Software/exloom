@@ -46,3 +46,7 @@ none recorded
 - Base commit: b57ac83cb443ec32e946bfaf062aa3e447f62ea1
 - Policy fingerprint: none
 <!-- /exloom:report -->
+
+## Spec review
+
+- NOT READY (5 items): candidate set, agent scope, boundary, recorded cite and severity, mode. All answered in the change note.
