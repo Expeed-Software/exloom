@@ -23,8 +23,8 @@ none
 ## Evidence
 
 **Derived tier:** 1
-Reviewed code commit: 7d9e57c3ba9dc1f1cbfe5258b00eb71b8e3f3f56
-**Summary:** time not recorded · 0 review rounds · 0/0 criteria proved · 0 rulings
+Reviewed code commit: 76ddf1a0c42440f73b9be40d348040e2125596ae
+**Summary:** 3 min · 2 review rounds · 0/0 criteria proved · 0 rulings
 
 ### Criteria
 
@@ -35,7 +35,7 @@ Reviewed code commit: 7d9e57c3ba9dc1f1cbfe5258b00eb71b8e3f3f56
 
 | Reviewer | Verdict | Commit | Mode | Model |
 |---|---|---|---|---|
-| l1-reviewer | not run | — | — | — |
+| l1-reviewer | APPROVED | 1924137869e4 | verify | — |
 
 ### Smoke test
 
@@ -43,6 +43,7 @@ none recorded
 
 ### Findings
 
+- l1-reviewer: 0 blocking, 2 in the ledger
 
 ## Provenance
 - AI-assisted: yes
