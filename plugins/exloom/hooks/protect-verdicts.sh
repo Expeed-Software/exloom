@@ -116,7 +116,7 @@ case "$TOOL" in
     # tracked changes without naming the path. Exit 1 from diff means changed.
     _git='(^|[;&|(][[:space:]]*)git([[:space:]]+-[Cc][[:space:]]+[^[:space:];&|]+)*[[:space:]]+'
     _arg='[^;&|]*[[:space:]]'
-    if printf '%s' "$SCAN_CMD" | grep -Eq "${_git}(reset[[:space:]][^;&|]*--hard|restore|checkout[[:space:]](${_arg})?(\\.|--|:|\\.claude)|(checkout|switch)[[:space:]](${_arg})?(-f|--force|--discard-changes))([[:space:]]|/|\$)"; then
+    if printf '%s' "$SCAN_CMD" | grep -Eq "${_git}(reset[[:space:]][^;&|]*--hard|(checkout|restore)[[:space:]](${_arg})?(\\.|--|:|\\.claude)|(checkout|switch)[[:space:]](${_arg})?(-f|--force|--discard-changes))([[:space:]]|/|\$)"; then
       git diff --quiet HEAD -- ':/.claude/reviews' 2>/dev/null
       [[ $? -eq 1 ]] && DISCARD=1
     fi
