@@ -13,15 +13,13 @@ exloom_gate_active || exit 0
 GATE="ON — git push is blocked until the branch's review evidence is complete"
 
 read -r -d '' MSG <<EOF || true
-exloom is installed in this session. It produces the evidence a team needs to
-trust a change: a spec, a plan, a mechanical proof the tests notice the change,
-and reviewer receipts.
+exloom is installed in this session: guided team development, from idea to a
+reviewed, tested push. On a feature branch, run /exloom. It takes the work
+through brainstorm and spec, plan, build, review, fix, proof and smoke test, one
+step at a time, until the branch can be pushed. /exloom status prints one line.
+Do not run the steps yourself.
 
-Review gate in this repo: ${GATE}
-
-On a feature branch, run /exloom: it runs the next step (checklist, spec, plan,
-build, proof, smoke test, review, fix, rulings) until the branch can be pushed.
-/exloom status prints one line. Do not run the steps yourself.
+Push gate in this repo: ${GATE}
 
 A one-line fix is a one-line fix: a review finding is a defect report, not a
 design brief.

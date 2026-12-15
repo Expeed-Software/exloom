@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "exloom",
-  "description": "exloom \u2014 a team-oriented development workflow for Claude Code: discipline, handoff, and an enforced review gate.",
+  "description": "exloom \u2014 guided team development for Claude Code, from idea to a reviewed, tested push.",
   "owner": {
     "name": "Expeed Software",
     "email": "support@expeed.com"
@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "exloom",
-      "description": "Team-oriented development workflow for Claude Code \u2014 discipline, handoff, and an enforced evidence-based review gate. Brings brainstorming, planning, execution, review, a mechanical test proof, and brownfield-aware knowledge to Claude Code, from one developer to a whole org.",
+      "description": "Guided team development for Claude Code \u2014 brainstorm, spec, plan, build, review, prove and push, one step at a time from /exloom. Each step leaves evidence in the repo, and the push is blocked until it is there.",
       "source": "./plugins/exloom",
       "category": "development-workflow",
       "version": "6.0.20"
