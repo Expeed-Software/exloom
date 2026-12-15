@@ -424,7 +424,7 @@ exloom_tier_reasons() { printf '%s' "${_EXLOOM_TIER_REASONS:-}"; }
 exloom_is_stock_test_command() {   # exloom_is_stock_test_command <command>
   local c="${1%$'\r'}" npm='\{ \[ -d node_modules \] \|\| npm ci; \} && '
   [[ "$c" != *$'\n'* ]] || return 1
-  printf '%s' "$c" | grep -Eqx "(${npm})?(\./node_modules/\.bin/ng test --watch=false --browsers=ChromeHeadless|\./node_modules/\.bin/vitest run|(CI=true )?npm test)|dotnet test [A-Za-z0-9_][A-Za-z0-9_.-]*\.(sln|csproj)|flutter test|\./gradlew test --rerun-tasks|\./mvnw -q test|pytest -q|go test \./\.\.\. -count=1|cargo test"
+  printf '%s' "$c" | grep -Eqx "(${npm})?(\./node_modules/\.bin/ng test --watch=false --browsers=ChromeHeadless|\./node_modules/\.bin/vitest run( --reporter=default --reporter=junit --outputFile\.junit=test-results/junit\.xml)?|(CI=true )?npm test|mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit\.xml)|dotnet test [A-Za-z0-9_][A-Za-z0-9_.-]*\.(sln|csproj)|flutter test|\./gradlew test --rerun-tasks|\./mvnw -q test|pytest -q( --junitxml=test-results/junit\.xml)?|go test \./\.\.\. -count=1|cargo test"
 }
 
 exloom_derive_tier() {

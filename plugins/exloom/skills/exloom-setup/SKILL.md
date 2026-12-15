@@ -28,16 +28,17 @@ Detect the stack and propose:
 | Found | Command |
 |---|---|
 | `angular.json` | `./node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless` |
-| `package.json` with `vitest` | `./node_modules/.bin/vitest run` |
+| `package.json` with `vitest` | `./node_modules/.bin/vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/junit.xml` |
 | `package.json` with `jest` or `react-scripts` | `CI=true npm test` |
 | `package.json` with `@strapi/strapi` | `npm test`, if a `test` script exists; else ask |
 | one `*.sln` or `*.csproj` | `dotnet test <that file>` |
 | `pubspec.yaml` | `flutter test` |
 | `gradlew` / `mvnw` | `./gradlew test --rerun-tasks` / `./mvnw -q test` |
-| `pyproject.toml` / `pytest.ini` | `pytest -q` |
+| `pyproject.toml` / `pytest.ini` | `pytest -q --junitxml=test-results/junit.xml` |
+| `package.json` whose tests use `node:test` | `mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit.xml` |
 | `go.mod` / `Cargo.toml` | `go test ./... -count=1` / `cargo test` |
 
-Dry-run it once, non-interactively, with a 10-minute timeout. It must exit 0 without waiting for input or a browser. If it hangs or fails, show the last lines and ask for the right one; never pin a command that has not passed. The proof runs this command in a throwaway copy of the repository with nothing installed, so it must install what it needs first: for npm, `{ [ -d node_modules ] || npm ci; } && npm test`. Run it once in a temporary copy of the project without the installed dependencies before pinning it. Then write `.claude/exloom-test-command`. If the project's own test script, such as `npm test`, fails while another command passes, pin the one that passes and tell the user their script is broken, with its last lines; do not fix it unasked.
+These forms write a JUnit report, which is how the proof counts the spec's criteria. Dry-run it once, non-interactively, with a 10-minute timeout. It must exit 0 without waiting for input or a browser. If it hangs or fails, show the last lines and ask for the right one; never pin a command that has not passed. The proof runs this command in a throwaway copy of the repository with nothing installed, so it must install what it needs first: for npm, `{ [ -d node_modules ] || npm ci; } && npm test`. Run it once in a temporary copy of the project without the installed dependencies before pinning it. Then write `.claude/exloom-test-command`. If the project's own test script, such as `npm test`, fails while another command passes, pin the one that passes and tell the user their script is broken, with its last lines; do not fix it unasked.
 
 If the suite needs local secrets or untracked state, the proof cannot run here: with the user's agreement write `.claude/exloom-proof.disabled` instead.
 
