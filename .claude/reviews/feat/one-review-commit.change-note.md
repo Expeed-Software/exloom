@@ -17,4 +17,5 @@ Non-goals: no change to what the gate requires, to receipt formats, or to who ma
 - AC-3: after one commit of `.claude/reviews`, `exloom_validate_checklist` at `HEAD` passes.
 - AC-4: with a tracked change under `.claude/reviews`, `git reset --hard`, `git checkout -- .`, `git checkout .`, `git restore .`, `git checkout -f main` and `git switch --discard-changes main` are refused; with none, `git reset --hard` is allowed; `git reset --soft HEAD~1` is always allowed.
 - AC-5: a checklist that is not yet in `HEAD` still returns `commit`.
-- AC-6: `agents/fixer.md` tells the fixer to stage only the files it changed and never `.claude/reviews`.
+- AC-6: `agents/fixer.md` tells the fixer to stage only the files it changed and never `.claude/reviews`. The proof leaves Markdown out of its runs, so this one is checked by review, not by a test.
+- AC-7: a discarding command chained to a receipt write is still refused when `.claude/reviews` is clean, and the dirty check works from any folder of the repository.
