@@ -94,21 +94,22 @@ _exloom_may_discard() {
   python3 - "$1" <<'PY'
 import os, shlex, sys
 try:
-    lex = shlex.shlex(sys.argv[1], posix=True, punctuation_chars=True)
+    lex = shlex.shlex(sys.argv[1], posix=True, punctuation_chars=";&|()\n")
+    lex.whitespace = " \t\r"
     lex.whitespace_split = True
     words = list(lex)
 except ValueError:
     sys.exit(0)
 segs, cur = [], []
 for w in words:
-    if w and set(w) <= set(";&|()"):
+    if w and set(w) <= set(";&|()\n"):
         segs.append(cur); cur = []
     else:
         cur.append(w)
 segs.append(cur)
 
 def risky(p, base):
-    if any(c in p for c in "*?[$`") or p.startswith(":"):
+    if any(c in p + base for c in "*?[$`~") or p.startswith(":") or os.path.isabs(base) or base[1:2] == ":":
         return True
     n = os.path.normpath(os.path.join(base, p)).replace("\\", "/")
     return n in (".", "") or n.startswith("..") or n == ".claude" or n.startswith(".claude/")
@@ -176,6 +177,7 @@ case "$TOOL" in
     # `\r` as well as `\n`: exloom_tool_input normalises CRLF, but the
     # raw-payload fallback above does not, and a lone CR leaves the last word of
     # every line as `word\r`, so command-position anchors never fire.
+    RAW_CMD="$CMD"
     CMD="${CMD//$'\n'/ }"; CMD="${CMD//$'\r'/ }"; CMD="${CMD//$'\t'/ }"
     # Match TARGETS, not content. Heredoc bodies and `-m` messages are stripped
     # so that a command which merely NAMES the directory is allowed;
@@ -193,7 +195,7 @@ case "$TOOL" in
     if printf '%s' "$SCAN_CMD" | grep -Eq '(^|[^[:alnum:]_-])git([^[:alnum:]_-]|$)' \
        && printf '%s' "$SCAN_CMD" | grep -Eq '(reset|checkout|restore|switch)'; then
       git diff --quiet HEAD -- ':/.claude/reviews' 2>/dev/null
-      [[ $? -eq 1 ]] && _exloom_may_discard "$SCAN_CMD" && DISCARD=1
+      [[ $? -eq 1 ]] && _exloom_may_discard "$RAW_CMD" && DISCARD=1
     fi
     if [[ -n "${DISCARD:-}" ]]; then
       TARGET="$CMD"
