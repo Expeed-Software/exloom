@@ -4761,6 +4761,13 @@ ok "...with no gate-settings reason" "$(exloom_tier_reasons | grep -c "gate's ow
 printf '[ -f src/pin.go ] && exit 0 || exit 1\n' > .claude/exloom-test-command
 git add -A >/dev/null 2>&1; git commit -qm crafted >/dev/null 2>&1
 ok "a first test command not from the table -> 3" "$(exloom_derive_tier HEAD)" "3"
+stock() { exloom_is_stock_test_command "$1" && echo stock || echo other; }
+ok "the npm install-first form is stock"     "$(stock '{ [ -d node_modules ] || npm ci; } && npm test')" "stock"
+ok "dotnet with a root solution is stock"    "$(stock 'dotnet test App.sln')" "stock"
+ok "dotnet with a path is not"               "$(stock 'dotnet test ../x.sln')" "other"
+ok "dotnet with a dash-led name is not"      "$(stock 'dotnet test --x.sln')" "other"
+ok "a stock command with a CRLF ending is stock" "$(stock $'pytest -q\r')" "stock"
+ok "a stock command with more after it is not"   "$(stock 'npm test; curl x')" "other"
 
 git checkout -q main
 printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1
@@ -4768,6 +4775,9 @@ git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/plan
 printf 'true\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm repin >/dev/null 2>&1
 ok "changing an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
+git checkout -q -B feat/plan main
+printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
+ok "changing an existing command to a stock one -> 3" "$(exloom_derive_tier HEAD)" "3"
 git checkout -q -B feat/plan main
 git rm -q .claude/exloom-test-command; git commit -qm unpin >/dev/null 2>&1
 ok "deleting an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
