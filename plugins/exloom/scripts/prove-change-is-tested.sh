@@ -384,7 +384,7 @@ _receipt_early() {   # _receipt_early <result> <method>
   printf '{"check":"change-is-tested","result":"%s","method":"%s","base":"%s","head":"%s","cmd":"none","at":"%s"}\n' \
     "$1" "$2" "$BASE" "$head" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" \
     >> "${vdir}/proof.json" 2>/dev/null || return 0
-  echo "exloom: recorded proof receipt (${1}, ${2}) at ${vdir}/proof.json — commit it with the checklist" >&2
+  echo "exloom: recorded proof receipt (${1}, ${2}) at ${vdir}/proof.json — /exloom commits it at the push step" >&2
 }
 
 if [[ -z "$SRC" && -n "$TST" ]]; then
@@ -605,7 +605,7 @@ _receipt() {
     "${CLASSIFICATION:-fallback}" \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" \
     >> "${vdir}/proof.json" 2>/dev/null || return 0
-  echo "exloom: recorded proof receipt (${result}, ${method}) at ${vdir}/proof.json — commit it with the checklist" >&2
+  echo "exloom: recorded proof receipt (${result}, ${method}) at ${vdir}/proof.json — /exloom commits it at the push step" >&2
 }
 # A pinned command filtered to tests the diff does not touch passes run 2 having
 # run none of them, which would read as weak tests. Drop the filter and run the

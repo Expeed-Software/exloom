@@ -248,7 +248,7 @@ else
     "$AGENT" "$AGENT" "$HEAD_SHA" "$VERDICT" "$ROUND" "$STAMP" \
     "$(_safe "${CLAUDE_SESSION_ID:-}")" "${MODE:-full}" "$EXTRA" \
     >> "$RECEIPT" || { rm -f "$PENDING" "$PENDING_LEDGER"; echo "record-verdict: could not write ${RECEIPT}" >&2; exit 2; }
-  echo "exloom: recorded ${AGENT} ${VERDICT} at ${HEAD_SHA:0:12} (${RECEIPT}) — commit it with the checklist" >&2
+  echo "exloom: recorded ${AGENT} ${VERDICT} at ${HEAD_SHA:0:12} (${RECEIPT}) — /exloom commits it at the push step" >&2
 fi
 
 if [[ -s "$PENDING" ]]; then
