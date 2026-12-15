@@ -91,55 +91,69 @@ _patch_writes_receipts() {
 # Parsed as shell words, since quotes and globs hide paths from a pattern.
 _exloom_may_discard() {
   command -v python3 >/dev/null 2>&1 || return 0
-  python3 - "$1" <<'PY'
+  python3 - "$1" "$(git rev-parse --show-prefix 2>/dev/null)" <<'PY'
 import os, re, shlex, sys
-try:
-    lex = shlex.shlex(re.sub(r'(?<!\\)((?:\\\\)*)\\\n', r'\1', sys.argv[1]), posix=True, punctuation_chars=";&|()\n")
+
+# Fails closed: a line continuation, an unparsable line or an error means "may discard".
+src, prefix = sys.argv[1], sys.argv[2]
+if re.search(r"\\\r?\n", src):
+    sys.exit(0)
+
+def segments(text):
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()\n")
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
-    words = list(lex)
-except ValueError:
-    sys.exit(0)
-segs, cur = [], []
-for w in words:
-    if w and set(w) <= set(";&|()\n"):
-        segs.append(cur); cur = []
-    else:
-        cur.append(w)
-segs.append(cur)
+    lex.commenters = ""
+    segs, cur = [], []
+    for w in lex:
+        if w and set(w) <= set(";&|()\n"):
+            segs.append(cur); cur = []
+        else:
+            cur.append(w)
+    segs.append(cur)
+    return segs
 
-def risky(p, base):
-    if any(c in p + base for c in "*?[$`~") or p.startswith(":") or os.path.isabs(base) or base[1:2] == ":":
+def opaque(v):
+    return v is None or any(c in v for c in "*?[$`~") or os.path.isabs(v) or v[1:2] == ":" or v.startswith("\\")
+
+def risky(p, base, moved):
+    if moved or opaque(base) or opaque(p) or p.startswith(":"):
         return True
-    n = os.path.normpath(os.path.join(base, p)).replace("\\", "/")
+    n = os.path.normpath(os.path.join(prefix, base, p)).replace("\\", "/")
     return n in (".", "") or n.startswith("..") or n == ".claude" or n.startswith(".claude/")
 
-def discards(args, base):
-    i = 0
+def short(a, letter):
+    return a[:1] == "-" and a[1:2] != "-" and letter in a[1:]
+
+def discards(args, moved):
+    base, i = ".", 0
     while i < len(args) and args[i].startswith("-"):
-        if args[i] in ("-C", "-c"):
-            if args[i] == "-C" and i + 1 < len(args):
-                base = os.path.join(base, args[i + 1])
+        a = args[i]
+        if a == "-C":
+            base = os.path.join(base, args[i + 1]) if i + 1 < len(args) else None
             i += 2
+        elif a in ("-c", "--config-env", "--namespace", "--exec-path", "--super-prefix"):
+            i += 2
+        elif a.startswith(("--git-dir", "--work-tree")):
+            base = None
+            i += 1 if "=" in a else 2
         else:
             i += 1
     if i >= len(args):
         return False
     sub, rest = args[i], args[i + 1:]
+    opts = [a for a in rest if a.startswith("-") and a != "--"]
     if sub == "reset":
-        return any(a in ("--hard", "--merge") for a in rest)
+        return any(a.startswith(("--ha", "--me")) for a in opts)
     if sub == "switch":
-        return any(a in ("-f", "--force", "--discard-changes") for a in rest)
+        return any(a.startswith(("--f", "--disc")) or short(a, "f") for a in opts)
     if sub not in ("checkout", "restore"):
         return False
-    if any(a in ("-f", "--force") or a.startswith("--pathspec-from-file") for a in rest):
+    if any(a.startswith(("--f", "--pathspec")) or short(a, "f") for a in opts):
         return True
-    opts = [a for a in rest if a.startswith("-") and a != "--"]
-    if sub == "restore":
-        staged = any(a in ("-S", "--staged") or (a[1:2] != "-" and "S" in a[1:]) for a in opts)
-        worktree = any(a in ("-W", "--worktree") or (a[1:2] != "-" and "W" in a[1:]) for a in opts)
-        if staged and not worktree:
-            return False
+    if sub == "restore" and opts and all(a in ("-S", "--staged", "-q", "--quiet") for a in opts) \
+       and any(a in ("-S", "--staged") for a in opts):
+        return False
     paths, skip, after = [], False, False
     for a in rest:
         if skip:
@@ -150,18 +164,30 @@ def discards(args, base):
             after = True; continue
         if a in ("-b", "-B", "--orphan", "-s", "--source"):
             skip = True; continue
-        if a.startswith("-"):
-            continue
-        paths.append(a)
-    return any(risky(p, base) for p in paths)
+        if not a.startswith("-"):
+            paths.append(a)
+    return any(risky(p, base, moved) for p in paths)
 
-for s in segs:
-    while s and "=" in s[0] and not s[0].startswith("="):
-        s = s[1:]
-    if s and os.path.basename(s[0]) == "git" and discards(s[1:], "."):
-        sys.exit(0)
-sys.exit(1)
+def scan(text, depth=0):
+    moved = False
+    for s in segments(text):
+        if s and s[0] in ("cd", "pushd", "popd"):
+            moved = True
+        for k, w in enumerate(s):
+            if depth < 3 and re.search(r"\s", w) and scan(w, depth + 1):
+                return True
+            if re.fullmatch(r"(.*[/\\])?git(\.exe)?", w):
+                if discards(s[k + 1:], moved):
+                    return True
+                break
+    return False
+
+try:
+    sys.exit(0 if scan(src) else 1)
+except Exception:
+    sys.exit(0)
 PY
+  [[ $? -ne 1 ]]
 }
 
 TARGET=""
