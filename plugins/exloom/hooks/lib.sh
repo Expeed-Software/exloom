@@ -1875,10 +1875,13 @@ exloom_branch_summary() {   # exloom_branch_summary <branch> [end-time]
   rounds="$(exloom_round_count "$cl" HEAD)"
   proved="$(grep -F '"result":"PROVED"' "$vdir/proof.json" 2>/dev/null | tail -1 | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p' | tr ';' '\n' | grep -c '=yes$')"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$cl" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
-  crit="${proved}"
-  if [[ -n "$spec" && -f "$spec" ]]; then total="$(exloom_spec_criteria "$spec" | grep -c .)"; crit="${proved}/${total}"; fi
+  crit="no spec"
+  if [[ -n "$spec" && -f "$spec" ]]; then
+    total="$(exloom_spec_criteria "$spec" | grep -c .)"
+    if [[ "$total" -gt 0 ]]; then crit="${proved}/${total} criteria proved"; else crit="spec has no F-nnn/R-n/AC-n refs to count"; fi
+  fi
   rulings="$(tr -d '\r' 2>/dev/null < "$cl" | awk '/^## Rulings[[:space:]]*$/{f=1; next} /^## /{f=0} f && /^- /' | grep -c .)"
-  printf '%s · %s review round%s · %s criteria proved · %s ruling%s\n' "$dur" "$rounds" "$([[ $rounds -eq 1 ]] || echo s)" \
+  printf '%s · %s review round%s · %s · %s ruling%s\n' "$dur" "$rounds" "$([[ $rounds -eq 1 ]] || echo s)" \
     "$crit" "$rulings" "$([[ $rulings -eq 1 ]] || echo s)"
 }
 
