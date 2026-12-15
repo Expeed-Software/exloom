@@ -3668,7 +3668,16 @@ ok "...or with an absolute -C"                  "$(ocpv "git -C '$PWD' checkout 
 ok "...or an abbreviated --hard"                "$(ocpv 'git reset --har')" "2"
 ok "...or bundled force flags"                  "$(ocpv 'git checkout -qf main')" "2"
 ok "...or --staged with --worktree abbreviated" "$(ocpv 'git restore --staged --work .')" "2"
-ok "...or --staged with a source"               "$(ocpv 'git restore -S -s HEAD~1 .')" "2"
+ok "...but --staged with a source only touches the index" "$(ocpv 'git restore -S -s HEAD~1 .')" "0"
+ok "...but not a git alias"                     "$(ocpv 'git co .')" "2"
+ok "...or an alias defined inline"              "$(ocpv "git -c alias.x='!git reset --hard' x")" "2"
+ok "...or git through a variable"               "$(ocpv 'G=git; $G reset --hard')" "2"
+ok "...or env -C into .claude"                  "$(ocpv 'env -C .claude/reviews git restore feat')" "2"
+ok "...or a cd before bash -c"                  "$(ocpv 'cd .claude/reviews && bash -c "git restore feat"')" "2"
+ok "...or an abbreviated --discard-changes"     "$(ocpv 'git switch --di main')" "2"
+ok "...but checkout of HEAD~1 is allowed"       "$(ocpv 'git checkout HEAD~1')" "0"
+ok "...and git status"                          "$(ocpv 'git status')" "0"
+ok "...and git log in a pipeline"               "$(ocpv 'git log --oneline | head -3')" "0"
 ok "...but a mixed reset is allowed"            "$(ocpv 'git reset --mixed HEAD~1')" "0"
 ok "...and switch --detach"                     "$(ocpv 'git switch --detach HEAD')" "0"
 ok "...and a relative -C into a subfolder"      "$(ocpv 'git -C src checkout a.go')" "0"
@@ -4247,7 +4256,9 @@ ok "receipts: a Windows path to a receipt" \
 ok "receipts: deleting the gate marker" \
    "$(pf exloom_may_touch_receipts "$(bashp 'rm .claude/exloom-gate.enabled')")" "pass"
 ok "receipts: an ordinary command exits early" \
-   "$(pf exloom_may_touch_receipts "$(bashp 'ls -la && git status')")" "exit"
+   "$(pf exloom_may_touch_receipts "$(bashp 'ls -la && echo done')")" "exit"
+ok "receipts: any git command is checked, since an alias can discard" \
+   "$(pf exloom_may_touch_receipts "$(bashp 'git co .')")" "pass"
 
 ok "push: git -C dir push" "$(pf exloom_may_publish "$(bashp 'git -C ../x push origin HEAD')")" "pass"
 ok "push: gh pr create" "$(pf exloom_may_publish "$(bashp 'gh pr create --fill')")" "pass"
