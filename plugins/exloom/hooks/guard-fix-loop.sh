@@ -50,7 +50,7 @@ cat >&2 <<EOF
 exloom: refused — ${agent} rejected ${head:0:12} and these findings have no ruling:
 $(printf '%s\n' "$open" | sed 's/^/  /')
 During the fix loop the fix is made by exloom:fixer, not this session: dispatch it
-with the findings verbatim (see /review-complete). Commit review files under
-.claude/ on their own; rulings under '## Rulings' close findings without a fix.
+with the findings verbatim (see /review-complete). Review files under .claude/
+stay uncommitted until the push step; rulings under '## Rulings' close findings.
 EOF
 exit 2
