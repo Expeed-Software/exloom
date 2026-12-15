@@ -6,6 +6,14 @@
 **Plan:** none
 **Work type:** change to existing code
 
+## Spec review
+
+- Base undefined: answered, the fork point the tier already uses, compared base to tip.
+- Add-then-edit: answered, absent at the fork point and present at the tip is an addition.
+- Disabling the proof stays Tier 3: answered, deliberate.
+- Dry-run rule: init inherits /exloom-setup's whole rule; timeout set to 10 minutes there.
+- Existing code commits, typed commands, test-select, arbitrary commands, declining both: answered in the note.
+
 ## Rulings
 
 none
