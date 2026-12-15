@@ -1228,7 +1228,8 @@ wtset() {   # wtset <work-type-line> [spec] [plan]
   { printf '# review\n\n**Lane:** standard\n'
     [[ -n "${1:-}" ]] && printf '**Work type:** %s\n' "$1"
     [[ -n "${2:-}" ]] && printf '**Spec:** %s\n' "$2"
-    [[ -n "${3:-}" ]] && printf '**Plan:** %s\n' "$3"; } > "$WTCL"
+    [[ -n "${3:-}" ]] && printf '**Plan:** %s\n' "$3"
+    printf '\n## Spec review\n\n- READY\n'; } > "$WTCL"
   git add -A >/dev/null 2>&1; git commit -qm wt >/dev/null 2>&1
 }
 
@@ -1250,6 +1251,20 @@ ok "the note counts as the spec"                "$(exloom_next_step "$(git rev-p
 ok "...and 'none' is an acceptable plan"        "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^plan$')" "0"
 wtset 'new feature' 'docs/change-note.md' 'none'
 ok "but a feature may not plead 'none'"         "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
+
+# A brought-in spec is read before planning, but never sends back a branch under way.
+wtnr() { wtset "$@"; sed -i '/^## Spec review/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm nr >/dev/null 2>&1; }
+wtnr 'bug fix' 'docs/change-note.md' 'none'
+ok "a bug fix never gets spec-review"           "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-review$')" "0"
+wtnr 'new feature' 'docs/change-note.md' ''
+sed -i 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm sp >/dev/null 2>&1
+ok "nor does the Sprint lane"                   "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-review$')" "0"
+printf '### Task 1 — a\n' > docs/brought-plan.md
+wtnr 'new feature' 'docs/change-note.md' 'docs/brought-plan.md'
+ok "a spec brought with its plan is still read" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-review"
+mkdir -p src; printf 'code\n' > src/under-way.go
+wtnr 'change to existing code' 'docs/change-note.md' 'none'
+ok "nor a branch that already has code"         "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-review$')" "0"
 
 
 section "a reviewer is dispatched, never resumed"
@@ -3656,6 +3671,10 @@ ok "standard lane, no spec -> spec" "$(exloom_next_step feat/plan)" "spec"
 mkdir -p docs/specs; printf '# F-001\n' > docs/specs/F-001-x.md
 sed -i 's/^\*\*Spec:\*\* none$/**Spec:** docs\/specs\/F-001-x.md/' "$NSC"
 git add -A >/dev/null 2>&1; git commit -qm spec >/dev/null 2>&1
+ok "a spec nobody has read -> spec-review" "$(exloom_next_step feat/plan)" "spec-review"
+printf '\n## Spec reviewer notes\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm lookalike >/dev/null 2>&1
+ok "...and a heading that only starts the same does not end it" "$(exloom_next_step feat/plan)" "spec-review"
+printf '\n## Spec review\n\n- READY\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm specreview >/dev/null 2>&1
 ok "spec but no plan -> plan" "$(exloom_next_step feat/plan)" "plan"
 printf '### Task 1 — a\n### Task 2 — b\n' > docs/plans/p.md
 sed -i 's/^\*\*Plan:\*\* none$/**Plan:** docs\/plans\/p.md/' "$NSC"
