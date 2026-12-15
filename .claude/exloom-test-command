@@ -1,1 +1,1 @@
-bash scripts/test-exloom-gate.sh
+bash scripts/test-all.sh
