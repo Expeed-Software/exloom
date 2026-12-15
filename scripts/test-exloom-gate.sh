@@ -1587,6 +1587,81 @@ bash "$PROVE" --base "$NMB" >/dev/null 2>&1
 ok "the Certified lane keeps the whole suite" \
    "$([[ -f "$REG/nm-certified.other" ]] && echo ran || echo skipped)" "ran"
 
+section "the proof narrows on Maven, Go and Cargo"
+
+# Stand-in runners: each logs its arguments and runs only the shell "tests" it was
+# asked for, so the narrowed command is checked by what it actually ran.
+SKB="$REG/stack-bin"; rm -rf "$SKB"; mkdir -p "$SKB"
+cat > "$SKB/go" <<'EOF'
+#!/usr/bin/env bash
+echo "go $*" >> "$SKLOG"; [[ -n "${SKFAIL:-}" ]] && exit 1
+for a in "$@"; do case "$a" in ./*) for t in "$a"/*_test.go; do bash "$t" || exit 1; done ;; esac; done
+EOF
+cat > "$SKB/cargo" <<'EOF'
+#!/usr/bin/env bash
+echo "cargo $*" >> "$SKLOG"; [[ -n "${SKFAIL:-}" ]] && exit 1
+while [[ $# -gt 0 ]]; do [[ "$1" == --test ]] && { bash "tests/$2.rs" || exit 1; shift; }; shift; done
+EOF
+chmod +x "$SKB/go" "$SKB/cargo"
+skrepo() {   # skrepo <name> <stack> <test-path>
+  local d="$REG/$1" t="$3"; rm -rf "$d"; mkdir -p "$d/src" "$d/.claude" "$(dirname "$d/$t")"; cd "$d" || return 1
+  git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
+  : > .claude/exloom-gate.enabled
+  SKLOG="$d.log"; rm -f "$SKLOG"; export SKLOG
+  case "$2" in
+    go)    : > go.mod ;;
+    cargo) : > Cargo.toml ;;
+    maven) : > pom.xml
+           printf '#!/usr/bin/env bash\necho "mvnw $*" >> "$SKLOG"; [[ -n "${SKFAIL:-}" ]] && exit 1\nfor a in "$@"; do case "$a" in -Dtest=*) for c in $(echo "${a#-Dtest=}" | tr , " "); do bash "$(git ls-files | grep "/$c.java$")" || exit 1; done ;; esac; done\n' > mvnw
+           chmod +x mvnw ;;
+  esac
+  printf 'for t in $(git ls-files | grep -E "_test.go$|^tests/.*rs$|Test.java$|^src/.*rs$"); do bash "$t" || exit 1; done\n' > .claude/exloom-test-command
+  printf 'echo 4\n' > src/calc.sh
+  printf '[ "$(bash src/calc.sh)" = 4 ]\n' > "$t"
+  printf 'echo ran >> "%s"\n' "$d.other" > "$(dirname "$t")/other_$(basename "$t")"
+  rm -f "$d.other"
+  git add -A >/dev/null 2>&1; git update-index --chmod=+x mvnw >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
+  NMB="$(git rev-parse HEAD)"; NMJ=".claude/reviews/main.verdicts/proof.json"
+  printf 'echo 5\n' > src/calc.sh; printf '[ "$(bash src/calc.sh)" = 5 ]\n' > "$t"
+  git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
+}
+skprove() { PATH="$SKB:$PATH" bash "$PROVE" --base "$NMB" >/dev/null 2>&1; }
+skf() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$NMJ" | tail -1; }
+
+skrepo sk-maven maven src/test/java/x/CalcTest.java; skprove
+ok "maven: the proof concludes PROVED"          "$(skf result)" "PROVED"
+ok "...narrowed from the diff"                  "$(skf selection_source)" "diff"
+ok "...running the touched class"               "$(grep -c -- '-Dtest=CalcTest ' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
+ok "...without failing on a module that lacks it" "$(grep -c 'failIfNoSpecifiedTests=false' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
+ok "...and not the rest of the suite"           "$([[ -f "$REG/sk-maven.other" ]] && echo ran || echo skipped)" "skipped"
+
+skrepo sk-go go calc/calc_test.go; skprove
+ok "go: the proof concludes PROVED"             "$(skf result)" "PROVED"
+ok "...narrowed from the diff"                  "$(skf selection_source)" "diff"
+ok "...running the touched package"             "$(grep -cx 'go test -count=1 ./calc' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
+
+skrepo sk-cargo cargo tests/calc.rs; skprove
+ok "cargo: the proof concludes PROVED"          "$(skf result)" "PROVED"
+ok "...narrowed from the diff"                  "$(skf selection_source)" "diff"
+ok "...running the touched integration test"    "$(grep -cx 'cargo test --test calc' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
+ok "...and not the rest of the suite"           "$([[ -f "$REG/sk-cargo.other" ]] && echo ran || echo skipped)" "skipped"
+
+skrepo sk-cargo-nested cargo tests/common/calc.rs; skprove
+ok "cargo: a test below tests/ cannot be named with --test, so the whole suite runs" \
+   "$(skf result; skf selection_source)" "PROVED
+fallback"
+
+skrepo sk-go-broken go calc/calc_test.go; SKFAIL=1 skprove
+ok "a narrowed Go run that fails is retried on the whole suite" \
+   "$(skf result; skf selection_source)" "PROVED
+fallback"
+
+skrepo sk-maven-broken maven src/test/java/x/CalcTest.java; SKFAIL=1 skprove
+ok "a narrowed Maven run that fails is retried on the whole suite" \
+   "$(skf result; skf selection_source)" "PROVED
+fallback"
+unset SKLOG
+
 section "no unpinned launcher ships in the plugin"
 
 # npx and uvx fetch and run whatever the registry serves, which is a launcher
