@@ -102,7 +102,7 @@ if re.search(r"\\\r?\n", src):
 
 SAFE = {"status", "log", "diff", "show", "add", "commit", "branch", "fetch", "push",
         "rev-parse", "rev-list", "ls-files", "ls-tree", "grep", "blame", "merge-base",
-        "cat-file", "remote", "tag", "describe", "shortlog", "stash", "version", "help",
+        "cat-file", "remote", "tag", "describe", "shortlog", "version", "help",
         "reflog", "check-ignore", "show-ref", "symbolic-ref", "for-each-ref", "config",
         "var", "count-objects", "name-rev"}
 OPTS = {
@@ -152,7 +152,7 @@ def discards(args, moved):
     if i >= len(args):
         return False
     sub, rest = args[i], args[i + 1:]
-    if sub in SAFE:
+    if sub in SAFE or (sub == "stash" and rest[:1] in (["list"], ["show"])):
         return False
     if sub not in OPTS:
         return True
@@ -301,7 +301,7 @@ if [[ -n "${DISCARD:-}" ]]; then
     '' \
     'Receipts and the checklist under .claude/reviews stay uncommitted until the push' \
     'step of /exloom commits them in one commit. Run /exloom to reach that step, or' \
-    'commit .claude/reviews first; git stash keeps the changes if you need a clean tree.' >&2
+    'commit .claude/reviews first.' >&2
   exit 2
 fi
 
