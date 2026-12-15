@@ -27,8 +27,8 @@ none
 ## Evidence
 
 **Derived tier:** 1
-Reviewed code commit: 60701b7ffdea39b11e91b56ad642cac04d96dff9
-**Summary:** time not recorded · 0 review rounds · 0/0 criteria proved · 0 rulings
+Reviewed code commit: 148c211588bca992822ca81fb95efa316de5efa0
+**Summary:** 3 min · 2 review rounds · 0/0 criteria proved · 0 rulings
 
 ### Criteria
 
@@ -39,14 +39,15 @@ Reviewed code commit: 60701b7ffdea39b11e91b56ad642cac04d96dff9
 
 | Reviewer | Verdict | Commit | Mode | Model |
 |---|---|---|---|---|
-| l1-reviewer | not run | — | — | — |
+| l1-reviewer | APPROVED | 11d3ea5f0f04 | verify | — |
 
 ### Smoke test
 
-none recorded
+agent-run: `bash C:/Users/mahesh.oa/AppData/Local/Temp/claude/s/314852575311/scratchpad/smoke-narrow.sh`, exit 0, at 11d3ea5f0f04 (output in smoke.out)
 
 ### Findings
 
+- l1-reviewer: 1 blocking, 0 in the ledger
 
 ## Provenance
 - AI-assisted: yes
