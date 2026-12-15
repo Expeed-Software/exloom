@@ -26,8 +26,8 @@ none
 ## Evidence
 
 **Derived tier:** 2
-Reviewed code commit: 63da8fd277f728db8ea9f8be10545976a0372611
-**Summary:** 20 min · 3 review rounds · 0/0 criteria proved · 0 rulings
+Reviewed code commit: 47b98032785017eaec2ed8cd84eee12fff3585c4
+**Summary:** 35 min · 5 review rounds · 0/0 criteria proved · 0 rulings
 
 ### Criteria
 
@@ -38,12 +38,12 @@ Reviewed code commit: 63da8fd277f728db8ea9f8be10545976a0372611
 
 | Reviewer | Verdict | Commit | Mode | Model |
 |---|---|---|---|---|
-| l1-reviewer | APPROVED | db9886616c4e | verify | — |
-| adversarial-reviewer | APPROVED | db9886616c4e | verify | — |
+| l1-reviewer | APPROVED | 8da61d705cf2 | verify | — |
+| adversarial-reviewer | APPROVED | 937a8abf1e35 | verify | — |
 
 ### Smoke test
 
-none recorded
+agent-run: `bash C:/Users/mahesh.oa/AppData/Local/Temp/claude/s/314852575311/scratchpad/smoke-first-pin.sh`, exit 0, at 8da61d705cf2 (output in smoke.out)
 
 ### Findings
 
