@@ -16,6 +16,8 @@
 - Fixer staging and the push-commit failure path each have a line and an AC; temporary objects are left for git gc.
 
 ## Rulings
+- Extra round — "and if we need extra rounds do that too. take this as approval for all features"
+- Extra round — "and if we need extra rounds do that too. take this as approval for all features"
 
 none
 
