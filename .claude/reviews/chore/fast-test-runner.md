@@ -33,6 +33,15 @@ running in a Linux container (--native to run on this host)
 
 - [x] Test passed
 
+## Runbook
+
+CONTRIBUTING.md
+
+## What a revert will not undo
+
+- What reverting does not fix: nothing
+- What would recover it: pin `bash scripts/test-exloom-gate.sh` again
+
 ## Rulings
 
 none
