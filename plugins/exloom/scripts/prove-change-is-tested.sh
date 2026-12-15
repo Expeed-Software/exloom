@@ -253,12 +253,12 @@ _tests_by_name() {
 # the whole suite exactly as before.
 _adapter() {
   if   [[ -f gradlew || -f build.gradle || -f build.gradle.kts ]]; then echo gradle
-  elif [[ -f mvnw || -f pom.xml ]]; then echo maven
   elif [[ -f package.json ]] && grep -q '"vitest"' package.json 2>/dev/null; then echo vitest
   elif [[ -f package.json ]]; then echo jest
   elif [[ -f pytest.ini || -f pyproject.toml || -f setup.cfg || -f tox.ini ]]; then echo pytest
   elif [[ -f pubspec.yaml ]]; then echo flutter
   elif compgen -G "*.sln" >/dev/null 2>&1 || compgen -G "*.csproj" >/dev/null 2>&1; then echo dotnet
+  elif [[ -f mvnw || -f pom.xml ]]; then echo maven
   elif [[ -f go.mod ]]; then echo go
   elif [[ -f Cargo.toml ]]; then echo cargo
   else echo none
