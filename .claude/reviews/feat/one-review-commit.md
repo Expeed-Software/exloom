@@ -54,8 +54,8 @@ none
 ## Evidence
 
 **Derived tier:** 2
-Reviewed code commit: e8b96676149ed2a2346029c23c77cc789435b773
-**Summary:** 2 h 24 min · 11 review rounds · 0/0 criteria proved · 23 rulings
+Reviewed code commit: 3c8d48cc08f02468a2d73b1f2f94d027ebb9b2d1
+**Summary:** 2 h 48 min · 15 review rounds · 0/0 criteria proved · 27 rulings
 
 ### Criteria
 
@@ -66,16 +66,16 @@ Reviewed code commit: e8b96676149ed2a2346029c23c77cc789435b773
 
 | Reviewer | Verdict | Commit | Mode | Model |
 |---|---|---|---|---|
-| l1-reviewer | APPROVED | 11dc5bc1cc16 | verify | — |
+| l1-reviewer | APPROVED | fc964f36b6fc | verify | — |
 | adversarial-reviewer | APPROVED | c08349968a75 | verify | — |
 
 ### Smoke test
 
-agent-run: `bash C:/Users/mahesh.oa/AppData/Local/Temp/claude/s/314852575311/scratchpad/smoke-one-commit.sh`, exit 0, at d0e7c6238df8 (output in smoke.out)
+agent-run: `bash C:/Users/mahesh.oa/AppData/Local/Temp/claude/s/314852575311/scratchpad/smoke-one-commit.sh`, exit 0, at 7fd8d7631c13 (output in smoke.out)
 
 ### Findings
 
-- l1-reviewer: 1 blocking, 3 in the ledger
+- l1-reviewer: 3 blocking, 3 in the ledger
 - adversarial-reviewer: 8 blocking, 18 in the ledger
 
 ## Provenance
