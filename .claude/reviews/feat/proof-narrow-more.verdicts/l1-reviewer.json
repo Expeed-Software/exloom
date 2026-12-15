@@ -1,0 +1,2 @@
+{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"997d309804790a8e4cb6c46ddfefab29b0666bf0","dispatch":true,"at":"2026-12-15T17:06:02Z","session":"542c9eec-e7ea-4b9d-8630-0a4831c56006"}
+{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"997d309804790a8e4cb6c46ddfefab29b0666bf0","verdict":"REJECTED","round_needed":"YES","at":"2026-12-15T17:06:11Z","session":"","via":"reviewer","mode":"full"}
