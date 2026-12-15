@@ -18,3 +18,4 @@ Non-blocking findings. The final review triages each: fix, ticket or drop.
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:193 — pre-existing — adversarial-reviewer, round 7 — git stash -u, git clean -fdx, env/{ }/bash -c wrapped git reset --hard all still discard receipts unchecked
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:131 — pre-existing — l1-reviewer, round 7 — bundled force flags (git switch -fq, git checkout -qf main) and command/sudo-prefixed git are not detected as discards
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:198 — out-of-scope — adversarial-reviewer, round 8 — parsing RAW_CMD instead of SCAN_CMD means heredoc bodies with an unbalanced quote or a git checkout line now block, contradicting the stripping comment at line 182
+- [ ] plugins/exloom/hooks/protect-verdicts.sh:97 — pre-existing — adversarial-reviewer, round 10 — shlex comment handling swallows the newline after a # comment so echo x # c<NL>git reset --hard is not detected
