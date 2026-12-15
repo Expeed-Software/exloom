@@ -1,0 +1,4 @@
+{"agent":"l1-reviewer","key":"final","kind":"review","tool_use_id":"toolu_01Jp51of6SwFN32AtUdSDAKB","dispatch_head":"641ad911e8a624e61407c4d4b59bb4da288ae2f3","prompt_hash":"17be4c7232853cafad64bd14073eb7477123b614","extra":false,"at":"2026-12-15T20:14:40Z"}
+{"map":true,"tool_use_id":"toolu_01Jp51of6SwFN32AtUdSDAKB","agent_id":"a5f027823e52ecc52","model":"claude-opus-5-5"}
+{"agent":"l1-reviewer","key":"final","kind":"verify","tool_use_id":"toolu_01DNVSdNccjLsWTctMaxqfNb","dispatch_head":"1924137869e4caebd5c4941b223548740c632880","prompt_hash":"699aed3dac333087be29b19636b4ea725f955af1","extra":false,"at":"2026-12-15T20:17:36Z"}
+{"map":true,"tool_use_id":"toolu_01DNVSdNccjLsWTctMaxqfNb","agent_id":"a495cb069be30785e","model":"claude-opus-5-5"}

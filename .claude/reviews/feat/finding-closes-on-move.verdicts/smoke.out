@@ -1,0 +1,14 @@
+warning: in the working copy of '.claude/reviews/feat/smoke.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/x.sh', LF will be replaced by CRLF the next time Git touches it
+exloom: recorded adversarial-reviewer REJECTED at 0250bc5f0090 (.claude/reviews/feat/smoke.verdicts/adversarial-reviewer.json) — commit it with the checklist
+exloom: recorded 1 finding(s) from adversarial-reviewer (round 1), 1 blocking
+warning: in the working copy of '.claude/reviews/feat/smoke.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/x.sh', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.claude/reviews/feat/smoke.verdicts/adversarial-reviewer.findings.jsonl', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.claude/reviews/feat/smoke.verdicts/adversarial-reviewer.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'f1.tsv', LF will be replaced by CRLF the next time Git touches it
+exloom: recorded adversarial-reviewer APPROVED at 3f1f1df530f0 (.claude/reviews/feat/smoke.verdicts/adversarial-reviewer.json) — commit it with the checklist
+exloom: recorded 1 finding(s) from adversarial-reviewer (round 1), 0 blocking
+--- receipt:
+{"agent":"adversarial-reviewer","subagent_type":"exloom:adversarial-reviewer","head":"3f1f1df530f004717a5a6be29030dfe8a0211fe9","verdict":"APPROVED","round_needed":"NO","at":"2026-12-15T20:18:21Z","session":"","via":"reviewer","mode":"verify","range":"0250bc5f0090dacf12228f0c346f9d253e3e23ff..3f1f1df530f004717a5a6be29030dfe8a0211fe9"}
+SMOKE PASS

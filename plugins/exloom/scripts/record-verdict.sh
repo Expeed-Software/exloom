@@ -138,6 +138,20 @@ ROUND_N="$(sed -n 's/.*"head"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{7,40\}\)".*/\
            | grep -v "^${HEAD_SHA}$" | sort -u | awk 'END{print NR+1}')"
 [[ "$ROUND_N" =~ ^[0-9]+$ ]] || ROUND_N=1
 
+# A fix often shifts the code, so the reviewer cites the line where it now is.
+# Such a cite answers the one open finding within 5 lines in that file, if only one.
+_moved_cite() {   # _moved_cite <file:line>
+  local f="${1%:*}" l="${1##*:}" open
+  open="$(grep -F "\"head\":\"${FROM}\"" "$FINDINGS_FILE" 2>/dev/null \
+    | grep -F '"scope":"IN-SCOPE"' | grep -vF '"severity":"LOW"' \
+    | sed -n 's/.*"cite":"\([^"]*\)".*/\1/p' | sort -u)"
+  printf '%s\n' "$open" | grep -qxF -- "$1" && return 0
+  printf '%s\n' "$open" | awk -F: -v f="$f" -v l="$l" -v ins="$(cut -f3 "$FINDINGS_IN" 2>/dev/null | grep -oE '[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+' | tr '\n' ' ')" '
+    { file=$0; sub(/:[0-9]+$/, "", file); n=$NF }
+    file==f && n-l<=5 && l-n<=5 && index(" " ins, " " $0 " ")==0 { c++; hit=$0 }
+    END { if (c==1) print hit }'
+}
+
 # ---------- findings, before the verdict ----------
 # Stated by the reviewer, one per line, TAB separated:
 #
@@ -164,6 +178,10 @@ if [[ -n "$FINDINGS_IN" && -f "$FINDINGS_IN" ]]; then
     cite="$(printf '%s' "$cite" | grep -oE '[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+' | head -1)"
     [[ -n "$cite" ]] || { n_dropped=$((n_dropped + 1)); continue; }
     reason="$(printf '%s' "${reason:-}" | tr -d '"\\' | LC_ALL=C tr -cd ' -~' | cut -c1-300)"
+    if [[ "$scope" == "ADDRESSED" && "$MODE" == "verify" && -n "$FROM" ]]; then
+      moved="$(_moved_cite "$cite")"
+      [[ -n "$moved" ]] && cite="$moved"
+    fi
     SEEN_CITES="${SEEN_CITES}${cite}"$'\n'
 
     if [[ "$scope" == "ADDRESSED" ]]; then
