@@ -1924,7 +1924,9 @@ exloom_task_progress() {   # exloom_task_progress <branch>
 exloom_branch_summary() {   # exloom_branch_summary <branch> [end-time]
   local cl=".claude/reviews/$1.md" vdir start end secs m dur rounds proved total crit rulings spec refs
   vdir="$(exloom_verdict_dir "$cl")"
-  start="$(cat "$vdir"/dispatches.jsonl "$vdir"/*.json 2>/dev/null | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1/p' | sort | head -1)"
+  start="$( { git log --diff-filter=A --format=%cI -- "$cl" 2>/dev/null | tail -1
+             cat "$vdir"/dispatches.jsonl "$vdir"/*.json 2>/dev/null | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1/p'; } \
+           | while IFS= read -r t; do [[ -n "$t" ]] && date -u -d "$t" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; done | sort | head -1)"
   end="${2:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
   dur="time not recorded"
   if [[ -n "$start" ]] && secs=$(( $(date -u -d "$end" +%s 2>/dev/null) - $(date -u -d "$start" +%s 2>/dev/null) )) 2>/dev/null && [[ $secs -ge 0 ]]; then
