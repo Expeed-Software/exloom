@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-exloom-gate.sh — behavioural tests for exloom's review gate.
-# Usage: bash scripts/test-exloom-gate.sh
+# Usage: bash scripts/test-all.sh (this file run directly hands off to it)
 # Exits 0 if every case behaves as specified, 1 otherwise.
 #
 # Covers the two checks the gate does NOT take the author's word on:
@@ -14,6 +14,10 @@
 # The fixture is a throwaway git repo under $TMPDIR — nothing touches this repo.
 
 set -u
+
+# Run whole and serially this file takes over ten minutes; test-all.sh runs its
+# sections in parallel, from copies under another name, so this never loops.
+[[ "${0##*/}" == test-exloom-gate.sh ]] && exec bash "$(dirname "$0")/test-all.sh" "$@"
 
 # The hooks honour EXLOOM_REVIEW_SKIP unconditionally, so a developer who has the
 # bypass set in their session sees ten phantom failures here and no indication
@@ -1661,6 +1665,15 @@ ok "a narrowed Maven run that fails is retried on the whole suite" \
    "$(skf result; skf selection_source)" "PROVED
 fallback"
 unset SKLOG
+
+section "running the test file directly hands off to the parallel runner"
+
+HOD="$REG/handoff"; rm -rf "$HOD"; mkdir -p "$HOD"
+cp "$HOOKS_ABS/../../../scripts/test-exloom-gate.sh" "$HOD/test-exloom-gate.sh"
+printf 'echo "handed off: $*"\n' > "$HOD/test-all.sh"
+ok "a direct run goes to test-all.sh" "$(bash "$HOD/test-exloom-gate.sh" --only x 2>&1 | head -1)" "handed off: --only x"
+{ sed -n '1,/^\[\[ "\${0##\*\/}" == test-exloom-gate.sh/p' "$HOD/test-exloom-gate.sh"; echo 'echo stayed'; } > "$HOD/section-copy.sh"
+ok "a copy under another name does not" "$(bash "$HOD/section-copy.sh" 2>&1 | tail -1)" "stayed"
 
 section "no unpinned launcher ships in the plugin"
 
