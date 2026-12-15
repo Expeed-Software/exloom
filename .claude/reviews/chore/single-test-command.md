@@ -18,8 +18,8 @@ none
 ## Evidence
 
 **Derived tier:** 1
-Reviewed code commit: e17e32dc33c97ab35a581ed7a08da569245c8344
-**Summary:** time not recorded · 0 review rounds · 0 criteria proved · 0 rulings
+Reviewed code commit: 0d8b755f0de4781ba3ee08d29f573f676bcfe071
+**Summary:** 2 min · 1 review round · 0/0 criteria proved · 0 rulings
 
 ### Criteria
 
@@ -30,14 +30,15 @@ Reviewed code commit: e17e32dc33c97ab35a581ed7a08da569245c8344
 
 | Reviewer | Verdict | Commit | Mode | Model |
 |---|---|---|---|---|
-| l1-reviewer | not run | — | — | — |
+| l1-reviewer | APPROVED | ccae7bbb7753 | full | — |
 
 ### Smoke test
 
-none recorded
+agent-run: `bash scripts/test-exloom-gate.sh`, exit 0, at 8f3f2c334551 (output in smoke.out)
 
 ### Findings
 
+- l1-reviewer: 0 blocking, 1 in the ledger
 
 ## Provenance
 - AI-assisted: yes
