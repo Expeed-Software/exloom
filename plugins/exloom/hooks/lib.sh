@@ -1142,11 +1142,13 @@ _exloom_unruled_findings() {   # <checklist> <tip> <agent> <sha> <need_quote>
   return 1
 }
 
-_exloom_single_task_plan() {   # _exloom_single_task_plan <checklist> <tip>
-  local plan
+_exloom_single_task_plan() {   # _exloom_single_task_plan <checklist> <tip>  -> the task number
+  local plan tasks
   plan="$(MSYS_NO_PATHCONV=1 git show "${2}:${1}" 2>/dev/null | sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' | head -1 | tr -d '\r[:space:]')"
   [[ -n "$plan" && "$plan" != none ]] || return 1
-  [[ "$(MSYS_NO_PATHCONV=1 git show "${2}:${plan}" 2>/dev/null | grep -cE '^### Task [0-9]')" == 1 ]]
+  tasks="$(MSYS_NO_PATHCONV=1 git show "${2}:${plan}" 2>/dev/null | sed -n 's/^### Task \([0-9][0-9]*\).*/\1/p')"
+  [[ -n "$tasks" && "$(printf '%s\n' "$tasks" | wc -l | tr -d ' ')" == 1 ]] || return 1
+  printf '%s' "$tasks"
 }
 
 # exloom_check_verdicts <checklist> <tier> <tip> <reviewed-sha> <action>
@@ -1163,7 +1165,7 @@ _exloom_single_task_plan() {   # _exloom_single_task_plan <checklist> <tip>
 # their findings were addressed.
 exloom_check_verdicts() {
   local checklist="$1" tier="$2" tip="$3" reviewed="$4" action="$5" lane="${6:-standard}"
-  local vdir agent file content sha ok approved_at behind seen_verdict dispatch_only
+  local vdir agent file content sha ok approved_at behind seen_verdict dispatch_only onetask
   local last_kind last_sha last_mode rejected_shas unruled own ruling_notes="" ruled=0 need_quote=0
   local -a missing=() stale=() unapproved=() launched=()
   vdir="$(exloom_verdict_dir "$checklist")"
@@ -1186,9 +1188,14 @@ exloom_check_verdicts() {
     # MSYS_NO_PATHCONV: Git Bash on Windows mangles the `ref:path` argument.
     content="$(MSYS_NO_PATHCONV=1 git show "${tip}:${file}" 2>/dev/null || true)"
     # With a one-task plan, that task's review already covered the whole branch.
-    if [[ "$agent" == "l1-reviewer" ]] && _exloom_single_task_plan "$checklist" "$tip"; then
-      content="$(printf '%s\n%s\n' "$content" "$(MSYS_NO_PATHCONV=1 git show "${tip}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null)" \
-        | grep -v '^$' | awk -F'"at":"' '{split($2,a,"\""); print a[1] "\t" $0}' | sort -s -k1,1 | cut -f2-)"
+    if [[ "$agent" == "l1-reviewer" ]] && onetask="$(_exloom_single_task_plan "$checklist" "$tip")" \
+       && [[ "$(MSYS_NO_PATHCONV=1 git show "${tip}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null \
+                | sed -n 's/.*"task":"\([^"]*\)".*/\1/p' | sort -u | wc -l | tr -d ' ')" -le 1 ]]; then
+      content="$( { printf '%s\n' "$content" | grep -v '^$' | sed 's/^/0\t/'
+                   MSYS_NO_PATHCONV=1 git show "${tip}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null \
+                     | grep -F "\"task\":\"${onetask}\"" | sed 's/^/1\t/'; } \
+        | awk -F'\t' '{t=$2; sub(/.*"at":"/, "", t); sub(/".*/, "", t); if (t == $2) t=""; print t "\t" $1 "\t" $2}' \
+        | sort -s -t "$(printf '\t')" -k1,1 -k2,2 | cut -f3-)"
     fi
     if [[ -z "$content" ]]; then missing+=( "$agent" ); continue; fi
     ok=0; rejected=0; approved_at=""; seen_verdict=0; dispatch_only=""; last_kind=""; last_sha=""; last_mode=""; rejected_shas=""
@@ -2025,7 +2032,8 @@ exloom_check_proof() {
         *'"result":"NOT_TESTABLE"'*) ok=1; seen_other="NOT_TESTABLE - every changed file is a style, asset, lockfile, manifest or config file" ;;
         *'"result":"TESTS_ONLY"'*) ok=1; seen_other="TESTS_ONLY - only tests changed" ;;
         *'"result":"NO_TEST_CHANGED"'*)
-          if MSYS_NO_PATHCONV=1 git show "${tip}:${checklist}" 2>/dev/null | tr -d ''                | grep -qE '^-?[[:space:]]*Proof:[[:space:]]*refactor[[:space:]]*(—|–|-)[[:space:]]*[^[:space:]]'; then
+          if MSYS_NO_PATHCONV=1 git show "${tip}:${checklist}" 2>/dev/null | tr -d '
+'                | grep -qE '^-?[[:space:]]*Proof:[[:space:]]*refactor[[:space:]]*(—|–|-)[[:space:]]*[^[:space:]]'; then
             ok=1; seen_other="NO_TEST_CHANGED - passed as a refactor on the user's ruling"
           else seen_refactor_blocked=1; fi ;;
         *'"result":"NOT_PROVED"'*) seen_notproved=1 ;;
