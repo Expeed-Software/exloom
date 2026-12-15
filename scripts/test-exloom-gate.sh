@@ -3622,6 +3622,17 @@ ok "...and reset --hard to another ref"        "$(ocpv 'git reset --hard HEAD~1'
 ok "...but a soft reset is allowed"             "$(ocpv 'git reset --soft HEAD~1')" "0"
 ok "...and a stash stays allowed"              "$(ocpv 'git stash')" "0"
 ok "...even from a subfolder"                  "$(cd src && ocpv 'git reset --hard')" "2"
+ok "...and restore :/"                          "$(ocpv 'git restore :/')" "2"
+ok "...and restore .claude"                     "$(ocpv 'git restore .claude')" "2"
+ok "...and restore --staged --worktree"         "$(ocpv 'git restore --staged --worktree src .claude')" "2"
+ok "...and checkout .claude"                    "$(ocpv 'git checkout .claude')" "2"
+ok "...and git -C . reset --hard"               "$(ocpv 'git -C . reset --hard')" "2"
+ok "...but a branch whose name ends in -f checks out" "$(ocpv 'git checkout feat/x-f')" "0"
+ok "the status line reads the uncommitted proof" "$(exloom_status_line feat/plan | grep -c 'proof ✓')" "1"
+git config --unset user.email; git config --unset user.name
+ok "no git identity: still push, not a silent HEAD" \
+   "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 exloom_next_step feat/plan 2>/dev/null)" "push"
+git config user.email t@e.com; git config user.name t
 git add .claude/reviews >/dev/null 2>&1; git commit -qm "chore(review): record the review of feat/plan" >/dev/null 2>&1
 ok "one commit of .claude/reviews passes the gate at HEAD" \
    "$(exloom_validate_checklist "$OCC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
