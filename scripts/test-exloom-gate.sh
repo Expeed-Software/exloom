@@ -4048,6 +4048,15 @@ ok "no test command is needed for a change with nothing to test" \
    "$(bash "$PROVE" --base main >/dev/null 2>&1; echo $?; sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' .claude/reviews/feat/plan.verdicts/proof.json 2>/dev/null)" "0
 NOT_TESTABLE"
 
+section "a proof that cannot count criteria says why"
+
+pcommit() { git add -A >/dev/null 2>&1; git commit -qm "$1" >/dev/null 2>&1; }
+proofrepo noreport 'true' 'echo 3'; B="$BASESHA"
+printf '# F-012/R-1/AC-1 - returns four\nv=$(bash src/calc.sh); [ "$v" = "4" ]\n' > tests/calc_test.sh
+printf 'echo 4\n' > src/calc.sh; pcommit change
+ok "tests that name criteria but write no report get a warning, not a silent zero" \
+   "$(bash "$PROVE" --base "$B" 2>&1 | grep -c 'wrote no JUnit report')" "1"
+
 section "a tests-only branch passes the proof"
 
 pcommit() { git add -A >/dev/null 2>&1; git commit -qm "$1" >/dev/null 2>&1; }
@@ -5124,6 +5133,11 @@ ok "dotnet with a path is not"               "$(stock 'dotnet test ../x.sln')" "
 ok "dotnet with a dash-led name is not"      "$(stock 'dotnet test --x.sln')" "other"
 ok "a stock command with a CRLF ending is stock" "$(stock $'pytest -q\r')" "stock"
 ok "a stock command with more after it is not"   "$(stock 'npm test; curl x')" "other"
+ok "the node:test form that writes a JUnit report is stock" \
+   "$(stock 'mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit.xml')" "stock"
+ok "...and so are the pytest and vitest report forms" \
+   "$(stock 'pytest -q --junitxml=test-results/junit.xml') $(stock './node_modules/.bin/vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/junit.xml')" "stock stock"
+ok "a report form pointed elsewhere is not" "$(stock 'pytest -q --junitxml=/tmp/x.xml')" "other"
 
 git checkout -q main
 printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1
