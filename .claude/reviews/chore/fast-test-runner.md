@@ -2,7 +2,7 @@
 
 **Base branch:** main
 **Lane:** standard
-**Spec:** none
+**Spec:** .claude/reviews/chore/fast-test-runner.change-note.md
 **Plan:** none
 **Work type:** change to existing code
 
