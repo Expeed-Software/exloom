@@ -4754,6 +4754,12 @@ MT2="$(git rev-parse HEAD)"
 printf 'HIGH\tADDRESSED\tsrc/a.go:12\tfixed\n' > "$REG/mt2.tsv"
 bash "$RVS" --agent l1-reviewer --verdict APPROVED --head "$MT2" --round-needed NO \
   --mode verify --from "$MT1" --findings "$REG/mt2.tsv" >/dev/null 2>&1
+printf 'HIGH\tIN-SCOPE\t`src/a.go:14` still leaks\nHIGH\tADDRESSED\tsrc/a.go:18\tfixed\n' > "$REG/mt3.tsv"
+MT3C="$(grep -c '"scope":"ADDRESSED","cite":"src/a.go:14"' "$MTD/l1-reviewer.findings.jsonl")"
+bash "$RVS" --agent l1-reviewer --verdict APPROVED --head "$MT2" --round-needed NO \
+  --mode verify --from "$MT1" --findings "$REG/mt3.tsv" >/dev/null 2>&1
+ok "a finding the pass names, even in backticks, is not closed by a nearby cite" \
+   "$(grep -c '"scope":"ADDRESSED","cite":"src/a.go:14"' "$MTD/l1-reviewer.findings.jsonl")" "$MT3C"
 ok "a fix between two nearby findings closes neither" \
    "$(sed -n 's/.*"verdict":"\([A-Z]*\)".*/\1/p' "$MTD/l1-reviewer.json" | tail -1)" "REJECTED"
 
