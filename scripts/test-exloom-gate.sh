@@ -4720,6 +4720,62 @@ ok "src/c.go:1 is not answered by src/c.go:12" \
    "$(grep -c '"cite":"src/c.go:1","fingerprint"' "$CFD/l1-reviewer.findings.jsonl")" "2"
 ok "...so the pass cannot approve"            "$(sed -n 's/.*"verdict":"\([A-Z]*\)".*/\1/p' "$CFD/l1-reviewer.json" | tail -1)" "REJECTED"
 
+# A fix that shifted the code is answered at the line where the code now is.
+subrepo movedcite
+MCC=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$MCC")"
+MCD="$(exloom_verdict_dir "$MCC")"
+printf '# checklist\n' > "$MCC"
+seq 1 30 > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+MC1="$(git rev-parse HEAD)"
+printf 'HIGH\tIN-SCOPE\tsrc/a.go:10\tnull deref\n' > "$REG/mc1.tsv"
+bash "$RVS" --agent l1-reviewer --verdict REJECTED --head "$MC1" --round-needed YES --findings "$REG/mc1.tsv" >/dev/null 2>&1
+printf 'x\n' >> src/a.go; git add -A >/dev/null 2>&1; git commit -qm x >/dev/null 2>&1
+MC2="$(git rev-parse HEAD)"
+printf 'HIGH\tADDRESSED\tsrc/a.go:12\tfixed\n' > "$REG/mc2.tsv"
+bash "$RVS" --agent l1-reviewer --verdict APPROVED --head "$MC2" --round-needed NO \
+  --mode verify --from "$MC1" --findings "$REG/mc2.tsv" >/dev/null 2>&1
+ok "a fix cited 2 lines from its finding closes it" \
+   "$(sed -n 's/.*"verdict":"\([A-Z]*\)".*/\1/p' "$MCD/l1-reviewer.json" | tail -1)" "APPROVED"
+ok "...and is recorded against the finding's own cite" \
+   "$(grep "\"head\":\"${MC2}\"" "$MCD/l1-reviewer.findings.jsonl" | grep -c '"scope":"ADDRESSED","cite":"src/a.go:10"')" "1"
+git add -A >/dev/null 2>&1; git commit -qm r >/dev/null 2>&1
+ok "...so no critical stays open" "$(exloom_open_criticals "$MCC" HEAD)" "0"
+
+subrepo movedtwo
+MTC=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$MTC")"
+MTD="$(exloom_verdict_dir "$MTC")"
+printf '# checklist\n' > "$MTC"
+seq 1 30 > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+MT1="$(git rev-parse HEAD)"
+printf 'HIGH\tIN-SCOPE\tsrc/a.go:10\tnull deref\nHIGH\tIN-SCOPE\tsrc/a.go:14\tleak\n' > "$REG/mt1.tsv"
+bash "$RVS" --agent l1-reviewer --verdict REJECTED --head "$MT1" --round-needed YES --findings "$REG/mt1.tsv" >/dev/null 2>&1
+printf 'x\n' >> src/a.go; git add -A >/dev/null 2>&1; git commit -qm x >/dev/null 2>&1
+MT2="$(git rev-parse HEAD)"
+printf 'HIGH\tADDRESSED\tsrc/a.go:12\tfixed\n' > "$REG/mt2.tsv"
+bash "$RVS" --agent l1-reviewer --verdict APPROVED --head "$MT2" --round-needed NO \
+  --mode verify --from "$MT1" --findings "$REG/mt2.tsv" >/dev/null 2>&1
+ok "a fix between two nearby findings closes neither" \
+   "$(sed -n 's/.*"verdict":"\([A-Z]*\)".*/\1/p' "$MTD/l1-reviewer.json" | tail -1)" "REJECTED"
+
+for d in 5 6; do
+  subrepo "moveddist$d"
+  MDC=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$MDC")"
+  MDD="$(exloom_verdict_dir "$MDC")"
+  printf '# checklist\n' > "$MDC"
+  seq 1 30 > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+  MD1="$(git rev-parse HEAD)"
+  printf 'HIGH\tIN-SCOPE\tsrc/a.go:10\tnull deref\n' > "$REG/md1.tsv"
+  bash "$RVS" --agent l1-reviewer --verdict REJECTED --head "$MD1" --round-needed YES --findings "$REG/md1.tsv" >/dev/null 2>&1
+  printf 'x\n' >> src/a.go; git add -A >/dev/null 2>&1; git commit -qm x >/dev/null 2>&1
+  MD2="$(git rev-parse HEAD)"
+  printf 'HIGH\tADDRESSED\tsrc/a.go:%s\tfixed\n' "$((10 + d))" > "$REG/md2.tsv"
+  bash "$RVS" --agent l1-reviewer --verdict APPROVED --head "$MD2" --round-needed NO \
+    --mode verify --from "$MD1" --findings "$REG/md2.tsv" >/dev/null 2>&1
+  case $d in 5) want=APPROVED ;; *) want=REJECTED ;; esac
+  ok "a fix cited $d lines away: $want" \
+     "$(sed -n 's/.*"verdict":"\([A-Z]*\)".*/\1/p' "$MDD/l1-reviewer.json" | tail -1)" "$want"
+done
+
 # A Minor finding handed to a verify pass cannot become a rejection, however
 # often the reviewer records that pass.
 subrepo minorverify
