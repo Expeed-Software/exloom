@@ -392,7 +392,7 @@ fi
 # diff and no PR. Same rule as exloom-protected-branches / exloom-skip-branches.
 if [[ -z "$TESTCMD" && -f ".claude/exloom-test-command" ]]; then
   if git ls-files --error-unmatch ".claude/exloom-test-command" >/dev/null 2>&1; then
-    TESTCMD="$(head -1 .claude/exloom-test-command)"
+    TESTCMD="$(head -1 .claude/exloom-test-command | tr -d '\r')"
   else
     echo "exloom: ignoring UNTRACKED .claude/exloom-test-command — this value is eval'd," >&2
     echo "        so it must be committed to be honoured. Run:" >&2

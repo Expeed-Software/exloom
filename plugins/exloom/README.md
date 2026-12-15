@@ -61,7 +61,7 @@ The spec reviewer is advisory throughout: it reads the spec and the code but nev
 
 ### Raising the floor is itself a Tier 3 change
 
-`.claude/exloom-min-tier` turns the gate off below the tier it names, so changing any `.claude/exloom-*` setting derives Tier 3 — nobody can add a floor and skip the gate in the same push. `/exloom-setup` asks before writing one, writes it on its own branch, and that branch reaches the main line through the normal Tier 3 review and a pull request, never a direct commit. Every skip writes `.claude/reviews/<branch>.skip.json` naming the derived tier, the floor, and who set it in which commit.
+`.claude/exloom-min-tier` turns the gate off below the tier it names, so changing any `.claude/exloom-*` setting derives Tier 3 (the one exception is a first test command taken from `/exloom-setup`'s table) — nobody can add a floor and skip the gate in the same push. `/exloom-setup` asks before writing one, writes it on its own branch, and that branch reaches the main line through the normal Tier 3 review and a pull request, never a direct commit. Every skip writes `.claude/reviews/<branch>.skip.json` naming the derived tier, the floor, and who set it in which commit.
 
 ### Three ways a proof can fail to conclude
 
