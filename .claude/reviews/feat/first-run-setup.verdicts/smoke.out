@@ -1,0 +1,9 @@
+warning: in the working copy of 'src/a.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/a.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.claude/exloom-test-command', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/b.py', LF will be replaced by CRLF the next time Git touches it
+stock first pin + one file -> tier 1 (want 1)
+warning: in the working copy of '.claude/exloom-test-command', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/b.py', LF will be replaced by CRLF the next time Git touches it
+crafted first pin + one file -> tier 3 (want 3)
+SMOKE PASS
