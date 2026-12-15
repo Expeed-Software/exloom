@@ -3644,6 +3644,8 @@ ok "...nor one read by bash with no space"      "$(ocpv $'bash<<EOF\ngit reset -
 ok "...nor one read by /bin/bash"               "$(ocpv $'/bin/bash <<EOF\ngit reset --hard\nEOF')" "2"
 ok "...nor one piped to sh with no spaces"      "$(ocpv $'cat<<EOF|sh\ngit reset --hard\nEOF')" "2"
 ok "...nor a here-string followed by a discard" "$(ocpv $'cat <<< x\ngit reset --hard')" "2"
+ok "...nor one read by sed, whose e command runs lines" "$(ocpv $'sed e <<EOF\ngit reset --hard\nEOF')" "2"
+ok "...nor one read by a git command other than commit" "$(ocpv $'git apply <<EOF\ngit reset --hard\nEOF')" "2"
 ok "...even from a subfolder"                  "$(cd src && ocpv 'git reset --hard')" "2"
 ok "...and restore :/"                          "$(ocpv 'git restore :/')" "2"
 ok "...and restore .claude"                     "$(ocpv 'git restore .claude')" "2"

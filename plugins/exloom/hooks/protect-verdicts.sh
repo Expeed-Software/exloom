@@ -101,11 +101,14 @@ if re.search(r"\\\r?\n", src):
     sys.exit(0)
 
 # A heredoc body is data only when every command on its line just reads data.
-INERT = {"cat", "git", "tee", "printf", "echo", "head", "tail", "wc", "sort", "grep", "sed", "jq"}
+INERT = {"cat", "tee", "printf", "echo", "head", "tail", "wc", "sort", "grep", "jq"}
 
 def inert(line):
     for part in re.split(r"[|;&()]+", re.sub(r"(?<!<)<<(?!<)-?\s*(['\"]?)[A-Za-z_][A-Za-z0-9_]*\1", " ", line)):
         words = [w for w in part.split() if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\S*", w)]
+        # git apply, am and fast-import write from stdin; only commit just reads a message.
+        if words[:2] == ["git", "commit"]:
+            continue
         if words and words[0] not in INERT:
             return False
     return True
