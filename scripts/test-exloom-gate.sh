@@ -1191,7 +1191,8 @@ wtset() {   # wtset <work-type-line> [spec] [plan]
   { printf '# review\n\n**Lane:** standard\n'
     [[ -n "${1:-}" ]] && printf '**Work type:** %s\n' "$1"
     [[ -n "${2:-}" ]] && printf '**Spec:** %s\n' "$2"
-    [[ -n "${3:-}" ]] && printf '**Plan:** %s\n' "$3"; } > "$WTCL"
+    [[ -n "${3:-}" ]] && printf '**Plan:** %s\n' "$3"
+    printf '\n## Spec review\n\n- READY\n'; } > "$WTCL"
   git add -A >/dev/null 2>&1; git commit -qm wt >/dev/null 2>&1
 }
 
@@ -3544,6 +3545,8 @@ ok "standard lane, no spec -> spec" "$(exloom_next_step feat/plan)" "spec"
 mkdir -p docs/specs; printf '# F-001\n' > docs/specs/F-001-x.md
 sed -i 's/^\*\*Spec:\*\* none$/**Spec:** docs\/specs\/F-001-x.md/' "$NSC"
 git add -A >/dev/null 2>&1; git commit -qm spec >/dev/null 2>&1
+ok "a spec nobody has read -> spec-review" "$(exloom_next_step feat/plan)" "spec-review"
+printf '\n## Spec review\n\n- READY\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm specreview >/dev/null 2>&1
 ok "spec but no plan -> plan" "$(exloom_next_step feat/plan)" "plan"
 printf '### Task 1 — a\n### Task 2 — b\n' > docs/plans/p.md
 sed -i 's/^\*\*Plan:\*\* none$/**Plan:** docs\/plans\/p.md/' "$NSC"
