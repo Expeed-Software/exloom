@@ -144,6 +144,13 @@ for br in "${VBRANCHES[@]}"; do
     fi
   fi
   if [[ "$br" == "$CURRENT_BRANCH" ]]; then
+    UNCOMMITTED="$(git status --porcelain -- ".claude/reviews/${br}.*" 2>/dev/null)"
+    if [[ -n "$UNCOMMITTED" ]]; then
+      _exloom_block "push / open a PR for '$br'" "There is uncommitted review evidence for '$br':
+${UNCOMMITTED}
+Run /exloom: its push step commits it in one commit."
+      exit 2
+    fi
     exloom_validate_checklist ".claude/reviews/${br}.md" "HEAD" 1 "push / open a PR for '$br'"
   else
     # Pushing a branch other than the one checked out — validate ITS committed

@@ -120,6 +120,12 @@ case "$TOOL" in
       # `git clean -fdx` removes untracked files repo-wide, which includes an
       # uncommitted checklist, state file and receipts, without naming them.
       TARGET="$CMD"
+    elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(reset[[:space:]][^;&|]*--hard|(checkout|restore)[[:space:]]([^;&|]*[[:space:]])?(\.|--)|(checkout|switch)[[:space:]][^;&|]*(-f|--force|--discard-changes))([[:space:]]|$)'; then
+      # Review evidence stays uncommitted until the push step, and these discard
+      # tracked changes without naming the path. Exit 1 from diff means changed.
+      git diff --quiet HEAD -- .claude/reviews 2>/dev/null
+      [[ $? -eq 1 ]] || exit 0
+      DISCARD=1; TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(apply|am)([[:space:]]|$)' \
          && _patch_writes_receipts "$SCAN_CMD"; then
       TARGET="$CMD"
@@ -161,6 +167,18 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 cd "$REPO_ROOT" || exit 0
 exloom_gate_active || exit 0
 
+if [[ -n "${DISCARD:-}" ]]; then
+  printf '%s\n' \
+    'exloom review gate: DENIED — this would discard uncommitted review evidence.' \
+    '' \
+    "Target: ${TARGET}" \
+    '' \
+    'Receipts and the checklist under .claude/reviews stay uncommitted until the push' \
+    'step of /exloom commits them in one commit. Run /exloom to reach that step, or' \
+    'commit .claude/reviews first; git stash keeps the changes if you need a clean tree.' >&2
+  exit 2
+fi
+
 printf '%s\n' \
   'exloom review gate: DENIED — cannot write a reviewer verdict receipt by hand.' \
   '' \
@@ -175,7 +193,7 @@ printf '%s\n' \
   '  exloom:l1-reviewer' \
   '  exloom:adversarial-reviewer | exloom:security-auditor' \
   '' \
-  'Then commit the receipt alongside the checklist (git add/commit are not blocked).' \
+  'The push step of /exloom commits it with the checklist (git add/commit are not blocked).' \
   '' \
   'Do not change any setting to get past this gate, and never set the bypass yourself.' \
   'Only the user can choose the emergency bypass: tell them they can set' \
