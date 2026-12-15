@@ -54,8 +54,8 @@ none
 ## Evidence
 
 **Derived tier:** 3
-Reviewed code commit: 9b06a797f36d0602c6080f4442e444d7fa9c1d2f
-**Summary:** 3 min · 1 review round · 0/0 criteria proved · 0 rulings
+Reviewed code commit: b62affb9ce5e07d52fa78d2f48076bf36d5a5412
+**Summary:** 16 min · 1 review round · 0/0 criteria proved · 0 rulings
 
 ### Criteria
 
@@ -72,7 +72,7 @@ Reviewed code commit: 9b06a797f36d0602c6080f4442e444d7fa9c1d2f
 
 ### Smoke test
 
-none recorded
+pasted under ## Smoke test
 
 ### Findings
 
