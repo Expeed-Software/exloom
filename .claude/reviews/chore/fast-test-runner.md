@@ -14,6 +14,25 @@
 - Bases older than 0b78c46 lack test-all.sh. Answered in the note.
 - AC-2 now requires the same assertion count as the serial run.
 
+## Smoke test
+
+Boot: none. Prerequisites: Docker Desktop running.
+Run by the user: `cd /e/Projects/apptor/expeed-claude-plugins && bash scripts/test-all.sh`
+
+Action:
+1. Run the pinned test command from the repo root.
+
+Expected: runs in the Linux container, every job passes, well under a minute.
+
+Evidence (pasted by the user):
+
+```
+running in a Linux container (--native to run on this host)
+112 jobs, 0 failed, 1036 counted assertions passed, 10s
+```
+
+- [x] Test passed
+
 ## Rulings
 
 none
