@@ -74,7 +74,7 @@ Do not steer a reviewer: say nothing about what to look for, what to ignore, a s
 
 When every required receipt reads `"verdict":"APPROVED"` and `"round_needed":"NO"`, ship. No extra round to be thorough.
 
-Minor, out-of-scope and pre-existing findings go to `.claude/reviews/<branch>.ledger.md` automatically: no ruling, no round, no fixing during the loop. After the final review, tick each item with the user — fixed, ticket id, or dropped — and commit it.
+Minor, out-of-scope and pre-existing findings go to `.claude/reviews/<branch>.ledger.md` automatically: no ruling, no round, no fixing during the loop. After the final review, tick each item with the user — fixed, ticket id, or dropped; the push step commits it.
 
 ## 5. A rejected review
 
@@ -101,13 +101,15 @@ A finding is a defect report, not a work order. A proposed design — a new chec
 
 ## 6. Record it
 
-Rebuild the evidence block from the receipts, never by hand, then commit the checklist with its receipts:
+Receipts, renders and ledger ticks stay uncommitted until the push step of `/exloom`. There, rebuild the evidence block from the receipts, never by hand, then commit `.claude/reviews/` in one commit:
 
 ```bash
 exloom_render_report "$(git rev-parse --abbrev-ref HEAD)"
-git add .claude/reviews/<branch>.md ".claude/reviews/<branch>.verdicts" ".claude/reviews/<branch>.ledger.md"
+git add .claude/reviews/
 git commit -m "chore(review): record the review of <branch-name>"
 ```
+
+If the commit fails, stop and show why; never retry with a hook or signature skipped.
 
 On Certified, or with `.claude/exloom-provenance-signed.enabled` or `.claude/exloom-strict`, sign it with `git commit -S`; never fall back to unsigned.
 

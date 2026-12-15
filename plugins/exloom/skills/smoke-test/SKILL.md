@@ -25,7 +25,7 @@ Ask what user-facing action exercises the change, as clicks, API calls or comman
 XL_ROOT='${CLAUDE_PLUGIN_ROOT}';XL_FILE="$XL_ROOT/scripts/record-smoke.sh";[[ $XL_ROOT =~ ^(/|[A-Za-z]:/) && -f $XL_FILE ]]||{ echo "exloom: $XL_FILE missing; reinstall exloom or update Claude Code">&2;exit 1;};bash "$XL_FILE" -- <the command or curl call that exercises the change>
 ```
 
-It writes `smoke.json` and `smoke.out` under `<branch>.verdicts/`. Read the output: a non-zero exit is a failed smoke test. Commit both files.
+It writes `smoke.json` and `smoke.out` under `<branch>.verdicts/`. Read the output: a non-zero exit is a failed smoke test. The push step of `/exloom` commits both files.
 
 **A UI change at any tier, in a project with an end-to-end runner** (Playwright, Cypress, or the framework's own) — the end-to-end test of the user action is part of the change, written at the build step so the review covers it. Run it through the same recorder with `--method e2e` before the `--`. A failing run is a failed smoke test; fix the change, not the test. If the test does not exist yet, write and commit it now; the reviewer then verifies that commit. With no runner, or one that cannot run here (no test login, no reachable backend), use the next path.
 
@@ -39,6 +39,6 @@ If the spec has an approved UI mock, compare the result with it, list each diffe
 
 For a pasted result, add a `## Smoke test` section above `## Rulings`, outside the generated evidence block: the boot command with prerequisites, the action as a numbered list, the expected result, the pasted evidence, and "Test passed" ticked only if the evidence shows it.
 
-Commit as `chore(review): smoke test recorded for <branch-name>` and hand back to `/exloom`.
+Leave it uncommitted, for the push step's one commit, and hand back to `/exloom`.
 
 If the smoke test failed, record nothing as passed: the change is fixed first, then `/exloom` runs this step again.

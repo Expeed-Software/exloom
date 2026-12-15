@@ -1805,13 +1805,30 @@ exloom_render_report() {   # exloom_render_report <branch>
   } > "${file}.tmp" && mv "${file}.tmp" "$file"
 }
 
+# HEAD plus the working copy of .claude/reviews, as an unreferenced commit, so the
+# steps can be checked without committing review evidence after each one.
+exloom_review_tip() {
+  local idx tree tip
+  [[ -z "$(git status --porcelain -- .claude/reviews 2>/dev/null)" ]] && { git rev-parse HEAD; return 0; }
+  idx="$(mktemp)" || { git rev-parse HEAD; return 0; }
+  if GIT_INDEX_FILE="$idx" git read-tree HEAD 2>/dev/null \
+     && GIT_INDEX_FILE="$idx" git add -A -- .claude/reviews 2>/dev/null \
+     && tree="$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null)" \
+     && tip="$(git commit-tree "$tree" -p HEAD -m "exloom: uncommitted review evidence" 2>/dev/null)"; then
+    printf '%s\n' "$tip"
+  else
+    git rev-parse HEAD
+  fi
+  rm -f "$idx"
+}
+
 # The one next step for /exloom: setup, branch, init, commit, report, review,
 # fix, rulings, proof, push, or blocked (read the full message).
 exloom_next_step() {   # exloom_next_step <branch>
   local branch="$1" cl=".claude/reviews/$1.md" out lane spec plan fork progress
   exloom_is_protected_branch "$branch" && { echo branch; return 0; }
   [[ -f "$cl" ]] || { echo init; return 0; }
-  [[ -n "$(git status --porcelain -- .claude/reviews 2>/dev/null)" ]] && { echo commit; return 0; }
+  git cat-file -e "HEAD:$cl" 2>/dev/null || { echo commit; return 0; }
   exloom_work_is_dirty && { echo commit-work; return 0; }
   lane="$(tr -d '\r' < "$cl" | exloom_declared_lane)"
   [[ -n "$lane" ]] || lane="$(exloom_repo_lane)"
@@ -1836,12 +1853,13 @@ exloom_next_step() {   # exloom_next_step <branch>
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
   [[ -n "$fork" && -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' \
        ${spec:+":(exclude)$spec"} ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { echo build; return 0; }
-  out="$(EXLOOM_VERBOSE=1 exloom_validate_checklist "$cl" HEAD 1 check 2>&1 >/dev/null)" && { echo push; return 0; }
+  out="$(EXLOOM_VERBOSE=1 exloom_validate_checklist "$cl" "$(exloom_review_tip)" 0 check 2>&1 >/dev/null)" && { echo push; return 0; }
   case "$out" in
     *"review is stale"*|*"records no valid 'Reviewed code commit:'"*) echo report ;;
     *"Review has run"*|*"Remedy choices"*|*"Re-find"*|*"still open after a verify"*|*"needs the user's ruling"*) echo rulings ;;
     *"did NOT approve"*) echo fix ;;
     *"Never dispatched"*|*"has since changed"*|*"never reached exloom"*) echo review ;;
+    *"Signed provenance is required"*) echo push ;;
     *"smoke test"*) echo smoke ;;
     *"proof"*|*"Proof"*) echo proof ;;
     *) echo blocked ;;

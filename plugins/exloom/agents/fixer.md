@@ -20,7 +20,7 @@ The prompt gives the findings verbatim, the round number, and any rulings allowi
 - Do not touch lines no finding cites unless the fix requires it.
 - Do not fix Minor findings; they are in the ledger.
 - Run the tests the prompt names, or the repo's pinned `.claude/exloom-test-command`. Do not commit a fix that breaks them.
-- Commit once, with the message `fix: review findings, round <n>`.
+- Commit once, with the message `fix: review findings, round <n>`. Stage only the files you changed, never `.claude/reviews`.
 
 # Output
 

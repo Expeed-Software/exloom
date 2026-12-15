@@ -58,5 +58,5 @@ printf '{"check":"smoke","method":"%s","head":"%s","cmd":"%s","exit":%s,"output"
   "$METHOD" "$HEAD_SHA" "${CMD% }" "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" >> "$VDIR/smoke.json"
 
 cat "$VDIR/smoke.out"
-echo "exloom: recorded smoke run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/smoke.json — commit it with the checklist" >&2
+echo "exloom: recorded smoke run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/smoke.json — /exloom commits it at the push step" >&2
 exit "$rc"
