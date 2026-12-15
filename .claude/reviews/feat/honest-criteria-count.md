@@ -46,3 +46,7 @@ none recorded
 - Base commit: b57ac83cb443ec32e946bfaf062aa3e447f62ea1
 - Policy fingerprint: none
 <!-- /exloom:report -->
+
+## Spec review
+
+- NOT READY (3 items): missing path, uncountable spec message, proved count beyond the spec. Answered in the change note.
