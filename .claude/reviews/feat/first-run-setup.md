@@ -26,8 +26,8 @@ none
 ## Evidence
 
 **Derived tier:** 2
-Reviewed code commit: 0f67e84177e8bd96868094a3043a89080eb7ac06
-**Summary:** 4 min · 2 review rounds · 0/0 criteria proved · 0 rulings
+Reviewed code commit: 63da8fd277f728db8ea9f8be10545976a0372611
+**Summary:** 20 min · 3 review rounds · 0/0 criteria proved · 0 rulings
 
 ### Criteria
 
@@ -38,8 +38,8 @@ Reviewed code commit: 0f67e84177e8bd96868094a3043a89080eb7ac06
 
 | Reviewer | Verdict | Commit | Mode | Model |
 |---|---|---|---|---|
-| l1-reviewer | APPROVED | 2b75bba1f61c | verify | — |
-| adversarial-reviewer | not run | — | — | — |
+| l1-reviewer | APPROVED | db9886616c4e | verify | — |
+| adversarial-reviewer | APPROVED | db9886616c4e | verify | — |
 
 ### Smoke test
 
@@ -48,6 +48,7 @@ none recorded
 ### Findings
 
 - l1-reviewer: 1 blocking, 0 in the ledger
+- adversarial-reviewer: 1 blocking, 6 in the ledger
 
 ## Provenance
 - AI-assisted: yes
