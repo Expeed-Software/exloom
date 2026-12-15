@@ -1863,7 +1863,7 @@ exloom_task_progress() {   # exloom_task_progress <branch>
 
 # One line for the end of a branch: review time, rounds, criteria proved, rulings.
 exloom_branch_summary() {   # exloom_branch_summary <branch> [end-time]
-  local cl=".claude/reviews/$1.md" vdir start end secs m dur rounds proved total crit rulings spec
+  local cl=".claude/reviews/$1.md" vdir start end secs m dur rounds proved total crit rulings spec refs
   vdir="$(exloom_verdict_dir "$cl")"
   start="$(cat "$vdir"/dispatches.jsonl "$vdir"/*.json 2>/dev/null | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1/p' | sort | head -1)"
   end="${2:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
@@ -1873,12 +1873,17 @@ exloom_branch_summary() {   # exloom_branch_summary <branch> [end-time]
     if [[ $m -lt 60 ]]; then dur="${m} min"; else dur="$(( m / 60 )) h $(( m % 60 )) min"; fi
   fi
   rounds="$(exloom_round_count "$cl" HEAD)"
-  proved="$(grep -F '"result":"PROVED"' "$vdir/proof.json" 2>/dev/null | tail -1 | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p' | tr ';' '\n' | grep -c '=yes$')"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$cl" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   crit="no spec"
-  if [[ -n "$spec" && -f "$spec" ]]; then
-    total="$(exloom_spec_criteria "$spec" | grep -c .)"
-    if [[ "$total" -gt 0 ]]; then crit="${proved}/${total} criteria proved"; else crit="spec has no F-nnn/R-n/AC-n refs to count"; fi
+  if [[ -n "$spec" && "$spec" != "none" && ! -f "$spec" ]]; then
+    crit="spec ${spec} not found"
+  elif [[ -n "$spec" && "$spec" != "none" ]]; then
+    refs="$(exloom_spec_criteria "$spec")"
+    total="$(printf '%s' "$refs" | grep -c .)"
+    proved="$(grep -F '"result":"PROVED"' "$vdir/proof.json" 2>/dev/null | tail -1 | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p' \
+      | tr ';' '\n' | grep '=yes$' | cut -d= -f1 | sort -u | grep -cxF -f <(printf '%s\n' "$refs"))"
+    if [[ "$total" -gt 0 ]]; then crit="${proved}/${total} criteria proved"
+    else crit="no countable criteria (needs an F-nnn spec with R-n/AC-n lines)"; fi
   fi
   rulings="$(tr -d '\r' 2>/dev/null < "$cl" | awk '/^## Rulings[[:space:]]*$/{f=1; next} /^## /{f=0} f && /^- /' | grep -c .)"
   printf '%s · %s review round%s · %s · %s ruling%s\n' "$dur" "$rounds" "$([[ $rounds -eq 1 ]] || echo s)" \

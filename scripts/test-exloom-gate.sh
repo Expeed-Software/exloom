@@ -3589,13 +3589,20 @@ ok "with a plan, the status shows tasks reviewed and approved" \
 printf '{"agent":"l1-reviewer","key":"final","kind":"review","tool_use_id":"t","dispatch_head":"%s","prompt_hash":"x","extra":false,"at":"2026-01-01T10:00:00Z"}\n' "$NSH" > "$NSV/dispatches.jsonl"
 sed -i 's/^none$/- src\/a.go:1 — PARKED: fine/' .claude/reviews/feat/plan.md
 ok "the branch summary line has duration, rounds, criteria and rulings" \
-   "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -cE '^42 min · [0-9]+ review rounds? · spec has no F-nnn/R-n/AC-n refs to count · 1 ruling$')" "1"
+   "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -cE '^42 min · [0-9]+ review rounds? · no countable criteria \(needs an F-nnn spec with R-n/AC-n lines\) · 1 ruling$')" "1"
 NSPEC="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$NSC" | head -1 | tr -d '\r[:space:]')"
 cp "$NSPEC" "$REG/spec.bak"
 printf '# F-001\n\nR-1 . event: x\n  AC-1 . unit: y\n  AC-2 . unit: z\n' > "$NSPEC"
 ok "...counting criteria when the spec names them" \
    "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -cE ' · [0-9]+/2 criteria proved · ')" "1"
+NSPV="$NSV/proof.json"; cp "$NSPV" "$REG/proof.bak" 2>/dev/null || :
+printf '{"result":"PROVED","matrix":"F-001/R-1/AC-1=t1=yes;F-009/R-1/AC-1=t2=yes;F-009/R-1/AC-2=t3=yes"}\n' >> "$NSPV"
+ok "...counting only the spec's own refs as proved" \
+   "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -c ' · 1/2 criteria proved · ')" "1"
+cp "$REG/proof.bak" "$NSPV" 2>/dev/null || rm -f "$NSPV"
 cp "$REG/spec.bak" "$NSPEC"
+sed -i 's/^\*\*Spec:\*\* .*/**Spec:** docs\/specs\/gone.md/' .claude/reviews/feat/plan.md
+ok "...naming a spec path with no file behind it" "$(exloom_branch_summary feat/plan | grep -c ' · spec docs/specs/gone.md not found · ')" "1"
 sed -i 's/^\*\*Spec:\*\* .*/**Spec:** none/' .claude/reviews/feat/plan.md
 ok "...and saying so when there is no spec"   "$(exloom_branch_summary feat/plan | grep -c ' · no spec · ')" "1"
 git checkout -q -- .claude/reviews/feat/plan.md
