@@ -349,6 +349,29 @@ printf 'changed\n' > src/one.go; git add -A; git commit -qm codechange
 exloom_check_verdicts "$CHECK" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "code commit after review -> blocked" "$?" "2"
 
+# A one-task plan's task review covers the final review of the same code.
+git checkout -q -b feat/onetask
+OTC=".claude/reviews/feat/onetask.md"; OTD="$(exloom_verdict_dir "$OTC")"; mkdir -p "$OTD" docs
+printf '# Plan\n\n### Task 1: do it\n' > docs/plan.md
+printf '# c\n**Plan:** docs/plan.md\n' > "$OTC"
+printf 'one task\n' > src/one.go; git add -A; git commit -qm onetask
+OTH="$(git rev-parse HEAD)"
+printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-01T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.tasks.json"
+git add -A; git commit -qm taskreceipt
+exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+ok "one-task plan: the task's approval stands for the final review" "$?" "0"
+printf 'more\n' >> src/one.go; git add -A; git commit -qm more
+exloom_check_verdicts "$OTC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
+ok "...but not once more code lands after it" "$?" "2"
+printf '{"agent":"l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES","at":"2026-01-02T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.json"
+git add -A; git commit -qm finalrej
+exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+ok "...nor over a later final rejection" "$?" "2"
+printf '# Plan\n\n### Task 1: a\n### Task 2: b\n' > docs/plan.md; : > "$OTD/l1-reviewer.json"; git add -A; git commit -qm twotask
+exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+ok "a two-task plan still needs the final review" "$?" "2"
+git checkout -q feat/x
+
 # Receipts are read from the ref, so an uncommitted one does not exist.
 git checkout -q -b feat/y main
 C2=".claude/reviews/feat/y.md"; mkdir -p "$(dirname "$C2")"

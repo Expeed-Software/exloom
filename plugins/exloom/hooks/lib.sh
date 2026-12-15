@@ -1142,6 +1142,13 @@ _exloom_unruled_findings() {   # <checklist> <tip> <agent> <sha> <need_quote>
   return 1
 }
 
+_exloom_single_task_plan() {   # _exloom_single_task_plan <checklist> <tip>
+  local plan
+  plan="$(MSYS_NO_PATHCONV=1 git show "${2}:${1}" 2>/dev/null | sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' | head -1 | tr -d '\r[:space:]')"
+  [[ -n "$plan" && "$plan" != none ]] || return 1
+  [[ "$(MSYS_NO_PATHCONV=1 git show "${2}:${plan}" 2>/dev/null | grep -cE '^### Task [0-9]')" == 1 ]]
+}
+
 # exloom_check_verdicts <checklist> <tier> <tip> <reviewed-sha> <action>
 #
 # Only the L1 reviewer's approval must cover the shipped commit. The others must
@@ -1178,6 +1185,11 @@ exloom_check_verdicts() {
     file="${vdir}/${agent}.json"
     # MSYS_NO_PATHCONV: Git Bash on Windows mangles the `ref:path` argument.
     content="$(MSYS_NO_PATHCONV=1 git show "${tip}:${file}" 2>/dev/null || true)"
+    # With a one-task plan, that task's review already covered the whole branch.
+    if [[ "$agent" == "l1-reviewer" ]] && _exloom_single_task_plan "$checklist" "$tip"; then
+      content="$(printf '%s\n%s\n' "$content" "$(MSYS_NO_PATHCONV=1 git show "${tip}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null)" \
+        | grep -v '^$' | awk -F'"at":"' '{split($2,a,"\""); print a[1] "\t" $0}' | sort -s -k1,1 | cut -f2-)"
+    fi
     if [[ -z "$content" ]]; then missing+=( "$agent" ); continue; fi
     ok=0; rejected=0; approved_at=""; seen_verdict=0; dispatch_only=""; last_kind=""; last_sha=""; last_mode=""; rejected_shas=""
 
