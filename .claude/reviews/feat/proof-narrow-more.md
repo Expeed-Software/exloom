@@ -6,6 +6,15 @@
 **Plan:** none
 **Work type:** change to existing code
 
+## Spec review
+
+- pom.xml-only repos: whole-suite detection unchanged; the narrowed run falls back to the pinned command.
+- Criteria for Go and Cargo: not counted, as today; stated.
+- Cargo: one command with repeated --test; any other selected file runs the whole suite.
+- Maven -Dtest: simple class names, comma-separated, no -pl; Surefire before 2.12 falls back.
+- Go root and nested modules, detection order, run 1 with no base tests: stated.
+- ACs now name the receipt values.
+
 ## Rulings
 
 none
