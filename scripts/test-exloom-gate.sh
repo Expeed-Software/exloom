@@ -3643,8 +3643,19 @@ ok "...and restore of another file"            "$(ocpv 'git restore src/a.go')" 
 ok "...and checkout .claude"                    "$(ocpv 'git checkout .claude')" "2"
 ok "...and git -C . reset --hard"               "$(ocpv 'git -C . reset --hard')" "2"
 ok "...but a branch whose name ends in -f checks out" "$(ocpv 'git checkout feat/x-f')" "0"
+ok "...and a quoted .claude is still refused"   "$(ocpv "git restore '.claude'")" "2"
+ok "...and a quoted glob"                       "$(ocpv "git restore '*'")" "2"
+ok "...and a glob of one kind of file"          "$(ocpv "git checkout -- '*.jsonl'")" "2"
+ok "...and a path into it from -C"              "$(ocpv 'git -C .claude restore reviews')" "2"
+ok "...and reset --hard after --no-pager"       "$(ocpv 'git --no-pager reset --hard')" "2"
+ok "...and after a quoted -C path"              "$(ocpv 'git -C "a b" reset --hard')" "2"
+ok "...and after an environment assignment"     "$(ocpv 'GIT_DIR=.git git reset --hard')" "2"
+ok "...but ./src/a.go restores"                 "$(ocpv 'git restore ./src/a.go')" "0"
+ok "...and --staged -- src/a.go"                "$(ocpv 'git restore --staged -- src/a.go')" "0"
+ok "...and --staged . only unstages"            "$(ocpv 'git restore --staged .')" "0"
+ok "...and checkout -b with a dotted name"      "$(ocpv 'git checkout -b .x')" "0"
 ok "the status line reads the uncommitted proof" "$(exloom_status_line feat/plan | grep -c 'proof ✓')" "1"
-git config --unset user.email; git config --unset user.name
+git config --unset user.email; git config --unset user.name; git config user.useConfigOnly true
 ok "no git identity: still push, not a silent HEAD" \
    "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 exloom_next_step feat/plan 2>/dev/null)" "push"
 git config user.email t@e.com; git config user.name t

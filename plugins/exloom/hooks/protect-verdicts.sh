@@ -87,6 +87,82 @@ _patch_writes_receipts() {
   return 1
 }
 
+# Could this command line discard uncommitted changes under .claude/reviews?
+# Parsed as shell words, since quotes and globs hide paths from a pattern.
+_exloom_may_discard() {
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - "$1" <<'PY'
+import os, shlex, sys
+try:
+    lex = shlex.shlex(sys.argv[1], posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    words = list(lex)
+except ValueError:
+    sys.exit(0)
+segs, cur = [], []
+for w in words:
+    if w and set(w) <= set(";&|()"):
+        segs.append(cur); cur = []
+    else:
+        cur.append(w)
+segs.append(cur)
+
+def risky(p, base):
+    if any(c in p for c in "*?[$`") or p.startswith(":"):
+        return True
+    n = os.path.normpath(os.path.join(base, p)).replace("\\", "/")
+    return n in (".", "") or n.startswith("..") or n == ".claude" or n.startswith(".claude/")
+
+def discards(args, base):
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        if args[i] in ("-C", "-c"):
+            if args[i] == "-C" and i + 1 < len(args):
+                base = os.path.join(base, args[i + 1])
+            i += 2
+        else:
+            i += 1
+    if i >= len(args):
+        return False
+    sub, rest = args[i], args[i + 1:]
+    if sub == "reset":
+        return any(a in ("--hard", "--merge") for a in rest)
+    if sub == "switch":
+        return any(a in ("-f", "--force", "--discard-changes") for a in rest)
+    if sub not in ("checkout", "restore"):
+        return False
+    if any(a in ("-f", "--force") or a.startswith("--pathspec-from-file") for a in rest):
+        return True
+    opts = [a for a in rest if a.startswith("-") and a != "--"]
+    if sub == "restore":
+        staged = any(a in ("-S", "--staged") or (a[1:2] != "-" and "S" in a[1:]) for a in opts)
+        worktree = any(a in ("-W", "--worktree") or (a[1:2] != "-" and "W" in a[1:]) for a in opts)
+        if staged and not worktree:
+            return False
+    paths, skip, after = [], False, False
+    for a in rest:
+        if skip:
+            skip = False; continue
+        if after:
+            paths.append(a); continue
+        if a == "--":
+            after = True; continue
+        if a in ("-b", "-B", "--orphan", "-s", "--source"):
+            skip = True; continue
+        if a.startswith("-"):
+            continue
+        paths.append(a)
+    return any(risky(p, base) for p in paths)
+
+for s in segs:
+    while s and "=" in s[0] and not s[0].startswith("="):
+        s = s[1:]
+    if s and os.path.basename(s[0]) == "git" and discards(s[1:], "."):
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
 TARGET=""
 case "$TOOL" in
   Write|Edit|NotebookEdit|MultiEdit)
@@ -114,11 +190,10 @@ case "$TOOL" in
     # removes an unrelated file first.
     # Review evidence stays uncommitted until the push step, and these discard
     # tracked changes without naming the path. Exit 1 from diff means changed.
-    _git='(^|[;&|(][[:space:]]*)git([[:space:]]+-[Cc][[:space:]]+[^[:space:];&|]+)*[[:space:]]+'
-    _arg='[^;&|]*[[:space:]]'
-    if printf '%s' "$SCAN_CMD" | grep -Eq "${_git}(reset[[:space:]][^;&|]*--hard|(checkout|restore)[[:space:]](${_arg})?(\\.|--|:|\\.claude)|(checkout|switch)[[:space:]](${_arg})?(-f|--force|--discard-changes))([[:space:]]|/|\$)"; then
+    if printf '%s' "$SCAN_CMD" | grep -Eq '(^|[^[:alnum:]_-])git([^[:alnum:]_-]|$)' \
+       && printf '%s' "$SCAN_CMD" | grep -Eq '(reset|checkout|restore|switch)'; then
       git diff --quiet HEAD -- ':/.claude/reviews' 2>/dev/null
-      [[ $? -eq 1 ]] && DISCARD=1
+      [[ $? -eq 1 ]] && _exloom_may_discard "$SCAN_CMD" && DISCARD=1
     fi
     if [[ -n "${DISCARD:-}" ]]; then
       TARGET="$CMD"
