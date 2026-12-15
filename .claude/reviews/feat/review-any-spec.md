@@ -46,3 +46,7 @@ none recorded
 - Base commit: b57ac83cb443ec32e946bfaf062aa3e447f62ea1
 - Policy fingerprint: none
 <!-- /exloom:report -->
+
+## Spec review
+
+- NOT READY (7 items): in-flight branches, recorded format, heading match, AC-3 tests, overlap with spec step. Answered in the change note.

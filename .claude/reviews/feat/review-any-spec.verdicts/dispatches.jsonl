@@ -1,0 +1,2 @@
+{"agent":"l1-reviewer","key":"final","kind":"review","tool_use_id":"toolu_01TNwta9FiukxhYRxgnTwLTT","dispatch_head":"437dc98e938ea23f46ca54e748450bf0dbcd2788","prompt_hash":"ce092910aefce58483c1b0119233ce9dacaeff88","extra":false,"at":"2026-12-15T20:39:49Z"}
+{"map":true,"tool_use_id":"toolu_01TNwta9FiukxhYRxgnTwLTT","agent_id":"ad423049b53bac19f","model":"claude-opus-5-5"}
