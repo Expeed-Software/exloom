@@ -112,7 +112,15 @@ case "$TOOL" in
     # position and the path must be named: a search whose pattern happens to be
     # `rm` is read-only, and a bare-verb heuristic denies any command line that
     # removes an unrelated file first.
-    if printf '%s' "$SCAN_CMD" | grep -Eq '[.]claude/reviews' \
+    # Review evidence stays uncommitted until the push step, and these discard
+    # tracked changes without naming the path. Exit 1 from diff means changed.
+    if printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(reset[[:space:]][^;&|]*--hard|(checkout|restore)[[:space:]]([^;&|]*[[:space:]])?(\.|--)|(checkout|switch)[[:space:]][^;&|]*(-f|--force|--discard-changes))([[:space:]]|$)'; then
+      git diff --quiet HEAD -- ':/.claude/reviews' 2>/dev/null
+      [[ $? -eq 1 ]] && DISCARD=1
+    fi
+    if [[ -n "${DISCARD:-}" ]]; then
+      TARGET="$CMD"
+    elif printf '%s' "$SCAN_CMD" | grep -Eq '[.]claude/reviews' \
        && printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(rm|mv|git[[:space:]]+(clean|checkout|restore|rm))([[:space:]]|$)'; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+clean([[:space:]]|$)' \
@@ -120,12 +128,6 @@ case "$TOOL" in
       # `git clean -fdx` removes untracked files repo-wide, which includes an
       # uncommitted checklist, state file and receipts, without naming them.
       TARGET="$CMD"
-    elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(reset[[:space:]][^;&|]*--hard|(checkout|restore)[[:space:]]([^;&|]*[[:space:]])?(\.|--)|(checkout|switch)[[:space:]][^;&|]*(-f|--force|--discard-changes))([[:space:]]|$)'; then
-      # Review evidence stays uncommitted until the push step, and these discard
-      # tracked changes without naming the path. Exit 1 from diff means changed.
-      git diff --quiet HEAD -- .claude/reviews 2>/dev/null
-      [[ $? -eq 1 ]] || exit 0
-      DISCARD=1; TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(apply|am)([[:space:]]|$)' \
          && _patch_writes_receipts "$SCAN_CMD"; then
       TARGET="$CMD"
