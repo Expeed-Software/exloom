@@ -112,8 +112,7 @@ def strip_heredocs(text):
                 out.append(line)
             continue
         for m in re.finditer(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1", line):
-            before = line[:m.start()]
-            pending.append((m.group(2), bool(re.search(r"(^|[\s;&|(])(ba|z|k|da)?sh|eval|source|xargs|python3?", before))))
+            pending.append((m.group(2), bool(re.search(r"(^|[\s;&|(])((ba|z|k|da)?sh|eval|source|xargs|python3?)(\s|$)", line))))
         out.append(line)
     return "\n".join(out)
 
