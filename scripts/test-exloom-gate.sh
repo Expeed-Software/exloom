@@ -3732,6 +3732,13 @@ printf '{"agent":"l1-reviewer","key":"final","kind":"review","tool_use_id":"t","
 sed -i 's/^none$/- src\/a.go:1 — PARKED: fine/' .claude/reviews/feat/plan.md
 ok "the branch summary line has duration, rounds, criteria and rulings" \
    "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -cE '^42 min · [0-9]+ review rounds? · no countable criteria \(needs an F-nnn spec with R-n/AC-n lines\) · 1 ruling$')" "1"
+SUMBACK="$(pwd)"; d="$REG/sumtime"; rm -rf "$d"; mkdir -p "$d/.claude/reviews/feat" "$d/.claude/reviews/feat/t.verdicts" && cd "$d" && git init -q -b main . \
+  && git config user.email t@e.com && git config user.name t && printf '# c\n' > .claude/reviews/feat/t.md && git add -A \
+  && GIT_COMMITTER_DATE=2026-01-01T09:00:00Z GIT_AUTHOR_DATE=2026-01-01T09:00:00Z git commit -qm init \
+  && printf '{"agent":"l1-reviewer","key":"final","at":"2026-01-01T10:00:00Z"}\n' > .claude/reviews/feat/t.verdicts/dispatches.jsonl
+  ok "the summary times the branch from its checklist, not from the first review" \
+     "$(exloom_branch_summary feat/t "2026-01-01T10:42:00Z" | cut -d' ' -f1-4)" "1 h 42 min"
+cd "$SUMBACK"
 NSPEC="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$NSC" | head -1 | tr -d '\r[:space:]')"
 cp "$NSPEC" "$REG/spec.bak"
 printf '# F-001\n\nR-1 . event: x\n  AC-1 . unit: y\n  AC-2 . unit: z\n' > "$NSPEC"

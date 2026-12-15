@@ -19,7 +19,7 @@ When `**Spec:**` names a spec exloom did not write and `exloom_spec_criteria` ca
 
 1. Write it on `templates/spec-template.md` at `docs/exloom/specs/F-<nnn>-<slug>.md`, or where the repo keeps specs, with `<nnn>` one past the highest there. Add `Source: <original path>` under the title. A section the original lacks reads `Not in the source spec.`
 2. Carry every requirement and acceptance criterion across with its meaning unchanged, numbered `R-1`, `R-2` and `AC-1`, `AC-2` within each. When the numbering changes, add a table from the original ids to the new refs. Never add or drop a behaviour; anything ambiguous becomes a question to the user.
-3. Lint it, show the user the converted spec, and on their approval put its path in `**Spec:**` and commit it.
+3. Lint it, show the user the converted spec, and on their approval put its path in `**Spec:**` and commit it. Later changes, such as the spec reviewer's findings, go into this copy only when the user approves them.
 
 ## Process
 
