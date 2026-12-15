@@ -25,6 +25,7 @@ Otherwise run `exloom_next_step "$B"`, do what it says, and run it again. Stop a
 | `commit` | Commit the new checklist on its own. Later review files stay uncommitted until `push`. |
 | `commit-work` | Commit the changes outside `.claude/reviews/` first. Run `exloom_scratch_skipped`; name any untracked scratch folders it lists and suggest `.gitignore`, never adding them yourself. |
 | `spec` | Run `exloom:brainstorming`; put its path in `**Spec:**`. A change to existing code writes a change note there instead. Then, on the Standard and Certified lanes only, dispatch `exloom:spec-reviewer` once with that path: show its findings and append them under `## Spec review`. It never blocks and is not a review round — carry on to `plan` regardless — and is never resumed; a materially changed spec gets a fresh dispatch. |
+| `spec-review` | An unread spec: for a new feature, run `${CLAUDE_PLUGIN_ROOT}/scripts/lint-spec.sh <spec>`; then the `spec` step's spec-reviewer dispatch, lint errors included. |
 | `plan` | Run `exloom:planning-for-handoff`; put its path in `**Plan:**`. |
 | `build` | With a plan, run `exloom:executing-handoff-plans`, one reviewed task at a time, until every task is approved. Without one, make the change and commit. A change to a screen, in a project with an end-to-end runner, includes an end-to-end test of the user action; the smoke step runs it. After each task run `${CLAUDE_PLUGIN_ROOT}/scripts/fast-check.sh`; it is advisory — report a warning and carry on. |
 | `report` | Run `exloom_render_report "$B"`. |
