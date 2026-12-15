@@ -1751,6 +1751,7 @@ then apply it."
 exloom_spec_criteria() {   # exloom_spec_criteria <spec.md>
   local fnum
   fnum="$(basename "$1" | sed -n 's/^F-\{0,1\}\([0-9][0-9]*\).*/\1/p')"
+  [[ -n "$fnum" ]] || fnum="$(tr -d '\r' < "$1" 2>/dev/null | sed -n 's/^ref:[[:space:]]*F-\([0-9][0-9]*\).*/\1/p' | head -1)"
   [[ -n "$fnum" ]] || return 1
   tr -d '\r' < "$1" | awk -v f="$fnum" '
     /^R-[0-9]+/ { r=$0; sub(/^R-/, "", r); sub(/[^0-9].*/, "", r) }
