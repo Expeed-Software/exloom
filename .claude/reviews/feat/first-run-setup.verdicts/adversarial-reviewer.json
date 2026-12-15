@@ -1,0 +1,2 @@
+{"agent":"adversarial-reviewer","subagent_type":"exloom:adversarial-reviewer","head":"6cbd5a14aa774e48adfed169bc1483cec5960632","dispatch":true,"at":"2026-12-15T16:26:14Z","session":"542c9eec-e7ea-4b9d-8630-0a4831c56006"}
+{"agent":"adversarial-reviewer","subagent_type":"exloom:adversarial-reviewer","head":"6cbd5a14aa774e48adfed169bc1483cec5960632","verdict":"REJECTED","round_needed":"YES","at":"2026-12-15T16:38:18Z","session":"","via":"reviewer","mode":"full"}
