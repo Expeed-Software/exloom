@@ -4777,13 +4777,19 @@ printf 'true\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git c
 ok "changing an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
 git checkout -q -B feat/plan main
 printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
-ok "changing an existing command to a stock one -> 3" "$(exloom_derive_tier HEAD)" "3"
+ok "changing a non-stock command to a stock one -> 3" "$(exloom_derive_tier HEAD)" "3"
 git checkout -q -B feat/plan main
 git rm -q .claude/exloom-test-command; git commit -qm unpin >/dev/null 2>&1
 ok "deleting an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
 git checkout -q -B feat/plan main
 printf '5\n' > .claude/exloom-max-rounds; git add -A >/dev/null 2>&1; git commit -qm rounds >/dev/null 2>&1
 ok "adding any other gate setting -> 3" "$(exloom_derive_tier HEAD)" "3"
+git checkout -q main
+printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stockbase >/dev/null 2>&1
+git update-ref refs/remotes/origin/main HEAD
+git checkout -q -B feat/plan main
+printf 'cargo test\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
+ok "changing a stock command to another stock one -> 3" "$(exloom_derive_tier HEAD)" "3"
 
 cd "$WORK" || exit 1
 
