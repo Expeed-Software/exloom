@@ -1,0 +1,4 @@
+== exloom with every line ending normalised to LF, refactor ruling at line 5 of a CRLF checklist
+exloom: proof recorded NO_TEST_CHANGED - passed as a refactor on the user's ruling.
+rc=0
+SMOKE PASS

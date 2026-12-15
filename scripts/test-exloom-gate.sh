@@ -3801,6 +3801,11 @@ printf -- '- Proof: refactor — renamed a variable, same output\n' >> .claude/r
 ok "an uncommitted refactor ruling does not count" "$(rgate | tail -1)" "rc=2"
 pcommit ruling
 ok "a committed refactor ruling passes at every tier" "$(rgate 3 | tail -1)" "rc=0"
+printf '# checklist\r\n\r\n## Rulings\r\n\r\n- Proof: refactor \xe2\x80\x94 renamed a variable, same output\r\n' > .claude/reviews/feat/proof.md
+pcommit crlf
+ok "...and so does one in a checklist with Windows line endings" "$(rgate 3 | tail -1)" "rc=0"
+ok "no hook or script carries a raw carriage return, which line-ending tools rewrite" \
+   "$(cd "$HOOKS_ABS/../../.." && grep -lE $'\r.' plugins/*/hooks/*.sh plugins/*/scripts/*.sh | grep -c .)" "0"
 proofrepo refactorbroken 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA"
 printf 'echo 5\n' > src/calc.sh; pcommit broken
 ok "no test changed and the suite fails -> NOT_PROVED" "$(prove "$B"; proofres)" "1

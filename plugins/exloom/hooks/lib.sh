@@ -2013,7 +2013,7 @@ exloom_check_proof() {
         *'"result":"NOT_TESTABLE"'*) ok=1; seen_other="NOT_TESTABLE - every changed file is a style, asset, lockfile, manifest or config file" ;;
         *'"result":"TESTS_ONLY"'*) ok=1; seen_other="TESTS_ONLY - only tests changed" ;;
         *'"result":"NO_TEST_CHANGED"'*)
-          if MSYS_NO_PATHCONV=1 git show "${tip}:${checklist}" 2>/dev/null | tr -d ''                | grep -qE '^-?[[:space:]]*Proof:[[:space:]]*refactor[[:space:]]*(—|–|-)[[:space:]]*[^[:space:]]'; then
+          if MSYS_NO_PATHCONV=1 git show "${tip}:${checklist}" 2>/dev/null | tr -d '\r'                | grep -qE '^-?[[:space:]]*Proof:[[:space:]]*refactor[[:space:]]*(—|–|-)[[:space:]]*[^[:space:]]'; then
             ok=1; seen_other="NO_TEST_CHANGED - passed as a refactor on the user's ruling"
           else seen_refactor_blocked=1; fi ;;
         *'"result":"NOT_PROVED"'*) seen_notproved=1 ;;
