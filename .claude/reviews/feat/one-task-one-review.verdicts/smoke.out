@@ -1,0 +1,15 @@
+warning: in the working copy of '.claude/reviews/feat/one.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/plan.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/a.go', LF will be replaced by CRLF the next time Git touches it
+exloom: recorded l1-reviewer APPROVED at b2dcac0660d5 (.claude/reviews/feat/one.verdicts/l1-reviewer.tasks.json) — commit it with the checklist
+warning: in the working copy of '.claude/reviews/feat/one.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/plan.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/a.go', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.claude/reviews/feat/one.verdicts/dispatches.jsonl', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.claude/reviews/feat/one.verdicts/l1-reviewer.tasks.json', LF will be replaced by CRLF the next time Git touches it
+files:
+dispatches.jsonl
+l1-reviewer.tasks.json
+exloom: no origin/ base branch here; deriving from a local branch, which may be nearer HEAD than the real base
+check rc=0
+SMOKE PASS
