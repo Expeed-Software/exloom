@@ -46,3 +46,7 @@ none recorded
 - Base commit: b57ac83cb443ec32e946bfaf062aa3e447f62ea1
 - Policy fingerprint: none
 <!-- /exloom:report -->
+
+## Spec review
+
+- NOT READY (7 items): ordering, which plan, task id, heading rule, edge criteria, no-plan case, re-dispatch. All answered in the change note.
