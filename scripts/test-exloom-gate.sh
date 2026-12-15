@@ -4753,11 +4753,14 @@ ok "an earlier blocking finding still open keeps its round" "$(tail -1 "$MVD/l1-
 section "a first pinned test command does not raise the tier"
 
 subrepo firstpin
-printf 'bash t.sh\n' > .claude/exloom-test-command; printf 'a\n' > src/pin.go
+printf 'pytest -q\n' > .claude/exloom-test-command; printf 'a\n' > src/pin.go
 git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1
-ok "adding the first test command with one code file -> 1" "$(exloom_derive_tier HEAD)" "1"
+ok "adding a stock first test command with one code file -> 1" "$(exloom_derive_tier HEAD)" "1"
 exloom_derive_tier HEAD >/dev/null
 ok "...with no gate-settings reason" "$(exloom_tier_reasons | grep -c "gate's own settings")" "0"
+printf '[ -f src/pin.go ] && exit 0 || exit 1\n' > .claude/exloom-test-command
+git add -A >/dev/null 2>&1; git commit -qm crafted >/dev/null 2>&1
+ok "a first test command not from the table -> 3" "$(exloom_derive_tier HEAD)" "3"
 
 git checkout -q main
 printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1
