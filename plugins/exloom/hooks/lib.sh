@@ -428,6 +428,11 @@ exloom_derive_tier() {
   [[ -n "$base" ]] || return 1
   # Review artifacts are not the change under review.
   files="$(git diff --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
+  # A first test command can only make the proof stricter than having none, so
+  # pinning one does not count as changing the gate's settings.
+  if ! git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null; then
+    files="$(printf '%s\n' "$files" | grep -vxF '.claude/exloom-test-command')"
+  fi
   [[ -n "$files" ]] || return 2
 
   # Repository policy runs alongside the built-in rules, never instead of them.
