@@ -6,6 +6,15 @@
 **Plan:** none
 **Work type:** change to existing code
 
+## Spec review
+
+- Routing: only "Signed provenance is required" maps to push; named in the note.
+- `commit` stays only for a checklist not yet in HEAD; `commit-work` keeps its place.
+- Tip checks read the temporary commit; code checks read its parent; grants and the dispatch budget are unchanged.
+- Push refusal: block-unverified-push.sh, for anything git status reports under `.claude/reviews/<branch>.*`.
+- Discarding commands now include checkout -f, switch -f/--discard-changes and reset --hard to any ref; stash stays allowed; a git error allows.
+- Fixer staging and the push-commit failure path each have a line and an AC; temporary objects are left for git gc.
+
 ## Rulings
 
 none
