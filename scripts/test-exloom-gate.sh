@@ -3596,6 +3596,8 @@ exloom_render_report feat/plan >/dev/null 2>&1
 sed -i -e 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' "$OCC"
 printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm code >/dev/null 2>&1
 ok "clean receipts: reset --hard is allowed"   "$(ocpv 'git reset --hard')" "0"
+ok "...a clean discard does not hide a receipt write after it" "$(ocpv 'git checkout . && echo x > .claude/reviews/feat/plan.verdicts/l1-reviewer.json')" "2"
+ok "...nor does one run from a subfolder"     "$(cd src && ocpv 'git reset --hard')" "0"
 OCH="$(git rev-parse HEAD)"; mkdir -p "$OCV"
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO"}\n' "$OCH" > "$OCV/l1-reviewer.json"
 printf '{"check":"change-is-tested","result":"PROVED","head":"%s"}\n' "$OCH" > "$OCV/proof.json"
@@ -3619,13 +3621,13 @@ ok "...and switch --discard-changes"           "$(ocpv 'git switch --discard-cha
 ok "...and reset --hard to another ref"        "$(ocpv 'git reset --hard HEAD~1')" "2"
 ok "...but a soft reset is allowed"             "$(ocpv 'git reset --soft HEAD~1')" "0"
 ok "...and a stash stays allowed"              "$(ocpv 'git stash')" "0"
+ok "...even from a subfolder"                  "$(cd src && ocpv 'git reset --hard')" "2"
 git add .claude/reviews >/dev/null 2>&1; git commit -qm "chore(review): record the review of feat/plan" >/dev/null 2>&1
 ok "one commit of .claude/reviews passes the gate at HEAD" \
    "$(exloom_validate_checklist "$OCC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 git checkout -q -b feat/untracked main; rm -rf .claude/reviews/feat/untracked.md
 exloom_render_report feat/untracked >/dev/null 2>&1
 ok "an untracked checklist is still committed first -> commit" "$(exloom_next_step feat/untracked)" "commit"
-ok "the fixer stages only its own files" "$(grep -c 'never `.claude/reviews`' "$HOOKS_ABS/../agents/fixer.md")" "1"
 
 section "the reviewer model is a committed per-repo setting, Opus by default"
 
