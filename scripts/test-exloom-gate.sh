@@ -367,7 +367,21 @@ printf '{"agent":"l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"
 git add -A; git commit -qm finalrej
 exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "...nor over a later final rejection" "$?" "2"
-printf '# Plan\n\n### Task 1: a\n### Task 2: b\n' > docs/plan.md; : > "$OTD/l1-reviewer.json"; git add -A; git commit -qm twotask
+: > "$OTD/l1-reviewer.json"
+printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"2","at":"2026-01-01T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.tasks.json"
+git add -A; git commit -qm othertask
+exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+ok "...nor a receipt for a task the plan no longer has" "$?" "2"
+printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-01T00:00:00Z"}\n' "$OTH" >> "$OTD/l1-reviewer.tasks.json"
+git add -A; git commit -qm cutplan
+exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+ok "...nor receipts from a plan that had more tasks" "$?" "2"
+printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-01T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.tasks.json"
+printf '# c\n**Plan:** none\n' > "$OTC"; git add -A; git commit -qm noplan
+exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+ok "without a plan, the task receipt does not count" "$?" "2"
+printf '# c\n**Plan:** docs/plan.md\n' > "$OTC"
+printf '# Plan\n\n### Task 1: a\n### Task 2: b\n' > docs/plan.md; git add -A; git commit -qm twotask
 exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "a two-task plan still needs the final review" "$?" "2"
 git checkout -q feat/x
