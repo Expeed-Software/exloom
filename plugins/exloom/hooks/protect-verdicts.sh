@@ -92,9 +92,9 @@ _patch_writes_receipts() {
 _exloom_may_discard() {
   command -v python3 >/dev/null 2>&1 || return 0
   python3 - "$1" <<'PY'
-import os, shlex, sys
+import os, re, shlex, sys
 try:
-    lex = shlex.shlex(sys.argv[1].replace("\\\n", ""), posix=True, punctuation_chars=";&|()\n")
+    lex = shlex.shlex(re.sub(r'(?<!\\)((?:\\\\)*)\\\n', r'\1', sys.argv[1]), posix=True, punctuation_chars=";&|()\n")
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
     words = list(lex)
