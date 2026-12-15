@@ -1,0 +1,2 @@
+{"check":"smoke","method":"agent-run","head":"8f3f2c3345516a3cf9c60be8bc8897299847c856","cmd":"bash scripts/test-exloom-gate.sh","exit":1,"output":"smoke.out","at":"2026-12-15T18:20:17Z"}
+{"check":"smoke","method":"agent-run","head":"8f3f2c3345516a3cf9c60be8bc8897299847c856","cmd":"bash scripts/test-exloom-gate.sh","exit":0,"output":"smoke.out","at":"2026-12-15T18:21:09Z"}
