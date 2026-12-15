@@ -7,3 +7,7 @@ Non-blocking findings. The final review triages each: fix, ticket or drop.
 - [ ] plugins/exloom/hooks/lib.sh:1906 — minor — adversarial-reviewer, round 2 — exloom_status_line reads proof and rulings at HEAD, so during the whole review it prints proof x and 0 rulings next to next: push.
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:117 — minor — adversarial-reviewer, round 2 — Discard arm misses git restore :/, git restore .claude, git checkout .claude and git -C . reset --hard while tracked review evidence is dirty.
 - [ ] plugins/exloom/hooks/lib.sh:2084 — minor — adversarial-reviewer, round 2 — Validator and guard messages (lib.sh:2084, lib.sh:2386, guard-fix-loop.sh:55) still tell the session to commit review files on their own, contradicting the one-commit flow.
+- [ ] plugins/exloom/hooks/lib.sh:1906 — out-of-scope — adversarial-reviewer, round 2 — Status line reads proof and rulings at HEAD; untouched by the fix range.
+- [ ] plugins/exloom/hooks/protect-verdicts.sh:117 — out-of-scope — adversarial-reviewer, round 2 — Discard arm misses git restore variants; untouched by the fix range.
+- [ ] plugins/exloom/hooks/lib.sh:2084 — out-of-scope — adversarial-reviewer, round 2 — Validator and guard messages still name HEAD; untouched by the fix range.
+- [ ] plugins/exloom/hooks/lib.sh:1818 — out-of-scope — adversarial-reviewer, round 2 — exloom_review_tip silently falls back to HEAD when git commit-tree fails (e.g. no user.email), which reopens the guard bypass with no warning.
