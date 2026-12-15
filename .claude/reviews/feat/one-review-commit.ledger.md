@@ -11,3 +11,5 @@ Non-blocking findings. The final review triages each: fix, ticket or drop.
 - [ ] plugins/exloom/hooks/protect-verdicts.sh:117 — out-of-scope — adversarial-reviewer, round 2 — Discard arm misses git restore variants; untouched by the fix range.
 - [ ] plugins/exloom/hooks/lib.sh:2084 — out-of-scope — adversarial-reviewer, round 2 — Validator and guard messages still name HEAD; untouched by the fix range.
 - [ ] plugins/exloom/hooks/lib.sh:1818 — out-of-scope — adversarial-reviewer, round 2 — exloom_review_tip silently falls back to HEAD when git commit-tree fails (e.g. no user.email), which reopens the guard bypass with no warning.
+- [ ] scripts/test-exloom-gate.sh:3645 — out-of-scope — adversarial-reviewer, round 5 — no-git-identity test passes with the GIT_AUTHOR/COMMITTER env fix reverted on hosts where git auto-detects an identity (commit-tree rc=0 here with GIT_CONFIG_GLOBAL=/dev/null)
+- [ ] plugins/exloom/hooks/protect-verdicts.sh:117 — out-of-scope — adversarial-reviewer, round 5 — git --no-pager reset --hard and git -C a b reset --hard slip past the discard guard
