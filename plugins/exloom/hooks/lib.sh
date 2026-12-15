@@ -1827,6 +1827,8 @@ exloom_next_step() {   # exloom_next_step <branch>
     | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]]*$//')"
   if [[ "$lane" != "sprint" && "$wtype" != "bug fix" ]]; then
     [[ -n "$spec" && "$spec" != "none" && -f "$spec" ]] || { echo spec; return 0; }
+    # A spec brought from elsewhere gets the same read as one written here.
+    grep -q '^## Spec review' "$cl" || { echo spec-review; return 0; }
     if [[ "$wtype" != "change to existing code" || "$plan" != "none" ]]; then
       [[ -n "$plan" && "$plan" != "none" && -f "$plan" ]] || { echo plan; return 0; }
     fi
