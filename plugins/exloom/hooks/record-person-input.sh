@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # exloom — Pre/PostToolUse(AskUserQuestion) hook. Records a person's own answers to exloom's three
 # questions: "Approve spec <path>?" (with the spec's fingerprint, unchanged while the dialog was open),
-# "Pin test command for branch <b>?" (with .claude/exloom-test-command's fingerprint, likewise),
+# "Pin test command `<the file's one line>` for branch <b>?" (with that file's fingerprint, likewise),
 # "Work type for branch <b>?" and "Quick fix for branch <b>?". Never blocks; always exits 0.
 set -u
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) exit 0 ;; esac
@@ -17,7 +17,10 @@ cd "$top" 2>/dev/null || exit 0
 b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
 spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' ".claude/reviews/$b.md" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
 [[ -n "$spec" && "$spec" != none && -f "$spec" ]] || spec=""
-tc=.claude/exloom-test-command; qtest=""; [[ -f "$tc" ]] && qtest="Pin test command for branch ${b}?"
+tc=.claude/exloom-test-command; qtest=""
+if [[ -f "$tc" && "$(wc -l < "$tc" | tr -d ' ')" -le 1 ]]; then
+  cmd="$(tr -d '\r\n' < "$tc")"; [[ -n "$cmd" && "$cmd" != *'`'* ]] && qtest="Pin test command \`${cmd}\` for branch ${b}?"
+fi
 qspec="${spec:+Approve spec ${spec}?}"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"
 v=".claude/reviews/$b.verdicts"
 py='import json,os,sys
