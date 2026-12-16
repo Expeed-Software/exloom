@@ -18,8 +18,9 @@ b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
 spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' ".claude/reviews/$b.md" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
 [[ -n "$spec" && "$spec" != none && -f "$spec" ]] || spec=""
 tc=.claude/exloom-test-command; qtest=""
-if [[ -f "$tc" && "$(wc -l < "$tc" | tr -d ' ')" -le 1 ]]; then
-  cmd="$(tr -d '\r\n' < "$tc")"; [[ -n "$cmd" && "$cmd" != *'`'* ]] && qtest="Pin test command \`${cmd}\` for branch ${b}?"
+if [[ -f "$tc" ]]; then
+  cmd="$(tr -d '\r' < "$tc"; printf x)"; cmd="${cmd%x}"; cmd="${cmd%$'\n'}"
+  [[ -n "$cmd" && "$cmd" != *$'\n'* && "$cmd" != *'`'* ]] && qtest="Pin test command \`${cmd}\` for branch ${b}?"
 fi
 qspec="${spec:+Approve spec ${spec}?}"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"
 v=".claude/reviews/$b.verdicts"

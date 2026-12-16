@@ -545,12 +545,16 @@ _exloom_is_prefix() { local n; n="$(wc -c < "$1")"; [[ $n -le $(wc -c < "$2") ]]
 exloom_sync_receipts() {   # exloom_sync_receipts <branch>, run from the repository's top
   local v s f w o
   v=".claude/reviews/$1.verdicts"
-  s="$(git rev-parse --git-dir 2>/dev/null)/exloom/$v" || return 0
+  local fk; fk="$(exloom_fork_point HEAD 2>/dev/null)"; [[ -n "$fk" ]] || return 0
+  s="$(git rev-parse --git-dir 2>/dev/null)/exloom/$fk/$v" || return 0
   [[ -d "$v" || -d "$s" ]] || return 0
+  [[ -L .claude || -L .claude/reviews || -L "$v" || -L "$s" ]] && return 0
   mkdir -p "$v" "$s" 2>/dev/null || return 0
+  case "$(cd "$v" && pwd -P)/" in "$(pwd -P)/.claude/reviews/"*) ;; *) return 0 ;; esac
   for f in $( { ls -A "$v"; ls -A "$s"; } 2>/dev/null | sort -u); do
-    [[ "$f" == *.pending ]] && continue
+    [[ "$f" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$f" != *.pending ]] || continue
     w="$v/$f"; o="$s/$f"
+    [[ -L "$w" || -L "$o" || ( -e "$w" && ! -f "$w" ) || ( -e "$o" && ! -f "$o" ) ]] && continue
     if [[ -f "$o" ]] && { [[ ! -f "$w" ]] || { ! cmp -s "$w" "$o" && _exloom_is_prefix "$w" "$o"; }; }; then cp "$o" "$w"
     elif [[ -f "$w" ]]; then cp "$w" "$o"; fi
   done
@@ -1796,9 +1800,11 @@ exloom_spec_fingerprint() {   # exloom_spec_fingerprint [file]
 }
 # A person's last recorded answer to one of exloom's questions (record-person-input.sh).
 _exloom_person_choice() {   # <checklist> <work-type|quick-fix> <tip> <worktree 0|1>
-  local v; v="$(exloom_verdict_dir "$1")"
+  local v fk n=0; v="$(exloom_verdict_dir "$1")"
+  fk="$(exloom_fork_point "$3" 2>/dev/null)"
+  [[ -n "$fk" ]] && n="$(MSYS_NO_PATHCONV=1 git show "$fk:$v/person-input.jsonl" 2>/dev/null | wc -l | tr -d ' ')"
   { if [[ "$4" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$3:$v/person-input.jsonl"; fi; } 2>/dev/null \
-    | tr -d '\r' | sed -n "s/.*\"check\":\"person-choice\",\"key\":\"$2\",\"answer\":\"\([^\"]*\)\".*/\1/p" | tail -1
+    | tail -n "+$((n + 1))" | tr -d '\r' | sed -n "s/.*\"check\":\"person-choice\",\"key\":\"$2\",\"answer\":\"\([^\"]*\)\".*/\1/p" | tail -1
 }
 # The work type a person chose; unanswered counts as the strictest, a new feature.
 exloom_work_type() {   # <checklist> <tip> <worktree 0|1>
@@ -1808,8 +1814,10 @@ exloom_work_type() {   # <checklist> <tip> <worktree 0|1>
 # The lane: certified when the repo, the checklist or strict mode says so; sprint only on a person's
 # "Yes" to the quick-fix question; otherwise standard.
 exloom_branch_lane() {   # <checklist> <tip> <worktree 0|1> <checklist content>
-  local d; d="$(printf '%s\n' "$4" | exloom_declared_lane)"
-  if exloom_is_strict || [[ "$d" == certified || "$(exloom_repo_lane)" == certified ]]; then printf 'certified'
+  local d fk; d="$(printf '%s\n' "$4" | exloom_declared_lane)"; fk="$(exloom_fork_point "$2" 2>/dev/null)"
+  if exloom_is_strict || [[ "$d" == certified || "$(exloom_repo_lane)" == certified ]] \
+     || { [[ -n "$fk" ]] && { git cat-file -e "$fk:.claude/exloom-strict" 2>/dev/null \
+          || [[ "$(MSYS_NO_PATHCONV=1 git show "$fk:.claude/exloom-lane" 2>/dev/null | head -1 | tr -cd 'a-z')" == certified ]]; }; }; then printf 'certified'
   elif [[ "$(_exloom_person_choice "$1" quick-fix "$2" "$3")" == Yes ]]; then printf 'sprint'
   else printf 'standard'; fi
 }
@@ -2235,6 +2243,21 @@ read-path test, a build that reported success without running the suite."
 #   action         : human phrase for messages ("push / open a PR", "claim done")
 # Prints a BLOCK message to stderr and returns 2 on any failure; returns 0 when
 # the checklist is complete and bound to tip-ref. Logs any recorded escape hatches.
+# Receipts only grow: each committed version of a .json/.jsonl receipt on the branch is a prefix of the tip's.
+_exloom_receipts_rewound() {   # <checklist> <tip>; prints the first receipt cut back or removed
+  local v fk f c tipf; v="$(exloom_verdict_dir "$1")"; fk="$(exloom_fork_point "$2" 2>/dev/null)" || return 1
+  [[ -n "$fk" ]] || return 1
+  tipf="$(mktemp)" || return 1
+  for f in $(git log --format= --name-only "$fk..$2" -- "$v" 2>/dev/null | grep -E '\.jsonl?$' | sort -u); do
+    MSYS_NO_PATHCONV=1 git show "$2:$f" > "$tipf" 2>/dev/null || { rm -f "$tipf"; printf '%s' "$f"; return 0; }
+    for c in $(git rev-list "$fk..$2" -- "$f"); do
+      MSYS_NO_PATHCONV=1 git show "$c:$f" 2>/dev/null | cmp -s -n "$(MSYS_NO_PATHCONV=1 git show "$c:$f" 2>/dev/null | wc -c)" - "$tipf" \
+        || { rm -f "$tipf"; printf '%s' "$f"; return 0; }
+    done
+  done
+  rm -f "$tipf"; return 1
+}
+
 exloom_validate_checklist() {
   local checklist="$1" tip="$2" worktree="$3" action="$4"
   local content
@@ -2339,6 +2362,10 @@ a skip on trust, so it cannot also be the lane that permits them."
   # What gets built is a person's call: a new feature's spec needs their Approve, recorded by record-person-input.sh.
   local sa_wtype sa_spec
   sa_wtype="$(exloom_work_type "$checklist" "$tip" "$worktree")"
+  local rw; rw="$(_exloom_receipts_rewound "$checklist" "$tip")" && {
+    _exloom_block "$action" "A commit on this branch cut back or removed review evidence: ${rw}.
+Receipts and recorded answers only grow. Restore the full file from the commit that had it."
+    return 2; }
   sa_spec="$(printf '%s\n' "$content" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
   if _exloom_needs_spec_approval "$lane" "$sa_wtype"; then
     if [[ -z "$sa_spec" || "$sa_spec" == "none" ]]; then

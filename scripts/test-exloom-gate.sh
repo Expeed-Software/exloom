@@ -3890,8 +3890,8 @@ ok "a sprint label no person chose does not make the lane sprint" \
    "$(exloom_branch_lane "$RPC" HEAD 1 '**Lane:** sprint')" "standard"
 ok "...and a work-type label no person chose does not skip approval" \
    "$(exloom_work_type "$REG/none.md" HEAD 1)" "new feature"
-ok "a spec with no work type recorded still needs a person's approval to push" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+ok "removing the recorded answers in a commit blocks the push" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'cut back or removed review evidence')" "1"
 mv "$REG/pi.keep" "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
 printf '%s\n' "$RPSAVE" > "$RPC"; sed -i '/^\*\*Work type:\*\*/d; s/^\*\*Spec:\*\* .*$/**Spec:** none/' "$RPC"
 printf '**Work type:** new feature\n' >> "$RPC"; git add -A >/dev/null 2>&1; git commit -qm nospec >/dev/null 2>&1
@@ -3954,11 +3954,12 @@ exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git 
 ok "the sprint lane needs no spec or plan -> review" "$(exloom_next_step feat/plan)" "review"
 git checkout -q feat/plan
 NSH="$(git rev-parse HEAD)"
-mkdir -p "$NSV"
+mkdir -p "$NSV"; git checkout -q -b feat/rejected
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES"}\n' "$NSH" > "$NSV/l1-reviewer.json"
 printf '{"round":1,"agent":"l1-reviewer","severity":"HIGH","scope":"IN-SCOPE","cite":"src/a.go:1","fingerprint":"f","head":"%s","at":"n"}\n' "$NSH" > "$NSV/l1-reviewer.findings.jsonl"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm rej >/dev/null 2>&1
 ok "a rejection with open findings -> fix" "$(exloom_next_step feat/plan)" "fix"
+git checkout -q feat/plan; git branch -q -D feat/rejected
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO"}\n' "$NSH" > "$NSV/l1-reviewer.json"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm ok >/dev/null 2>&1
 ok "reviewed but no proof -> proof" "$(exloom_next_step feat/plan)" "proof"
@@ -4046,7 +4047,12 @@ ok "the next step restores every receipt from .git/exloom" "$(cat "$OCV"/*.json 
 printf 'l\n' > "$OCV/proof.json"; exloom_sync_receipts feat/plan
 ok "a receipt rewritten in the working tree is kept as written, not restored over" "$(cat "$OCV/proof.json")" "l"
 printf '{"check":"change-is-tested","result":"PROVED","head":"%s"}\n' "$OCH" > "$OCV/proof.json"; exloom_sync_receipts feat/plan
+ln -s /etc/hostname "$OCV/evil" 2>/dev/null; exloom_sync_receipts feat/plan
+ok "a symlink among the receipts is never copied" "$(ls "$(git rev-parse --git-dir)/exloom/$OCV" | grep -c '^evil$')" "0"
+rm -f "$OCV/evil"
 exloom_render_report feat/plan >/dev/null 2>&1
+ok "copying a file into the receipts folder is refused" "$(ocpv 'cp /tmp/x .claude/reviews/feat/plan.verdicts')" "2"
+ok "...and linking one into the mirror" "$(ocpv 'ln -s /tmp/x .git/exloom/a/.claude/reviews/feat/plan.verdicts')" "2"
 ok "running the recording hook by hand is refused" "$(ocpv 'printf x | bash hooks/record-person-input.sh')" "2"
 ok "writing into the .git/exloom mirror is refused like the receipts themselves" \
    "$(ocpv 'echo x >> .git/exloom/.claude/reviews/feat/plan.verdicts/l1-reviewer.json')" "2"
@@ -5343,6 +5349,9 @@ pinq() {   # pinq <answer> [pre-filled] — the person's answer to the pin quest
 }
 pinq No
 ok "...nor one the person declined" "$(exloom_derive_tier HEAD)" "3"
+printf 'pytest -q\nrm -rf x' > .claude/exloom-test-command; pinq Yes
+ok "...nor a command file with a second line" "$(exloom_derive_tier HEAD)" "3"
+printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm back >/dev/null 2>&1
 pinq Yes ',"answers":{"x":"Yes"}'
 ok "...nor one the agent answered for them" "$(exloom_derive_tier HEAD)" "3"
 pinq Yes
@@ -5374,6 +5383,24 @@ git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/plan main
 printf 'cargo test\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
 ok "changing one table command to another -> 3" "$(exloom_derive_tier HEAD)" "3"
+
+section "recorded answers only grow, and belong to this branch"
+
+subrepo rewind
+git checkout -q -B feat/rw main; RWC=.claude/reviews/feat/rw.md; mkdir -p .claude/reviews/feat; printf '# c\n' > "$RWC"
+pchoose "$RWC" quick-fix Yes; git add -A >/dev/null 2>&1; git commit -qm yes >/dev/null 2>&1
+pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
+git checkout -q HEAD~1 -- .claude; git commit -qm tidy >/dev/null 2>&1
+ok "rewinding a recorded answer in a commit is caught" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
+git checkout -q -B feat/rw main; printf '# c\n' > "$RWC"; pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+pchoose "$RWC" work-type "Bug fix"; git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
+ok "...while answers that only grow are not" "$(_exloom_receipts_rewound "$RWC" HEAD || echo none)" "none"
+git checkout -q main; git merge -q --no-ff feat/rw -m m >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
+git checkout -q -B feat/rw main
+ok "a reused branch name does not inherit the answers merged from the old one" "$(exloom_work_type "$RWC" HEAD 1)" "new feature"
+printf 'certified\n' > .claude/exloom-lane; git add -A >/dev/null 2>&1; git commit -qm cert >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
+git checkout -q -B feat/rw2 HEAD; printf 'standard\n' > .claude/exloom-lane; git add -A >/dev/null 2>&1; git commit -qm lower >/dev/null 2>&1
+ok "a branch cannot lower the certified lane it started from" "$(exloom_branch_lane "$RWC" HEAD 1 '')" "certified"
 
 cd "$WORK" || exit 1
 
