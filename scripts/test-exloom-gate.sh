@@ -3891,7 +3891,7 @@ ok "a sprint label no person chose does not make the lane sprint" \
 ok "...and a work-type label no person chose does not skip approval" \
    "$(exloom_work_type "$REG/none.md" HEAD 1)" "new feature"
 ok "removing the recorded answers in a commit blocks the push" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'cut back or removed review evidence')" "1"
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Review evidence is missing from the commit')" "1"
 mv "$REG/pi.keep" "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
 printf '%s\n' "$RPSAVE" > "$RPC"; sed -i '/^\*\*Work type:\*\*/d; s/^\*\*Spec:\*\* .*$/**Spec:** none/' "$RPC"
 printf '**Work type:** new feature\n' >> "$RPC"; git add -A >/dev/null 2>&1; git commit -qm nospec >/dev/null 2>&1
@@ -4052,6 +4052,7 @@ ok "a symlink among the receipts is never copied" "$(ls "$(git rev-parse --git-d
 rm -f "$OCV/evil"
 exloom_render_report feat/plan >/dev/null 2>&1
 ok "copying a file into the receipts folder is refused" "$(ocpv 'cp /tmp/x .claude/reviews/feat/plan.verdicts')" "2"
+ok "...or after a cd, ended by a separator" "$(ocpv 'cd .claude && cp /tmp/x reviews/feat/plan.verdicts;true')" "2"
 ok "...and linking one into the mirror" "$(ocpv 'ln -s /tmp/x .git/exloom/a/.claude/reviews/feat/plan.verdicts')" "2"
 ok "running the recording hook by hand is refused" "$(ocpv 'printf x | bash hooks/record-person-input.sh')" "2"
 ok "writing into the .git/exloom mirror is refused like the receipts themselves" \
@@ -5392,8 +5393,16 @@ pchoose "$RWC" quick-fix Yes; git add -A >/dev/null 2>&1; git commit -qm yes >/d
 pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
 git checkout -q HEAD~1 -- .claude; git commit -qm tidy >/dev/null 2>&1
 ok "rewinding a recorded answer in a commit is caught" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
-git checkout -q -B feat/rw main; printf '# c\n' > "$RWC"; pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"; pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 pchoose "$RWC" work-type "Bug fix"; git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
+git checkout -q -B feat/rw main; printf '# c\n' > "$RWC"; git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
+pchoose "$RWC" quick-fix Yes; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm yes >/dev/null 2>&1
+pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
+git checkout -q HEAD~1 -- .claude; git commit -q --amend --allow-empty -m amended >/dev/null 2>&1
+ok "an amended commit that rewinds an answer is caught against the mirror" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
+git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"
+pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+pchoose "$RWC" work-type "Bug fix"; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
 ok "...while answers that only grow are not" "$(_exloom_receipts_rewound "$RWC" HEAD || echo none)" "none"
 git checkout -q main; git merge -q --no-ff feat/rw -m m >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/rw main
