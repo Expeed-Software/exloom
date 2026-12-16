@@ -42,13 +42,16 @@ _exloom_say() {
     printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps({"systemMessage": sys.stdin.buffer.read().decode("utf-8", "replace")}))'
   else printf '%s' "$1" | jq -Rsc '{systemMessage: .}'; fi
 }
-_exloom_spec_visible() {   # under 60 KB, and no control (but newline and tab) or format characters, a leading BOM aside
+_exloom_spec_visible() {   # under 60 KB, only visible text, newlines and tabs (a leading BOM aside)
   [[ "$(printf '%s' "$1" | wc -c)" -le 61440 ]] || return 1
   if python3 -c '' >/dev/null 2>&1; then
-    printf '%s' "$1" | python3 -c 'import sys,unicodedata as u
+    printf '%s' "$1" | python3 -c 'import itertools,sys,unicodedata as u
 t=sys.stdin.buffer.read().decode("utf-8","replace").removeprefix("\ufeff")
-sys.exit(1 if any(u.category(c) in ("Cc","Cf") and c not in "\n\t" for c in t) else 0)'
-  else printf '%s' "$1" | jq -Rse 'ltrimstr("\ufeff") | gsub("[\n\t]"; "") | test("[\\p{Cc}\\p{Cf}]") | not' >/dev/null 2>&1; fi
+hidden=set(map(chr,[*range(0xFE00,0xFE10),*range(0xE0100,0xE01F0),0x115F,0x1160,0x3164,0xFFA0,0x2800]))
+visible=all(c in "\n\t" or (u.category(c)[0] in "LMNPS" or u.category(c)=="Zs") and c not in hidden for c in t)
+marks=any(k and len(list(g))>=5 for k,g in itertools.groupby(t, key=lambda c: u.category(c)[0]=="M"))
+sys.exit(0 if visible and not marks else 1)'
+  else printf '%s' "$1" | jq -Rse 'ltrimstr("\ufeff") | (test("[^\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}\\p{Zs}\n\t]") or test("[\\x{FE00}-\\x{FE0F}\\x{E0100}-\\x{E01EF}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}\\x{2800}]") or test("\\p{M}{5}")) | not' >/dev/null 2>&1; fi
 }
 out="$(field meta)" || exit 0
 ev="$(printf '%s\n' "$out" | sed -n 1p | tr -d '\r')"; a="$(printf '%s\n' "$out" | sed -n 2p | tr -d '\r')"
