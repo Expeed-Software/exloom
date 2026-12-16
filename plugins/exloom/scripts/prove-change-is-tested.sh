@@ -144,7 +144,7 @@ _classify_run2() {   # _classify_run2 <report> <exit-code> -> proved|error|unkno
   [[ "$rc" -ne 0 ]] 2>/dev/null || { echo unknown; return 0; }
   [[ -n "$rep" && -f "$rep" ]] || { echo unknown; return 0; }
   command -v python3 >/dev/null 2>&1 || { echo unknown; return 0; }
-  EXLOOM_REP="$rep" python3 -c '
+  EXLOOM_REP="$rep" python3 -I -c '
 import json, os, re, sys
 
 def out(v):
@@ -527,7 +527,7 @@ _criteria_from_reports() {   # _criteria_from_reports <worktree>
   [[ -n "$reports" ]] || return 0
 
   if command -v python3 >/dev/null 2>&1; then
-    ( cd "$wt" && printf '%s\n' "$reports" | PAIRS="${2:-}" PYTHONIOENCODING=utf-8 python3 -c '
+    ( cd "$wt" && printf '%s\n' "$reports" | PAIRS="${2:-}" python3 -I -X utf8 -c '
 import os, sys, re, xml.etree.ElementTree as ET
 REF = re.compile(r"F-?(\d+)[/_]R-?(\d+)[/_]AC-?(\d+)")
 # XXE and billion-laughs both need a DTD, and a JUnit report never has one, so
