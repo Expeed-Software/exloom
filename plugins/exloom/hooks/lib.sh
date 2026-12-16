@@ -2318,6 +2318,12 @@ A person reads it and records, under ## Rulings:  - Spec approved — \"<their w
 Run /exloom: it stops at spec-approval and asks. An agent never writes this line for them."
     return 2
   fi
+  if [[ "$lane" != "sprint" && -n "$sa_wtype" && "$sa_wtype" != "bug fix" && "$sa_wtype" != "change to existing code" \
+        && ( -z "$sa_spec" || "$sa_spec" == "none" ) ]]; then
+    _exloom_block "$action" "Work type '${sa_wtype}' needs a spec a person approved, and **Spec:** names none.
+Run /exloom: it writes the spec and stops at spec-approval."
+    return 2
+  fi
 
   # Final verdict signed. A generated report has no ticks: its receipts are checked below.
   if [[ $is_report -eq 0 ]] && { ! printf '%s\n' "$content" | grep -q '^\- \[x\] All required gates passed for' \
