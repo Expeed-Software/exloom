@@ -421,10 +421,14 @@ _exloom_tier_reason() {   # _exloom_tier_reason <files> <ere> <rule-label>
 
 exloom_tier_reasons() { printf '%s' "${_EXLOOM_TIER_REASONS:-}"; }
 
-exloom_is_stock_test_command() {   # exloom_is_stock_test_command <command>
-  local c="${1%$'\r'}" npm='\{ \[ -d node_modules \] \|\| npm ci; \} && '
-  [[ "$c" != *$'\n'* ]] || return 1
-  printf '%s' "$c" | grep -Eqx "(${npm})?(\./node_modules/\.bin/ng test --watch=false --browsers=ChromeHeadless|\./node_modules/\.bin/vitest run( --reporter=default --reporter=junit --outputFile\.junit=test-results/junit\.xml)?|(CI=true )?npm test|mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit\.xml)|dotnet test [A-Za-z0-9_][A-Za-z0-9_.-]*\.(sln|csproj)|flutter test|\./gradlew test --rerun-tasks|\./mvnw -q test|pytest -q( --junitxml=test-results/junit\.xml)?|go test \./\.\.\. -count=1|cargo test"
+# A first test command is set-up, not a settings change, only when a person confirmed that exact command.
+_exloom_test_command_confirmed() {   # <base> <tip>
+  local want p
+  want="$(MSYS_NO_PATHCONV=1 git show "$2:.claude/exloom-test-command" 2>/dev/null | exloom_spec_fingerprint)" || return 1
+  for p in $(git diff --name-only "$1" "$2" -- .claude/reviews 2>/dev/null | grep '\.verdicts/person-input\.jsonl$'); do
+    MSYS_NO_PATHCONV=1 git show "$2:$p" 2>/dev/null | tr -d '\r' | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\"" && return 0
+  done
+  return 1
 }
 
 exloom_derive_tier() {
@@ -434,10 +438,7 @@ exloom_derive_tier() {
   [[ -n "$base" ]] || return 1
   # Review artifacts are not the change under review.
   files="$(git diff --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
-  # A first test command from /exloom-setup's table is not a settings change. Any
-  # other command is: a crafted one could pass only with the change and fake the proof.
-  if ! git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null \
-     && exloom_is_stock_test_command "$(MSYS_NO_PATHCONV=1 git show "${tip}:.claude/exloom-test-command" 2>/dev/null)"; then
+  if ! git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null && _exloom_test_command_confirmed "$base" "$tip"; then
     files="$(printf '%s\n' "$files" | grep -vxF '.claude/exloom-test-command')"
   fi
   [[ -n "$files" ]] || return 2

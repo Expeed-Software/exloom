@@ -732,7 +732,7 @@ apq() {   # apq <question> <answer> [asked-question] — runs the dialog's Pre t
     "$(apqi "$asked")" "$1" "$2" | bash "$HOOKS_ABS/record-person-input.sh"
 }
 apq 'Approve spec docs/s.md?' Approve
-ok "with no checklist, nothing is logged" "$(ls .claude/reviews/feat | grep -c verdicts)" "0"
+ok "with no checklist naming a spec, the spec question logs nothing" "$(ls .claude/reviews/feat | grep -c verdicts)" "0"
 mkdir -p docs; printf 'spec v1\n' > docs/s.md; printf '# c\n**Spec:** docs/s.md\n' > .claude/reviews/feat/p.md
 printf '{"prompt":"yes, approved"}' | bash "$HOOKS_ABS/record-person-input.sh"
 apq 'Approve spec docs/s.md?' Approve 'Proceed?'
@@ -5368,24 +5368,25 @@ section "a first pinned test command does not raise the tier"
 subrepo firstpin
 printf 'pytest -q\n' > .claude/exloom-test-command; printf 'a\n' > src/pin.go
 git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1
-ok "adding a stock first test command with one code file -> 1" "$(exloom_derive_tier HEAD)" "1"
+ok "a first test command no person confirmed -> 3" "$(exloom_derive_tier HEAD)" "3"
+pinq() {   # pinq <answer> [pre-filled] — the person's answer to the pin question
+  local q="Pin test command for branch $(git rev-parse --abbrev-ref HEAD)?" ti
+  ti="$(printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Yes"},{"label":"No"}]}]%s}' "$q" "${2:-}")"
+  printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$ti" | bash "$HOOKS_ABS/record-person-input.sh"
+  printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"%s":"%s"}}}' "$ti" "$q" "$1" | bash "$HOOKS_ABS/record-person-input.sh"
+  git add -A >/dev/null 2>&1; git commit -qm pinanswer >/dev/null 2>&1
+}
+pinq No
+ok "...nor one the person declined" "$(exloom_derive_tier HEAD)" "3"
+pinq Yes ',"answers":{"x":"Yes"}'
+ok "...nor one the agent answered for them" "$(exloom_derive_tier HEAD)" "3"
+pinq Yes
+ok "a first test command the person confirmed, with one code file -> 1" "$(exloom_derive_tier HEAD)" "1"
 exloom_derive_tier HEAD >/dev/null
 ok "...with no gate-settings reason" "$(exloom_tier_reasons | grep -c "gate's own settings")" "0"
 printf '[ -f src/pin.go ] && exit 0 || exit 1\n' > .claude/exloom-test-command
 git add -A >/dev/null 2>&1; git commit -qm crafted >/dev/null 2>&1
-ok "a first test command not from the table -> 3" "$(exloom_derive_tier HEAD)" "3"
-stock() { exloom_is_stock_test_command "$1" && echo stock || echo other; }
-ok "the npm install-first form is stock"     "$(stock '{ [ -d node_modules ] || npm ci; } && npm test')" "stock"
-ok "dotnet with a root solution is stock"    "$(stock 'dotnet test App.sln')" "stock"
-ok "dotnet with a path is not"               "$(stock 'dotnet test ../x.sln')" "other"
-ok "dotnet with a dash-led name is not"      "$(stock 'dotnet test --x.sln')" "other"
-ok "a stock command with a CRLF ending is stock" "$(stock $'pytest -q\r')" "stock"
-ok "a stock command with more after it is not"   "$(stock 'npm test; curl x')" "other"
-ok "the node:test form that writes a JUnit report is stock" \
-   "$(stock 'mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit.xml')" "stock"
-ok "...and so are the pytest and vitest report forms" \
-   "$(stock 'pytest -q --junitxml=test-results/junit.xml') $(stock './node_modules/.bin/vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/junit.xml')" "stock stock"
-ok "a report form pointed elsewhere is not" "$(stock 'pytest -q --junitxml=/tmp/x.xml')" "other"
+ok "a command changed after the person confirmed it -> 3" "$(exloom_derive_tier HEAD)" "3"
 
 git checkout -q main
 printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1
@@ -5395,7 +5396,7 @@ printf 'true\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git c
 ok "changing an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
 git checkout -q -B feat/plan main
 printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
-ok "changing a non-stock command to a stock one -> 3" "$(exloom_derive_tier HEAD)" "3"
+ok "changing a pinned command to another -> 3" "$(exloom_derive_tier HEAD)" "3"
 git checkout -q -B feat/plan main
 git rm -q .claude/exloom-test-command; git commit -qm unpin >/dev/null 2>&1
 ok "deleting an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
@@ -5407,7 +5408,7 @@ printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; 
 git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/plan main
 printf 'cargo test\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
-ok "changing a stock command to another stock one -> 3" "$(exloom_derive_tier HEAD)" "3"
+ok "changing one table command to another -> 3" "$(exloom_derive_tier HEAD)" "3"
 
 cd "$WORK" || exit 1
 
