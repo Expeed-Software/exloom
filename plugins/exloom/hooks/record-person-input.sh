@@ -16,7 +16,7 @@ cd "$top" 2>/dev/null || exit 0
 b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
 [[ -f ".claude/reviews/$b.md" ]] || exit 0
 spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' ".claude/reviews/$b.md" | head -1 | tr -d '\r[:space:]')"
-[[ -n "$spec" && "$spec" != none && -f "$spec" ]] || exit 0
+[[ -n "$spec" && "$spec" != none && "$spec" != /* && "$spec" != *..* && -f "$spec" && ! -L "$spec" ]] || exit 0
 q="Approve spec ${spec}?"
 v=".claude/reviews/$b.verdicts"
 mkdir -p "$v" 2>/dev/null || exit 0
@@ -37,14 +37,34 @@ field() {
   if python3 -c '' >/dev/null 2>&1; then printf '%s' "$IN" | EXLOOM_Q="$q" python3 -c "$py" 2>/dev/null
   else printf '%s' "$IN" | jq -r --arg q "$q" "$jqf" 2>/dev/null; fi
 }
+_exloom_say() {
+  if python3 -c '' >/dev/null 2>&1; then
+    printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps({"systemMessage": sys.stdin.buffer.read().decode("utf-8", "replace")}))'
+  else printf '%s' "$1" | jq -Rsc '{systemMessage: .}'; fi
+}
+_exloom_spec_visible() {   # under 60 KB, and no control (but newline and tab) or format characters, a leading BOM aside
+  [[ "$(printf '%s' "$1" | wc -c)" -le 61440 ]] || return 1
+  if python3 -c '' >/dev/null 2>&1; then
+    printf '%s' "$1" | python3 -c 'import sys,unicodedata as u
+t=sys.stdin.buffer.read().decode("utf-8","replace").removeprefix("\ufeff")
+sys.exit(1 if any(u.category(c) in ("Cc","Cf") and c not in "\n\t" for c in t) else 0)'
+  else printf '%s' "$1" | jq -Rse 'ltrimstr("\ufeff") | gsub("[\n\t]"; "") | test("[\\p{Cc}\\p{Cf}]") | not' >/dev/null 2>&1; fi
+}
 out="$(field meta)" || exit 0
 ev="$(printf '%s\n' "$out" | sed -n 1p | tr -d '\r')"; a="$(printf '%s\n' "$out" | sed -n 2p | tr -d '\r')"
-h="$(exloom_spec_fingerprint < "$spec")" || exit 0
+txt="$(tr -d '\r' < "$spec"; printf x)"; txt="${txt%x}"
+h="$(printf '%s' "$txt" | exloom_spec_fingerprint)" || exit 0
 [[ "$ev" == PrefilledByAgent ]] && { rm -f "$v/person-input.pending"; exit 0; }
 if [[ "$ev" == PreToolUse ]]; then
+  if ! _exloom_spec_visible "$txt"; then
+    rm -f "$v/person-input.pending"
+    _exloom_say "exloom: $spec cannot be approved: it is over 60 KB, or holds control or invisible characters that could hide text from you. Remove them and ask again."
+    exit 0
+  fi
   printf '%s\n' "$h" > "$v/person-input.pending" 2>/dev/null
-  { printf 'exloom: you are approving %s exactly as it is on disk now:\n\n' "$spec"; tr -d '\r' < "$spec"; } \
-    | { python3 -c 'import json,sys; print(json.dumps({"systemMessage": sys.stdin.buffer.read().decode("utf-8", "replace")}))' 2>/dev/null || jq -Rsc '{systemMessage: .}'; }
+  _exloom_say "exloom: you are approving $spec exactly as it is on disk now:
+
+$txt"
   exit 0
 fi
 [[ "$ev" == PostToolUse ]] || exit 0
