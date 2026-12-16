@@ -60,24 +60,24 @@ case "$ev" in
 esac
 pend="$(tr -d '\r' < "$v/person-input.pending" 2>/dev/null)"; rm -f "$v/person-input.pending"
 [[ -n "$pend" ]] || exit 0
-now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fk="$(exloom_fork_point HEAD 2>/dev/null)"
+now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fk="$(exloom_branch_identity HEAD)"
 printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
   if [[ -n "$qspec" && "$q" == "$qspec" ]]; then
     h="$(exloom_spec_fingerprint "$spec")" || continue
     [[ "$a" == Approve ]] && printf '%s\n' "$pend" | grep -qxF "spec	$h" \
-      && printf '{"check":"person-input","spec":"%s","fork":"%s","at":"%s"}\n' "$h" "$fk" "$now"
+      && printf '{"check":"person-input","spec":"%s","branch":"%s","at":"%s"}\n' "$h" "$fk" "$now"
   elif [[ -n "$qtest" && "$q" == "$qtest" ]]; then
     h="$(exloom_spec_fingerprint "$tc")" || continue
     [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "test	$h" \
-      && printf '{"check":"person-choice","key":"test-command","answer":"%s","fork":"%s","at":"%s"}\n' "$h" "$fk" "$now"
+      && printf '{"check":"person-choice","key":"test-command","answer":"%s","branch":"%s","at":"%s"}\n' "$h" "$fk" "$now"
   elif [[ -n "$qstart" && "$q" == "$qstart" ]]; then
     [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "ask	$q" && mv "$mir" "${mir}.set-aside-$(date -u +%Y%m%dT%H%M%SZ)-$$" 2>/dev/null
   elif printf '%s\n' "$pend" | grep -qxF "ask	$q"; then
     case "$q|$a" in
       "$qwork|New feature"|"$qwork|Bug fix"|"$qwork|Change to existing code")
-        printf '{"check":"person-choice","key":"work-type","answer":"%s","fork":"%s","at":"%s"}\n' "$a" "$fk" "$now" ;;
+        printf '{"check":"person-choice","key":"work-type","answer":"%s","branch":"%s","at":"%s"}\n' "$a" "$fk" "$now" ;;
       "$qquick|Yes"|"$qquick|No")
-        printf '{"check":"person-choice","key":"quick-fix","answer":"%s","fork":"%s","at":"%s"}\n' "$a" "$fk" "$now" ;;
+        printf '{"check":"person-choice","key":"quick-fix","answer":"%s","branch":"%s","at":"%s"}\n' "$a" "$fk" "$now" ;;
     esac
   fi
 done >> "$v/person-input.jsonl" 2>/dev/null
