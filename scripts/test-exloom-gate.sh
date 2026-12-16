@@ -4048,6 +4048,9 @@ ok "a receipt rewritten in the working tree is kept as written, not restored ove
 printf '{"check":"change-is-tested","result":"PROVED","head":"%s"}\n' "$OCH" > "$OCV/proof.json"; exloom_sync_receipts feat/plan
 exloom_render_report feat/plan >/dev/null 2>&1
 ok "running the recording hook by hand is refused" "$(ocpv 'printf x | bash hooks/record-person-input.sh')" "2"
+ok "writing into the .git/exloom mirror is refused like the receipts themselves" \
+   "$(ocpv 'echo x >> .git/exloom/.claude/reviews/feat/plan.verdicts/l1-reviewer.json')" "2"
+ok "...and so is the Write tool" "$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":".git/exloom/.claude/reviews/feat/plan.verdicts/l1-reviewer.json","content":"x"}}' | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1; echo $?)" "2"
 ok "...but a soft reset is allowed"             "$(ocpv 'git reset --soft HEAD~1')" "0"
 ok "...but stash list is allowed"              "$(ocpv 'git stash list')" "0"
 ok "...and a commit message heredoc with an apostrophe" "$(ocpv $'git commit -F - <<\'EOF\'\nit\'s done\nEOF')" "0"
