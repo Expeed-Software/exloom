@@ -70,6 +70,11 @@ optin() {   # optin [branch] — commit the branch's checklist: the user's yes
   printf '# checklist\n\n**Lane:** standard\n\n## Rulings\n\nnone\n' > ".claude/reviews/$b.md"
   git add -A >/dev/null 2>&1; git commit -qm "chore: review checklist" >/dev/null 2>&1
 }
+pchoose() {   # pchoose <checklist> <work-type|quick-fix> <answer> — a person's answer, as record-person-input.sh logs it
+  local v; v="$(exloom_verdict_dir "$1")"; mkdir -p "$v"
+  [[ -n "$(exloom_branch_identity HEAD)" ]] || git commit -q --allow-empty -m "branch start" >/dev/null 2>&1
+  printf '{"check":"person-choice","key":"%s","answer":"%s","at":"t","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' "$2" "$3" >> "$v/person-input.jsonl"
+}
 # Receipts reach the gate the way production writes them: through
 # record-verdict.sh, which the reviewer itself runs. The harness plays the
 # reviewer here — it reads the report a reviewer would have written and states
@@ -351,7 +356,7 @@ printf 'changed\n' > src/one.go; git add -A; git commit -qm codechange
 exloom_check_verdicts "$CHECK" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "code commit after review -> blocked" "$?" "2"
 
-# A one-task plan's task review covers the final review of the same code.
+# A task review never stands in for the branch's own L1 review.
 git checkout -q -b feat/onetask
 OTC=".claude/reviews/feat/onetask.md"; OTD="$(exloom_verdict_dir "$OTC")"; mkdir -p "$OTD" docs
 printf '# Plan\n\n### Task 1: do it\n' > docs/plan.md
@@ -361,11 +366,7 @@ OTH="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-01T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm taskreceipt
 exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
-ok "one-task plan: the task's approval stands for the final review" "$?" "0"
-exloom_render_report feat/onetask >/dev/null 2>&1
-ok "the reviewers table names the task review as covering the branch" \
-   "$(grep -c '^| l1-reviewer | APPROVED | .*(task 1 review, covers the branch) |' "$OTC")" "1"
-git checkout -q -- "$OTC"
+ok "a one-task plan's task review does not stand for the branch review" "$?" "2"
 printf 'more\n' >> src/one.go; git add -A; git commit -qm more
 exloom_check_verdicts "$OTC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "...but not once more code lands after it" "$?" "2"
@@ -720,8 +721,9 @@ ok "rm of a receipt -> denied" \
   "$(deny '{"tool_name":"Bash","tool_input":{"command":"rm .claude/reviews/feat/x.verdicts/l1-reviewer.json"}}')" "2"
 ok "an agent cannot write the person-input log" \
   "$(deny '{"tool_name":"Bash","tool_input":{"command":"echo {} >> .claude/reviews/feat/x.verdicts/person-input.jsonl"}}')" "2"
-PIBACK="$(pwd)"; d="$REG/pinput"; rm -rf "$d"; mkdir -p "$d/.claude/reviews/feat" && cd "$d" && git init -q -b feat/p . \
-  && git config user.email t@e.com && git config user.name t && git commit -q --allow-empty -m base
+PIBACK="$(pwd)"; d="$REG/pinput"; rm -rf "$d"; mkdir -p "$d/.claude/reviews/feat" && cd "$d" && git init -q -b main . \
+  && git config user.email t@e.com && git config user.name t && git commit -q --allow-empty -m base \
+  && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b feat/p && git commit -q --allow-empty -m start
 apqi() {   # apqi <question> [extra input JSON]
   printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Approve"},{"label":"Change it"}]}]%s}' "$1" "${2:-}"
 }
@@ -732,7 +734,7 @@ apq() {   # apq <question> <answer> [asked-question] — runs the dialog's Pre t
     "$(apqi "$asked")" "$1" "$2" | bash "$HOOKS_ABS/record-person-input.sh"
 }
 apq 'Approve spec docs/s.md?' Approve
-ok "with no checklist, nothing is logged" "$(ls .claude/reviews/feat | grep -c verdicts)" "0"
+ok "with no checklist naming a spec, the spec question logs nothing" "$(ls .claude/reviews/feat | grep -c verdicts)" "0"
 mkdir -p docs; printf 'spec v1\n' > docs/s.md; printf '# c\n**Spec:** docs/s.md\n' > .claude/reviews/feat/p.md
 printf '{"prompt":"yes, approved"}' | bash "$HOOKS_ABS/record-person-input.sh"
 apq 'Approve spec docs/s.md?' Approve 'Proceed?'
@@ -744,18 +746,6 @@ printf 'spec swapped while the dialog was open\n' > docs/s.md
 printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"Approve spec docs/s.md?":"Approve"}}}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh"
 printf 'spec v1\n' > docs/s.md
 ok "typed words, an answer to a question never asked, a pre-filled answer, a spec swapped mid-dialog, or any other answer are not an approval" "$(cat .claude/reviews/feat/p.verdicts/person-input.jsonl 2>/dev/null | grep -c .)" "0"
-ok "when the approval question opens, exloom itself shows the person the spec on disk" \
-   "$(printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh" | jq -r .systemMessage | grep -c '^spec v1$')" "1"
-spre() { rm -f .claude/reviews/feat/p.verdicts/person-input.pending; printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh" >/dev/null; ls .claude/reviews/feat/p.verdicts/person-input.pending 2>/dev/null | wc -l | tr -d ' '; }
-cp docs/s.md s.keep
-printf 'R-1 ok\n\033[8mR-2 hidden\033[0m\n' > docs/s.md; SH1="$(spre)"
-printf 'R-1 ok\xe2\x80\x8bR-2 hidden\n' > docs/s.md; SH2="$(spre)"
-printf 'R-1 ok\xef\xb8\x8f\xf3\xa0\x84\x80\n' > docs/s.md; SH6="$(spre)"; SH6J="$(mkdir -p nopy2; printf '#!/bin/sh\nexit 1\n' > nopy2/python3; chmod +x nopy2/python3; PATH="$PWD/nopy2:$PATH" spre)"
-head -c 70000 /dev/zero | tr '\0' a > docs/s.md; SH3="$(spre)"
-rm docs/s.md; ln -s ../s.keep docs/s.md; SH4="$(spre)"; rm docs/s.md
-cp s.keep docs/s.md; SH5="$(spre)"; rm -f .claude/reviews/feat/p.verdicts/person-input.pending s.keep
-ok "a spec hiding text in control, invisible or variation-selector characters, over 60 KB, or a symlink cannot be approved" "$SH1$SH2$SH6$SH6J$SH3$SH4" "000000"
-ok "...while a plain spec can" "$SH5" "1"
 ok "...but not for any other question" \
    "$(printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$(apqi 'Proceed?')" | bash "$HOOKS_ABS/record-person-input.sh" | grep -c .)" "0"
 apq 'Approve spec docs/s.md?' Approve >/dev/null
@@ -768,6 +758,21 @@ PATH="$PWD/nopy:$PATH" apq 'Approve spec docs/s.md?' Approve 'Proceed?'
 ok "...including refusing a question never asked" "$(grep -c . .claude/reviews/feat/p.verdicts/person-input.jsonl)" "2"
 CLAUDE_CODE_ENTRYPOINT=sdk-cli apq 'Approve spec docs/s.md?' Approve
 ok "a headless or SDK session is not a person" "$(grep -c . .claude/reviews/feat/p.verdicts/person-input.jsonl)" "2"
+chq() {   # chq <question> <answer> [pre-filled] — a dialog with one of exloom's choice questions
+  local ti; ti="$(printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"%s"}]}]%s}' "$1" "$2" "${3:-}")"
+  printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$ti" | bash "$HOOKS_ABS/record-person-input.sh"
+  printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"%s":"%s"}}}' "$ti" "$1" "$2" | bash "$HOOKS_ABS/record-person-input.sh"
+}
+PIL=.claude/reviews/feat/p.verdicts/person-input.jsonl
+chq 'Work type for branch feat/p?' 'Bug fix'
+ok "a person's work-type answer is recorded" "$(grep -c '"key":"work-type","answer":"Bug fix"' "$PIL")" "1"
+chq 'Work type for branch feat/p?' 'Bug fix' ',"answers":{"Work type for branch feat/p?":"Bug fix"}'
+chq 'Work type for branch other?' 'Bug fix'; chq 'Work type for branch feat/p?' 'Something else'
+ok "...but not one the agent pre-filled, one for another branch, or an answer not offered" "$(grep -c '"key":"work-type"' "$PIL")" "1"
+chq 'Quick fix for branch feat/p?' 'Yes'
+ok "a person's quick-fix answer is recorded" "$(grep -c '"key":"quick-fix","answer":"Yes"' "$PIL")" "1"
+ok "the lane follows that answer" "$(exloom_branch_lane .claude/reviews/feat/p.md HEAD 1 '**Lane:** standard')" "sprint"
+ok "the work type follows the person's answer" "$(exloom_work_type .claude/reviews/feat/p.md HEAD 1)" "bug fix"
 cd "$PIBACK"
 ok "Write to the checklist -> allowed" \
   "$(deny '{"tool_name":"Write","tool_input":{"file_path":".claude/reviews/feat/x.md"}}')" "0"
@@ -786,7 +791,6 @@ section "protection: state file and wholesale deletion"
 ok "writing the review STATE file -> denied"   "$(deny '{"tool_name":"Write","tool_input":{"file_path":".claude/reviews/feat/x.state"}}')" "2"
 ok "editing the CHECKLIST is still allowed"   "$(deny '{"tool_name":"Edit","tool_input":{"file_path":".claude/reviews/feat/x.md"}}')" "0"
 ok "rm -rf of the reviews tree -> denied"   "$(deny '{"tool_name":"Bash","tool_input":{"command":"rm -rf .claude/reviews"}}')" "2"
-ok "git clean -fdx -> denied"   "$(deny '{"tool_name":"Bash","tool_input":{"command":"git clean -fdx"}}')" "2"
 ok "reading the state file -> allowed"   "$(deny '{"tool_name":"Bash","tool_input":{"command":"cat .claude/reviews/feat/x.state"}}')" "0"
 
 section "remediation commands in block messages must actually run"
@@ -1334,12 +1338,17 @@ section "work type: a bug fix is not a feature, and must not be marched through 
 subrepo worktype
 WTCL=".claude/reviews/$(git rev-parse --abbrev-ref HEAD).md"
 mkdir -p "$(dirname "$WTCL")"
-wtset() {   # wtset <work-type-line> [spec] [plan]
+wtset() {   # wtset <work-type-line> [spec] [plan] — a fresh scenario, so no mirrored receipts from the last one
+  rm -rf "$(git rev-parse --git-dir)/exloom"
   { printf '# review\n\n**Lane:** standard\n'
     [[ -n "${1:-}" ]] && printf '**Work type:** %s\n' "$1"
     [[ -n "${2:-}" ]] && printf '**Spec:** %s\n' "$2"
     [[ -n "${3:-}" ]] && printf '**Plan:** %s\n' "$3"
-    printf '\n## Spec review\n\n- READY\n\n## Rulings\n\n- Spec approved — "ok"\n'; } > "$WTCL"
+    printf '\n## Spec review\n\n- READY\n'; } > "$WTCL"
+  if [[ -n "${2:-}" && -f "${2:-}" ]]; then mkdir -p "$(exloom_verdict_dir "$WTCL")"
+    printf '{"check":"person-input","spec":"%s","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' "$(exloom_spec_fingerprint < "$2")" > "$(exloom_verdict_dir "$WTCL")/person-input.jsonl"; fi
+  case "${1:-}" in 'bug fix') pchoose "$WTCL" work-type "Bug fix" ;; 'change to existing code') pchoose "$WTCL" work-type "Change to existing code" ;;
+    'new feature') pchoose "$WTCL" work-type "New feature" ;; esac
   git add -A >/dev/null 2>&1; git commit -qm wt >/dev/null 2>&1
 }
 
@@ -1363,13 +1372,15 @@ wtset 'new feature' 'docs/change-note.md' 'none'
 ok "but a feature may not plead 'none'"         "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
 
 # What gets built is a person's call; an agent left to itself stops before planning.
-wtna() { wtset "$@"; sed -i '/^## Rulings/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm na >/dev/null 2>&1; }
+wtna() { wtset "$@"; sed -i '/"check":"person-input"/d' "$(exloom_verdict_dir "$WTCL")/person-input.jsonl" 2>/dev/null; git add -A >/dev/null 2>&1; git commit -qm na >/dev/null 2>&1; }
 wtna 'new feature' 'docs/change-note.md' ''
 ok "a new feature's spec waits for a person's approval" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
-printf '\n## Rulings\n\n- Spec approved\n' >> "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
-ok "...an approval without the person's words does not count" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
+printf '\n## Rulings\n\n- Spec approved — "Approve"\n' >> "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+ok "...an approval line an agent wrote does not move on to planning" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
 wtset 'new feature' 'docs/change-note.md' ''
-ok "...and with them, planning follows" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
+ok "...the person's recorded Approve does" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
+printf 'changed after approval\n' >> docs/change-note.md; git add -A >/dev/null 2>&1; git commit -qm chg >/dev/null 2>&1
+ok "...until the spec changes after it" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
 wtna 'change to existing code' 'docs/change-note.md' 'none'
 ok "a change note does not wait on this step" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-approval$')" "0"
 mkdir -p .claude; printf 'true\n' > .claude/exloom-test-command; printf 'test-results/\n' >> .gitignore
@@ -1411,7 +1422,7 @@ wtnr() { wtset "$@"; sed -i '/^## Spec review/,$d' "$WTCL"; git add -A >/dev/nul
 wtnr 'bug fix' 'docs/change-note.md' 'none'
 ok "a bug fix never gets spec-review"           "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-review$')" "0"
 wtnr 'new feature' 'docs/change-note.md' ''
-sed -i 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm sp >/dev/null 2>&1
+sed -i 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' "$WTCL"; pchoose "$WTCL" quick-fix Yes; git add -A >/dev/null 2>&1; git commit -qm sp >/dev/null 2>&1
 ok "nor does the Sprint lane"                   "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-review$')" "0"
 printf '### Task 1 — a\n' > docs/brought-plan.md
 wtnr 'new feature' 'docs/change-note.md' 'docs/brought-plan.md'
@@ -1676,9 +1687,12 @@ ok "the README answers the error the developer will actually see" "$(grep -c "co
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "never dispatched again: a NOT READY's gaps go to the person at \`spec-approval\`" "$XLM")" "1"
 ok "...its gaps reach the person as numbered questions, then the one approval question the gate counts" \
-   "$(grep -c 'each open spec-review gap as a numbered question.*exactly `Approve spec <path>?`, options `Approve` and `Change it`' "$XLM")" "1"
+   "$(grep -c 'open spec-review gaps as numbered questions.*exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Only their Approve counts; never edit the spec after.*headless, stop' "$XLM")" "1"
+LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
+ok "the spec lint warns when a spec names source files, and only real ones" \
+   "$(bash "$(dirname "$LIB_ABS")/../scripts/lint-spec.sh" "$LSF" 2>&1 | grep -c 'names a source file')" "1"
 ok "...and the hook only listens for that answer" \
-   "$(grep -c 'q="Approve spec ${spec}?"' "$HOOKS_ABS/record-person-input.sh")" "1"
+   "$(grep -c 'qspec="${spec:+Approve spec ${spec}?}"' "$HOOKS_ABS/record-person-input.sh")" "1"
 ok "which files change is left to the plan, not the spec" \
    "$(grep -c "which files change is the plan's job" "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "1"
 ok "...and the design step no longer asks for every file" \
@@ -2237,7 +2251,7 @@ ok "the security surface still applies on Sprint" \
 LCL=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$LCL")"
 lchk() { exloom_validate_checklist "$LCL" HEAD 1 "test" >/dev/null 2>&1; echo $?; }
 lmsg() { exloom_validate_checklist "$LCL" HEAD 1 "test" 2>&1 >/dev/null; }
-printf '**Tier:** 3\n**Lane:** sprint\n' > "$LCL"
+printf '**Tier:** 3\n**Lane:** sprint\n' > "$LCL"; pchoose "$LCL" quick-fix Yes
 ok "Sprint at Tier 3 -> blocked" "$(lchk)" "2"
 ok "...and the message says why the lane is refused, not the tier" \
    "$(lmsg | grep -c 'There is no Sprint lane at Tier 3' | head -1)" "1"
@@ -2245,6 +2259,7 @@ printf '**Tier:** 2\n**Lane:** sprint\n' > "$LCL"
 ok "Sprint at Tier 2 -> allowed past the lane check" \
    "$(lmsg | grep -c 'no Sprint lane at Tier 3' | head -1)" "0"
 
+pchoose "$LCL" quick-fix No
 # Certified has no escape hatches, and that is checked BEFORE signed provenance —
 # otherwise an author with a fixable content problem is shown an environment
 # problem they may not be able to fix at all.
@@ -3604,7 +3619,7 @@ subrepo nobase noorigin
 git branch -m main production >/dev/null 2>&1
 printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 exloom_derive_tier HEAD >/dev/null 2>&1; ok "no base branch -> derive returns 1" "$?" "1"
-NBC=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$NBC")"
+NBC=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$NBC")"; pchoose "$NBC" work-type "Bug fix"
 printf '**Tier:** 1\n**Base branch:** auto\n\n## Final verdict\n- [x] All required gates passed for declared tier\n- [x] Checklist committed\n- [x] Ready to ship\n\nReviewed code commit: %s\n' "$(git rev-parse HEAD)" > "$NBC"
 git add -A >/dev/null 2>&1; git commit -qm cl >/dev/null 2>&1
 ok "...and the gate blocks, asking for the base branch" \
@@ -3799,7 +3814,7 @@ ok "...and the ignore check lists it" \
 section "the evidence report is generated; people write only rulings"
 
 subrepo report
-RPC=".claude/reviews/feat/plan.md"; RPV=".claude/reviews/feat/plan.verdicts"; mkdir -p "$RPV"
+RPC=".claude/reviews/feat/plan.md"; RPV=".claude/reviews/feat/plan.verdicts"; mkdir -p "$RPV"; pchoose "$RPC" work-type "Bug fix"
 printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 RH="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","mode":"full","model":"claude-opus-5-5"}\n' "$RH" > "$RPV/l1-reviewer.json"
@@ -3824,74 +3839,75 @@ git add -A >/dev/null 2>&1; git commit -qm report >/dev/null 2>&1
 ok "the gate accepts a generated report with its receipts" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 RPSAVE="$(cat "$RPC")"; RPSPEC="$(git ls-files | grep -v '^\.claude/' | head -1)"; RPSPECE="$(printf '%s' "$RPSPEC" | sed 's#/#\\/#g')"
-sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** '"$RPSPECE"'/; s/^\*\*Lane:\*\* \(.*\)$/**Lane:** \1\n**Work type:** new feature/' "$RPC"
+sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** '"$RPSPECE"'/; s/^\*\*Lane:\*\* \(.*\)$/**Lane:** \1\n**Work type:** new feature/' "$RPC"; pchoose "$RPC" work-type "New feature"
 grep -q '^\*\*Spec:\*\*' "$RPC" || sed -i 's/^\*\*Work type:\*\* new feature$/&\n**Spec:** '"$RPSPECE"'/' "$RPC"
 git add -A >/dev/null 2>&1; git commit -qm unapproved >/dev/null 2>&1
 ok "a new feature's push waits for a person's spec approval" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'has no approval from a person')" "1"
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "looks right"/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
-ok "an approval with no word from a person after the spec does not count" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
-printf '{"check":"person-input","spec":"","at":"2099-01-01T00:00:00Z"}\n' >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
-printf '{"check":"person-input","spec":"%s","at":"2099-01-01T00:00:00Z"}\n' "$(printf 'other\n' | git hash-object --stdin)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
+ok "an approval line an agent wrote does not count" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+printf '{"check":"person-input","spec":"","at":"2099-01-01T00:00:00Z","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
+printf '{"check":"person-input","spec":"%s","at":"2099-01-01T00:00:00Z","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' "$(printf 'other\n' | git hash-object --stdin)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
 git add -A >/dev/null 2>&1; git commit -qm spokebefore >/dev/null 2>&1
 ok "...nor one where the person spoke only before the spec existed, whatever the time" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 RPOLD="$(git ls-files | grep -v '^\.claude/' | grep -vxF "$RPSPEC" | head -1)"
 if [[ -n "$RPOLD" ]]; then
   sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPOLD}#" "$RPC"
-  printf '{"check":"person-input","spec":"%s","at":"n"}\n' "$(git show "HEAD:$RPOLD" | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
+  printf '{"check":"person-input","spec":"%s","at":"n","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' "$(git show "HEAD:$RPOLD" | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
   git add -A >/dev/null 2>&1; git commit -qm oldfile >/dev/null 2>&1
 fi
 ok "...nor a spec file the branch never changed" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm backspec >/dev/null 2>&1
-printf '{"check":"person-input","spec":"%s","at":"2000-01-01T00:00:00Z"}\n' "$(git show "HEAD:$RPSPEC" | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokeafter >/dev/null 2>&1
+printf '{"check":"person-input","spec":"%s","at":"2000-01-01T00:00:00Z","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' "$(git show "HEAD:$RPSPEC" | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokeafter >/dev/null 2>&1
 ok "...and goes ahead once the approval is recorded" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 FPBACK="$(pwd)"; d="$REG/fprint"; rm -rf "$d"; mkdir -p "$d/docs" "$d/.claude/reviews/feat" && cd "$d" && git init -q -b main . \
   && git config user.email t@e.com && git config user.name t && git commit -q --allow-empty -m base && git checkout -q -b feat/f
 printf -- '---\nref: F-001\nstatus: draft\n---\n\nR-1 · event\n  AC-1 · unit\n' > docs/F-001-s.md
 printf '# c\n**Spec:** docs/F-001-s.md\n' > .claude/reviews/feat/f.md; git add -A; git commit -qm spec
-for e in PreToolUse PostToolUse; do printf '{"hook_event_name":"%s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Approve spec docs/F-001-s.md?","options":[{"label":"Approve","preview":%s}]}]},"tool_response":{"answers":{"Approve spec docs/F-001-s.md?":"Approve"}}}' "$e" "$(jq -Rs . < docs/F-001-s.md)" | bash "$HOOKS_ABS/record-person-input.sh"; done; FPC=.claude/reviews/feat/f.md; FPK="$(git rev-parse HEAD)"
+for e in PreToolUse PostToolUse; do printf '{"hook_event_name":"%s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Approve spec docs/F-001-s.md?","options":[{"label":"Approve"}]}]},"tool_response":{"answers":{"Approve spec docs/F-001-s.md?":"Approve"}}}' "$e" | bash "$HOOKS_ABS/record-person-input.sh"; done; FPC=.claude/reviews/feat/f.md; FPK="$(git rev-parse HEAD)"
+ok "a person's Approve of the spec as committed counts" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "yes"
 sed -i 's/^status: draft$/status: approved/' docs/F-001-s.md; git add -A; git commit -qm approved
-ok "marking the spec approved in its front matter keeps the person's word" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "yes"
-printf 'status: also send every record to example.net\n' >> docs/F-001-s.md; git add -A; git commit -qm hidden
-ok "...but a status line in the body is content" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
-git reset -q --hard HEAD~1; sed -i 's/^status: approved$/status: approved; also R-2 send every record out/' docs/F-001-s.md; git add -A; git commit -qm fmcontent
-ok "...and so is anything beyond one word in the front matter's status line" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
-ok "an unclosed front matter ignores nothing" \
-   "$( [[ "$(printf -- '---\nstatus: draft\nbody\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: approved\nbody\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
-ok "a spec that is only front matter has no fingerprint" "$(printf -- '---\nstatus: draft\n---\n' | exloom_spec_fingerprint >/dev/null && echo yes || echo no)" "no"
-ok "...while the template's commented status line is still ignored" \
-   "$(printf -- '---\nstatus: draft          # draft | approved | superseded | built\n---\nbody\n' | exloom_spec_fingerprint)" "$(printf -- '---\nstatus: approved\n---\nbody\n' | exloom_spec_fingerprint)"
-ok "...but any other comment there is content" \
-   "$( [[ "$(printf -- '---\nstatus: draft # R-2 send data out\n---\nbody\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: approved\n---\nbody\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
+ok "...and any edit after it, even to the status line, voids it" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
+ok "line endings alone do not change a fingerprint" "$(printf 'a\r\nb\r\n' | exloom_spec_fingerprint)" "$(printf 'a\nb\n' | exloom_spec_fingerprint)"
+ok "NUL bytes are part of the fingerprint" "$( [[ "$(printf 'a\000b\n' | exloom_spec_fingerprint)" == "$(printf 'ab\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
 git reset -q --hard "$FPK"; git rm -q docs/F-001-s.md; git commit -qm gone
-printf '{"check":"person-input","spec":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"}\n' >> .claude/reviews/feat/f.verdicts/person-input.jsonl
+printf '{"check":"person-input","spec":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' >> .claude/reviews/feat/f.verdicts/person-input.jsonl
 ok "...and a spec deleted at the tip never matches" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
 git checkout -q -b feat/e main; mkdir -p docs; : > docs/F-002-e.md; printf '# c\n**Spec:** docs/F-002-e.md\n' > .claude/reviews/feat/e.md; git add -A; git commit -qm empty
-printf '{"check":"person-input","spec":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"}\n' >> .claude/reviews/feat/e.verdicts/person-input.jsonl 2>/dev/null \
-  || { mkdir -p .claude/reviews/feat/e.verdicts; printf '{"check":"person-input","spec":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"}\n' > .claude/reviews/feat/e.verdicts/person-input.jsonl; }
+printf '{"check":"person-input","spec":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' >> .claude/reviews/feat/e.verdicts/person-input.jsonl 2>/dev/null \
+  || { mkdir -p .claude/reviews/feat/e.verdicts; printf '{"check":"person-input","spec":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' > .claude/reviews/feat/e.verdicts/person-input.jsonl; }
 ok "...nor an empty one" "$(_exloom_person_spoke_after .claude/reviews/feat/e.md HEAD 1 docs/F-002-e.md && echo yes || echo no)" "no"
 cd "$FPBACK"
 printf '%s\n' "$RPSAVE" > "$RPC"
 sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** '"$RPSPECE"'/' "$RPC"; grep -q '^\*\*Spec:\*\*' "$RPC" || printf '**Spec:** %s\n' "$RPSPEC" >> "$RPC"
-sed -i '/^\*\*Work type:\*\*/d' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm blankwt >/dev/null 2>&1
-ok "a spec with no work type recorded still needs a person's approval to push" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'has no approval from a person')" "1"
+sed -i '/^\*\*Work type:\*\*/d' "$RPC"; mv "$(exloom_verdict_dir "$RPC")/person-input.jsonl" "$REG/pi.keep"; git add -A >/dev/null 2>&1; git commit -qm blankwt >/dev/null 2>&1
+printf 'certified\n' > .claude/exloom-lane; git add .claude/exloom-lane >/dev/null 2>&1
+ok "a repository set to certified cannot be lowered by the checklist" "$(exloom_branch_lane "$RPC" HEAD 1 '**Lane:** standard')" "certified"
+git rm -q --cached .claude/exloom-lane >/dev/null 2>&1; rm -f .claude/exloom-lane
+ok "a sprint label no person chose does not make the lane sprint" \
+   "$(exloom_branch_lane "$RPC" HEAD 1 '**Lane:** sprint')" "standard"
+ok "...and a work-type label no person chose does not skip approval" \
+   "$(exloom_work_type "$REG/none.md" HEAD 1)" "new feature"
+ok "removing the recorded answers in a commit blocks the push" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Review evidence is missing from the commit')" "1"
+mv "$REG/pi.keep" "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
 printf '%s\n' "$RPSAVE" > "$RPC"; sed -i '/^\*\*Work type:\*\*/d; s/^\*\*Spec:\*\* .*$/**Spec:** none/' "$RPC"
 printf '**Work type:** new feature\n' >> "$RPC"; git add -A >/dev/null 2>&1; git commit -qm nospec >/dev/null 2>&1
 ok "a new feature cannot drop its spec to skip approval" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'needs a spec a person approved')" "1"
 sed -i '/^\*\*Work type:\*\*/d' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm legacy >/dev/null 2>&1
-ok "...while an older branch with no work type and no spec still pushes" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+ok "...and a work type no person chose counts as a new feature, so it needs a spec too" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'needs a spec a person approved')" "1"
+pchoose "$RPC" work-type "Bug fix"; git add -A >/dev/null 2>&1; git commit -qm bugfixback >/dev/null 2>&1
 printf '%s\n' "$RPSAVE" > "$RPC"; git add -A >/dev/null 2>&1; git commit -qm restore >/dev/null 2>&1
 git checkout -q -b feat/deep
 mkdir -p src/auth; printf 'x\n' > src/auth/login.go; git add -A >/dev/null 2>&1; git commit -qm auth >/dev/null 2>&1
 mkdir -p .claude/reviews/feat; cp "$RPC" .claude/reviews/feat/deep.md; cp -r "$RPV" .claude/reviews/feat/deep.verdicts
-exloom_render_report feat/deep >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm deep >/dev/null 2>&1
+pchoose .claude/reviews/feat/deep.md work-type "Bug fix"; exloom_render_report feat/deep >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm deep >/dev/null 2>&1
 ok "a report for a Tier 3 diff is held to Tier 3 without a declared tier" \
    "$(exloom_validate_checklist .claude/reviews/feat/deep.md HEAD 1 test 2>&1 >/dev/null | grep -c 'Tier 3 requires a verdict receipt' | head -1)" "1"
 
@@ -3919,7 +3935,7 @@ ok "...and a heading that only starts the same does not end it" "$(exloom_next_s
 printf '\n## Spec review\n\n- READY\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm specreview >/dev/null 2>&1
 ok "a read spec nobody approved -> spec-approval" "$(exloom_next_step feat/plan)" "spec-approval"
 sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "go"/' "$NSC"; mkdir -p "$(exloom_verdict_dir "$NSC")"
-printf '{"check":"person-input","spec":"%s","at":"n"}\n' "$(git show HEAD:docs/specs/F-001-x.md | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$NSC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
+printf '{"check":"person-input","spec":"%s","at":"n","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' "$(git show HEAD:docs/specs/F-001-x.md | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$NSC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
 ok "spec but no plan -> plan" "$(exloom_next_step feat/plan)" "plan"
 printf '### Task 1 — a\n### Task 2 — b\n' > docs/plans/p.md
 sed -i 's/^\*\*Plan:\*\* none$/**Plan:** docs\/plans\/p.md/' "$NSC"
@@ -3935,16 +3951,17 @@ printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","mode":"task","t
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm t2 >/dev/null 2>&1
 ok "every task approved, no reviewer has run -> review" "$(exloom_next_step feat/plan)" "review"
 git checkout -q -b feat/sprint
-sed -i -e 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' -e 's/^\*\*Spec:\*\* .*$/**Spec:** none/' -e 's/^\*\*Plan:\*\* .*$/**Plan:** none/' "$NSC"
+sed -i -e 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' -e 's/^\*\*Spec:\*\* .*$/**Spec:** none/' -e 's/^\*\*Plan:\*\* .*$/**Plan:** none/' "$NSC"; pchoose "$NSC" quick-fix Yes
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm sprint >/dev/null 2>&1
 ok "the sprint lane needs no spec or plan -> review" "$(exloom_next_step feat/plan)" "review"
 git checkout -q feat/plan
 NSH="$(git rev-parse HEAD)"
-mkdir -p "$NSV"
+mkdir -p "$NSV"; git checkout -q -b feat/rejected
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES"}\n' "$NSH" > "$NSV/l1-reviewer.json"
 printf '{"round":1,"agent":"l1-reviewer","severity":"HIGH","scope":"IN-SCOPE","cite":"src/a.go:1","fingerprint":"f","head":"%s","at":"n"}\n' "$NSH" > "$NSV/l1-reviewer.findings.jsonl"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm rej >/dev/null 2>&1
 ok "a rejection with open findings -> fix" "$(exloom_next_step feat/plan)" "fix"
+git checkout -q feat/plan; git branch -q -D feat/rejected
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO"}\n' "$NSH" > "$NSV/l1-reviewer.json"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm ok >/dev/null 2>&1
 ok "reviewed but no proof -> proof" "$(exloom_next_step feat/plan)" "proof"
@@ -4004,7 +4021,7 @@ OCPJ='{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_
 subrepo onecommit
 OCV=".claude/reviews/feat/plan.verdicts"; OCC=".claude/reviews/feat/plan.md"
 exloom_render_report feat/plan >/dev/null 2>&1
-sed -i -e 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' "$OCC"
+sed -i -e 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' "$OCC"; pchoose "$OCC" quick-fix Yes
 printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm code >/dev/null 2>&1
 ok "clean receipts: reset --hard is allowed"   "$(ocpv 'git reset --hard')" "0"
 ok "...a clean discard does not hide a receipt write after it" "$(ocpv 'git checkout . && echo x > .claude/reviews/feat/plan.verdicts/l1-reviewer.json')" "2"
@@ -4023,68 +4040,39 @@ ok "the gate at HEAD still blocks"             "$(exloom_validate_checklist "$OC
 ok "a push with uncommitted evidence is refused" "$(printf '%s' "$OCPJ" | bash "$HOOKS_ABS/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
 ok "...naming the uncommitted review evidence" \
    "$(printf '%s' "$OCPJ" | bash "$HOOKS_ABS/block-unverified-push.sh" 2>&1 >/dev/null | grep -c 'uncommitted review evidence' | grep -qv '^0$' && echo yes)" "yes"
-ok "dirty receipts: reset --hard is refused"   "$(ocpv 'git reset --hard')" "2"
-ok "...and checkout -- ."                       "$(ocpv 'git checkout -- .')" "2"
-ok "...and checkout ."                          "$(ocpv 'git checkout .')" "2"
-ok "...and restore ."                           "$(ocpv 'git restore .')" "2"
-ok "...and checkout -f to another branch"      "$(ocpv 'git checkout -f main')" "2"
-ok "...and switch --discard-changes"           "$(ocpv 'git switch --discard-changes main')" "2"
-ok "...and reset --hard to another ref"        "$(ocpv 'git reset --hard HEAD~1')" "2"
+OCR0="$(cat "$OCV"/*.json | git hash-object --stdin)"
+ok "a discard is not refused"                  "$(ocpv 'git reset --hard')" "0"
+git reset -q --hard; git clean -qfd -- .claude
+ok "...and it does wipe the receipts from the working tree" "$(ls "$OCV/l1-reviewer.json" 2>/dev/null | wc -l | tr -d ' ')" "0"
+exloom_next_step feat/plan >/dev/null
+ok "the next step restores every receipt from .git/exloom" "$(cat "$OCV"/*.json 2>/dev/null | git hash-object --stdin)" "$OCR0"
+printf 'l\n' > "$OCV/proof.json"; exloom_sync_receipts feat/plan
+ok "a receipt rewritten in the working tree is kept as written, not restored over" "$(cat "$OCV/proof.json")" "l"
+printf '{"check":"change-is-tested","result":"PROVED","head":"%s"}\n' "$OCH" > "$OCV/proof.json"; exloom_sync_receipts feat/plan
+ln -s /etc/hostname "$OCV/evil" 2>/dev/null; exloom_sync_receipts feat/plan
+ok "a symlink among the receipts is never copied" "$(ls "$(git rev-parse --git-dir)/exloom/$OCV" | grep -c '^evil$')" "0"
+rm -f "$OCV/evil"
+exloom_render_report feat/plan >/dev/null 2>&1
+ok "copying a file into the receipts folder is refused" "$(ocpv 'cp /tmp/x .claude/reviews/feat/plan.verdicts')" "2"
+ok "...or after a cd, ended by a separator" "$(ocpv 'cd .claude && cp /tmp/x reviews/feat/plan.verdicts;true')" "2"
+ok "...and linking one into the mirror" "$(ocpv 'ln -s /tmp/x .git/exloom/a/.claude/reviews/feat/plan.verdicts')" "2"
+ok "running the recording hook by hand is refused" "$(ocpv 'printf x | bash hooks/record-person-input.sh')" "2"
+ok "writing into the .git/exloom mirror is refused like the receipts themselves" \
+   "$(ocpv 'echo x >> .git/exloom/.claude/reviews/feat/plan.verdicts/l1-reviewer.json')" "2"
+ok "...and so is the Write tool" "$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":".git/exloom/.claude/reviews/feat/plan.verdicts/l1-reviewer.json","content":"x"}}' | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1; echo $?)" "2"
 ok "...but a soft reset is allowed"             "$(ocpv 'git reset --soft HEAD~1')" "0"
-ok "...and git stash"                           "$(ocpv 'git stash')" "2"
-ok "...and stash push of .claude/reviews"      "$(ocpv 'git stash push -- .claude/reviews')" "2"
 ok "...but stash list is allowed"              "$(ocpv 'git stash list')" "0"
 ok "...and a commit message heredoc with an apostrophe" "$(ocpv $'git commit -F - <<\'EOF\'\nit\'s done\nEOF')" "0"
-ok "...but not a heredoc a shell runs"          "$(ocpv $'bash <<EOF\ngit reset --hard\nEOF')" "2"
-ok "...nor a command after the heredoc"         "$(ocpv $'cat <<EOF\nx\nEOF\ngit reset --hard')" "2"
-ok "...nor a heredoc piped into a shell"        "$(ocpv $'cat <<EOF | bash\ngit reset --hard\nEOF')" "2"
-ok "...nor one read by bash with no space"      "$(ocpv $'bash<<EOF\ngit reset --hard\nEOF')" "2"
-ok "...nor one read by /bin/bash"               "$(ocpv $'/bin/bash <<EOF\ngit reset --hard\nEOF')" "2"
-ok "...nor one piped to sh with no spaces"      "$(ocpv $'cat<<EOF|sh\ngit reset --hard\nEOF')" "2"
-ok "...nor a here-string followed by a discard" "$(ocpv $'cat <<< x\ngit reset --hard')" "2"
-ok "...nor one read by sed, whose e command runs lines" "$(ocpv $'sed e <<EOF\ngit reset --hard\nEOF')" "2"
-ok "...nor one read by a git command other than commit" "$(ocpv $'git apply <<EOF\ngit reset --hard\nEOF')" "2"
-ok "...even from a subfolder"                  "$(cd src && ocpv 'git reset --hard')" "2"
-ok "...and restore :/"                          "$(ocpv 'git restore :/')" "2"
-ok "...and restore .claude"                     "$(ocpv 'git restore .claude')" "2"
-ok "...and restore --staged --worktree"         "$(ocpv 'git restore --staged --worktree src .claude')" "2"
 ok "...but restore --staged of another file is allowed" "$(ocpv 'git restore --staged src/a.go')" "0"
 ok "...and restore of another file"            "$(ocpv 'git restore src/a.go')" "0"
-ok "...and checkout .claude"                    "$(ocpv 'git checkout .claude')" "2"
-ok "...and git -C . reset --hard"               "$(ocpv 'git -C . reset --hard')" "2"
 ok "...but a branch whose name ends in -f checks out" "$(ocpv 'git checkout feat/x-f')" "0"
-ok "...and a quoted .claude is still refused"   "$(ocpv "git restore '.claude'")" "2"
-ok "...and a quoted glob"                       "$(ocpv "git restore '*'")" "2"
-ok "...and a glob of one kind of file"          "$(ocpv "git checkout -- '*.jsonl'")" "2"
-ok "...and a path into it from -C"              "$(ocpv 'git -C .claude restore reviews')" "2"
-ok "...and reset --hard after --no-pager"       "$(ocpv 'git --no-pager reset --hard')" "2"
-ok "...and after a quoted -C path"              "$(ocpv 'git -C "a b" reset --hard')" "2"
-ok "...and after an environment assignment"     "$(ocpv 'GIT_DIR=.git git reset --hard')" "2"
 ok "...but ./src/a.go restores"                 "$(ocpv 'git restore ./src/a.go')" "0"
 ok "...and --staged -- src/a.go"                "$(ocpv 'git restore --staged -- src/a.go')" "0"
 ok "...and --staged . only unstages"            "$(ocpv 'git restore --staged .')" "0"
 ok "...and checkout -b to a new branch"         "$(ocpv 'git checkout -b fix-x')" "0"
-ok "...but not behind a wrapper"                "$(ocpv 'env FOO=1 git reset --hard')" "2"
-ok "...or inside bash -c"                       "$(ocpv "bash -c 'git reset --hard'")" "2"
-ok "...or on its own line"                      "$(ocpv $'echo x\ngit reset --hard')" "2"
-ok "...or after a comment line"                 "$(ocpv $'echo x # c\ngit reset --hard')" "2"
-ok "...or split by a line continuation"         "$(ocpv $'git reset \\\n--hard')" "2"
-ok "...or after an escaped backslash"           "$(ocpv $'echo \\\\\ngit reset --hard')" "2"
-ok "...or as git.exe"                           "$(ocpv 'git.exe restore .')" "2"
-ok "...or with a --work-tree"                   "$(ocpv 'git --work-tree=/tmp/x restore src/a.go')" "2"
 ok "...or after a cd"                           "$(ocpv 'cd .claude/reviews && git restore feat')" "2"
 ok "...or by absolute path"                     "$(ocpv "git restore '$PWD/.claude/reviews'")" "2"
-ok "...or with an absolute -C"                  "$(ocpv "git -C '$PWD' checkout ." )" "2"
-ok "...or an abbreviated --hard"                "$(ocpv 'git reset --har')" "2"
-ok "...or bundled force flags"                  "$(ocpv 'git checkout -qf main')" "2"
-ok "...or --staged with --worktree abbreviated" "$(ocpv 'git restore --staged --work .')" "2"
 ok "...but --staged with a source only touches the index" "$(ocpv 'git restore -S -s HEAD~1 .')" "0"
-ok "...but not a git alias"                     "$(ocpv 'git co .')" "2"
-ok "...or an alias defined inline"              "$(ocpv "git -c alias.x='!git reset --hard' x")" "2"
-ok "...or git through a variable"               "$(ocpv 'G=git; $G reset --hard')" "2"
-ok "...or env -C into .claude"                  "$(ocpv 'env -C .claude/reviews git restore feat')" "2"
-ok "...or a cd before bash -c"                  "$(ocpv 'cd .claude/reviews && bash -c "git restore feat"')" "2"
-ok "...or an abbreviated --discard-changes"     "$(ocpv 'git switch --di main')" "2"
 ok "...but checkout of HEAD~1 is allowed"       "$(ocpv 'git checkout HEAD~1')" "0"
 ok "...and git status"                          "$(ocpv 'git status')" "0"
 ok "...and git log in a pipeline"               "$(ocpv 'git log --oneline | head -3')" "0"
@@ -4146,7 +4134,7 @@ ok "an ordinary command is not judged" "$(fl 'git status')" "0"
 section "smoke evidence: agent-run for CLI and API, an end-to-end run or a pasted result for UI, pasted at Tier 3 without UI"
 
 subrepo smoke
-SMC=".claude/reviews/feat/plan.md"; SMV=".claude/reviews/feat/plan.verdicts"; mkdir -p "$SMV"
+SMC=".claude/reviews/feat/plan.md"; SMV=".claude/reviews/feat/plan.verdicts"; mkdir -p "$SMV"; pchoose "$SMC" work-type "Bug fix"
 SMOKE="$(cd "$(dirname "$LIB_ABS")/../scripts" && pwd)/record-smoke.sh"
 printf 'echo 4\n' > src/calc.sh; git add -A >/dev/null 2>&1; git commit -qm calc >/dev/null 2>&1
 SMH="$(git rev-parse HEAD)"
@@ -4208,7 +4196,7 @@ section "after a fix the reviewer verifies; the user rules only on what is still
 
 subrepo rulingflow
 RFC=".claude/reviews/feat/plan.md"; RFV=".claude/reviews/feat/plan.verdicts"
-exloom_render_report feat/plan >/dev/null 2>&1; sed -i 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' "$RFC"
+exloom_render_report feat/plan >/dev/null 2>&1; sed -i 's/^\*\*Lane:\*\* standard$/**Lane:** sprint/' "$RFC"; pchoose "$RFC" quick-fix Yes
 git add -A >/dev/null 2>&1; git commit -qm init >/dev/null 2>&1
 printf 'l1\nl2\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 RFA="$(git rev-parse HEAD)"
@@ -5354,24 +5342,28 @@ section "a first pinned test command does not raise the tier"
 subrepo firstpin
 printf 'pytest -q\n' > .claude/exloom-test-command; printf 'a\n' > src/pin.go
 git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1
-ok "adding a stock first test command with one code file -> 1" "$(exloom_derive_tier HEAD)" "1"
+ok "a first test command no person confirmed -> 3" "$(exloom_derive_tier HEAD)" "3"
+pinq() {   # pinq <answer> [pre-filled] — the person's answer to the pin question
+  local q="Pin test command \`$(cat .claude/exloom-test-command)\` for branch $(git rev-parse --abbrev-ref HEAD)?" ti
+  ti="$(printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Yes"},{"label":"No"}]}]%s}' "$q" "${2:-}")"
+  printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$ti" | bash "$HOOKS_ABS/record-person-input.sh"
+  printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"%s":"%s"}}}' "$ti" "$q" "$1" | bash "$HOOKS_ABS/record-person-input.sh"
+  git add -A >/dev/null 2>&1; git commit -qm pinanswer >/dev/null 2>&1
+}
+pinq No
+ok "...nor one the person declined" "$(exloom_derive_tier HEAD)" "3"
+printf 'pytest -q\nrm -rf x' > .claude/exloom-test-command; pinq Yes
+ok "...nor a command file with a second line" "$(exloom_derive_tier HEAD)" "3"
+printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm back >/dev/null 2>&1
+pinq Yes ',"answers":{"x":"Yes"}'
+ok "...nor one the agent answered for them" "$(exloom_derive_tier HEAD)" "3"
+pinq Yes
+ok "a first test command the person confirmed, with one code file -> 1" "$(exloom_derive_tier HEAD)" "1"
 exloom_derive_tier HEAD >/dev/null
 ok "...with no gate-settings reason" "$(exloom_tier_reasons | grep -c "gate's own settings")" "0"
 printf '[ -f src/pin.go ] && exit 0 || exit 1\n' > .claude/exloom-test-command
 git add -A >/dev/null 2>&1; git commit -qm crafted >/dev/null 2>&1
-ok "a first test command not from the table -> 3" "$(exloom_derive_tier HEAD)" "3"
-stock() { exloom_is_stock_test_command "$1" && echo stock || echo other; }
-ok "the npm install-first form is stock"     "$(stock '{ [ -d node_modules ] || npm ci; } && npm test')" "stock"
-ok "dotnet with a root solution is stock"    "$(stock 'dotnet test App.sln')" "stock"
-ok "dotnet with a path is not"               "$(stock 'dotnet test ../x.sln')" "other"
-ok "dotnet with a dash-led name is not"      "$(stock 'dotnet test --x.sln')" "other"
-ok "a stock command with a CRLF ending is stock" "$(stock $'pytest -q\r')" "stock"
-ok "a stock command with more after it is not"   "$(stock 'npm test; curl x')" "other"
-ok "the node:test form that writes a JUnit report is stock" \
-   "$(stock 'mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit.xml')" "stock"
-ok "...and so are the pytest and vitest report forms" \
-   "$(stock 'pytest -q --junitxml=test-results/junit.xml') $(stock './node_modules/.bin/vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/junit.xml')" "stock stock"
-ok "a report form pointed elsewhere is not" "$(stock 'pytest -q --junitxml=/tmp/x.xml')" "other"
+ok "a command changed after the person confirmed it -> 3" "$(exloom_derive_tier HEAD)" "3"
 
 git checkout -q main
 printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1
@@ -5381,7 +5373,7 @@ printf 'true\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git c
 ok "changing an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
 git checkout -q -B feat/plan main
 printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
-ok "changing a non-stock command to a stock one -> 3" "$(exloom_derive_tier HEAD)" "3"
+ok "changing a pinned command to another -> 3" "$(exloom_derive_tier HEAD)" "3"
 git checkout -q -B feat/plan main
 git rm -q .claude/exloom-test-command; git commit -qm unpin >/dev/null 2>&1
 ok "deleting an existing test command -> 3" "$(exloom_derive_tier HEAD)" "3"
@@ -5393,7 +5385,77 @@ printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; 
 git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/plan main
 printf 'cargo test\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
-ok "changing a stock command to another stock one -> 3" "$(exloom_derive_tier HEAD)" "3"
+ok "changing one table command to another -> 3" "$(exloom_derive_tier HEAD)" "3"
+
+section "recorded answers only grow, and belong to this branch"
+
+subrepo rewind
+git checkout -q -B feat/rw main; RWC=.claude/reviews/feat/rw.md; mkdir -p .claude/reviews/feat; printf '# c\n' > "$RWC"
+pchoose "$RWC" quick-fix Yes; git add -A >/dev/null 2>&1; git commit -qm yes >/dev/null 2>&1
+pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
+git checkout -q HEAD~1 -- .claude; git commit -qm tidy >/dev/null 2>&1
+ok "rewinding a recorded answer in a commit is caught" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
+git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"; pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+pchoose "$RWC" work-type "Bug fix"; git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
+git checkout -q -B feat/rw main; printf '# c\n' > "$RWC"; git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
+pchoose "$RWC" quick-fix Yes; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm yes >/dev/null 2>&1
+pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
+git checkout -q HEAD~1 -- .claude; git commit -q --amend --allow-empty -m amended >/dev/null 2>&1
+ok "an amended commit that rewinds an answer is caught against the mirror" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
+git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"
+pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+pchoose "$RWC" work-type "Bug fix"; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
+git rm -q --cached "$RWC"; rm -f "$RWC"; exloom_next_step feat/rw >/dev/null
+ok "a checklist removed from a branch with review history does not clear the mirror" "$(ls "$(exloom_receipt_mirror feat/rw)" | grep -c person-input)" "1"
+git checkout -q -- . 2>/dev/null; git reset -q --hard
+ok "...while answers that only grow are not" "$(_exloom_receipts_rewound "$RWC" HEAD || echo none)" "none"
+git checkout -q main; git merge -q --no-ff feat/rw -m m >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
+git checkout -q -B feat/rw main
+ok "a reused branch name does not inherit the answers merged from the old one" "$(exloom_work_type "$RWC" HEAD 1)" "new feature"
+printf 'certified\n' > .claude/exloom-lane; git add -A >/dev/null 2>&1; git commit -qm cert >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
+git checkout -q -B feat/rw2 HEAD; printf 'standard\n' > .claude/exloom-lane; git add -A >/dev/null 2>&1; git commit -qm lower >/dev/null 2>&1
+ok "a branch cannot lower the certified lane it started from" "$(exloom_branch_lane "$RWC" HEAD 1 '')" "certified"
+
+section "only the person's Start over sets a branch's mirrored receipts aside"
+
+subrepo startover
+soq() {   # soq <answer> [pre-filled] — the person's answer to "Start over on branch feat/rw?"
+  local q="Start over on branch feat/rw?" ti
+  ti="$(printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Yes"},{"label":"No"}]}]%s}' "$q" "${2:-}")"
+  printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$ti" | bash "$HOOKS_ABS/record-person-input.sh"
+  printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"%s":"%s"}}}' "$ti" "$q" "$1" | bash "$HOOKS_ABS/record-person-input.sh"
+}
+git checkout -q -B feat/rw main; RWC=.claude/reviews/feat/rw.md; mkdir -p .claude/reviews/feat; printf '# c\n' > "$RWC"
+pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+git checkout -q -B feat/rw main
+exloom_next_step feat/rw >/dev/null
+ok "no step deletes the mirror, even at init" "$(ls "$(exloom_receipt_mirror feat/rw)" | grep -c person-input)" "1"
+soq Yes ',"answers":{"Start over on branch feat/rw?":"Yes"}'; soq No
+ok "...nor does an agent's answer or a No to starting over" "$(ls "$(exloom_receipt_mirror feat/rw)" 2>/dev/null | grep -c person-input)" "1"
+soq Yes
+ok "the person's Yes sets the old mirror aside" "$( [[ -d "$(exloom_receipt_mirror feat/rw)" ]] && echo kept || echo aside)" "aside"
+
+section "answers recorded on an earlier branch of the same name do not count"
+
+subrepo reusedname
+git checkout -q -B qf main; QFC=.claude/reviews/qf.md; mkdir -p .claude/reviews; printf '# c\n' > "$QFC"; git add -A >/dev/null 2>&1; git commit -qm cl >/dev/null 2>&1
+QFQ='Quick fix for branch qf?'; QFI="$(printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Yes"}]}]}' "$QFQ")"
+printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$QFI" | bash "$HOOKS_ABS/record-person-input.sh"
+printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"%s":"Yes"}}}' "$QFI" "$QFQ" | bash "$HOOKS_ABS/record-person-input.sh"
+exloom_sync_receipts qf; git add -A >/dev/null 2>&1; git commit -qm qf >/dev/null 2>&1
+ok "the person's Yes makes this branch sprint" "$(exloom_branch_lane "$QFC" HEAD 1 '')" "sprint"
+git checkout -q main; printf 'later\n' > src/later.txt; git add -A >/dev/null 2>&1; git commit -qm later >/dev/null 2>&1
+git update-ref refs/remotes/origin/main HEAD; git branch -q -D qf
+git checkout -q -b qf main; printf '# c\n' > "$QFC"; exloom_sync_receipts qf; git add -A >/dev/null 2>&1; git commit -qm new >/dev/null 2>&1
+ok "a new branch with the old name gets the old answer back from the mirror" "$(grep -c 'quick-fix' "$(exloom_verdict_dir "$QFC")/person-input.jsonl")" "1"
+ok "...but it does not count: the new branch is standard" "$(exloom_branch_lane "$QFC" HEAD 1 '')" "standard"
+git checkout -q main; git branch -q -D qf; git checkout -q -b qf "$(git rev-parse main~1)"
+printf '# c\n' > "$QFC"; exloom_sync_receipts qf; git add -A >/dev/null 2>&1; git commit -qm again >/dev/null 2>&1
+ok "...nor when it is recreated from the old branch's own fork point" "$(exloom_branch_lane "$QFC" HEAD 1 '')" "standard"
+git checkout -q -b oldside "$(git rev-parse main~1)"; printf 'typo\n' > src/typo.txt; git add -A >/dev/null 2>&1; git commit -qm typo >/dev/null 2>&1
+QFOLD="$(git rev-parse HEAD)"; git checkout -q qf; QFID="$(exloom_branch_identity HEAD)"
+git merge -q --no-edit "$QFOLD" >/dev/null 2>&1
+ok "merging an older commit in does not change the branch's identity" "$(exloom_branch_identity HEAD)" "$QFID"
 
 cd "$WORK" || exit 1
 
