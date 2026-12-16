@@ -3780,6 +3780,13 @@ sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** docs\/F-001-x.md/' "$RPC"; grep -q '^\*\*
 sed -i '/^\*\*Work type:\*\*/d' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm blankwt >/dev/null 2>&1
 ok "a spec with no work type recorded still needs a person's approval to push" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'has no approval from a person')" "1"
+printf '%s\n' "$RPSAVE" > "$RPC"; sed -i '/^\*\*Work type:\*\*/d; s/^\*\*Spec:\*\* .*$/**Spec:** none/' "$RPC"
+printf '**Work type:** new feature\n' >> "$RPC"; git add -A >/dev/null 2>&1; git commit -qm nospec >/dev/null 2>&1
+ok "a new feature cannot drop its spec to skip approval" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'needs a spec a person approved')" "1"
+sed -i '/^\*\*Work type:\*\*/d' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm legacy >/dev/null 2>&1
+ok "...while an older branch with no work type and no spec still pushes" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 printf '%s\n' "$RPSAVE" > "$RPC"; git add -A >/dev/null 2>&1; git commit -qm restore >/dev/null 2>&1
 git checkout -q -b feat/deep
 mkdir -p src/auth; printf 'x\n' > src/auth/login.go; git add -A >/dev/null 2>&1; git commit -qm auth >/dev/null 2>&1
