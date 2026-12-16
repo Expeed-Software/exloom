@@ -427,7 +427,7 @@ _exloom_test_command_confirmed() {   # <base> <tip>
   local want p
   want="$(MSYS_NO_PATHCONV=1 git show "$2:.claude/exloom-test-command" 2>/dev/null | exloom_spec_fingerprint)" || return 1
   for p in $(git diff --name-only "$1" "$2" -- .claude/reviews 2>/dev/null | grep '\.verdicts/person-input\.jsonl$'); do
-    MSYS_NO_PATHCONV=1 git show "$2:$p" 2>/dev/null | tr -d '\r' | grep -F "\"fork\":\"$1\"" \
+    MSYS_NO_PATHCONV=1 git show "$2:$p" 2>/dev/null | tr -d '\r' | grep -F "\"branch\":\"$(exloom_branch_identity "$2")\"" \
       | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\"" && return 0
   done
   return 1
@@ -1801,11 +1801,17 @@ exloom_spec_fingerprint() {   # exloom_spec_fingerprint [file]
   [[ -n "$h" ]] && printf '%s\n' "$h"
 }
 # A person's last recorded answer to one of exloom's questions (record-person-input.sh).
-# Recorded answers given on this branch as it now stands: lines stamped with its current fork point.
+# A branch's identity: its first commit after the fork point. A branch recreated under the same name,
+# even from the same base, gets a new one. Empty before the first commit or with no fork point.
+exloom_branch_identity() {   # <tip>
+  local fk; fk="$(exloom_fork_point "$1" 2>/dev/null)"; [[ -n "$fk" ]] || return 1
+  git rev-list --reverse "$fk..$1" 2>/dev/null | head -1
+}
+# Recorded answers given on this branch as it now stands: lines stamped with its identity.
 _exloom_person_log() {   # <checklist> <tip> <worktree 0|1>
-  local v fk; v="$(exloom_verdict_dir "$1")"; fk="$(exloom_fork_point "$2" 2>/dev/null)"
+  local v id; v="$(exloom_verdict_dir "$1")"; id="$(exloom_branch_identity "$2")"; [[ -n "$id" ]] || return 0
   { if [[ "$3" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$2:$v/person-input.jsonl"; fi; } 2>/dev/null \
-    | tr -d '\r' | grep -F "\"fork\":\"$fk\""
+    | tr -d '\r' | grep -F "\"branch\":\"$id\""
 }
 # A person's last recorded answer to one of exloom's questions (record-person-input.sh).
 _exloom_person_choice() {   # <checklist> <work-type|quick-fix> <tip> <worktree 0|1>
@@ -2382,6 +2388,11 @@ a skip on trust, so it cannot also be the lane that permits them."
 
   # What gets built is a person's call: a new feature's spec needs their Approve, recorded by record-person-input.sh.
   local sa_wtype sa_spec
+  if [[ -z "$(exloom_fork_point "$tip" 2>/dev/null)" ]]; then
+    _exloom_block "$action" "exloom cannot find the branch this one forked from, so it cannot tell which recorded answers belong to it.
+Add the base to ${checklist}, e.g. '**Base branch:** origin/production', and commit it."
+    return 2
+  fi
   sa_wtype="$(exloom_work_type "$checklist" "$tip" "$worktree")"
   local rw; rw="$(_exloom_receipts_rewound "$checklist" "$tip")" && {
     _exloom_block "$action" "Review evidence is missing from the commit: ${rw}.
