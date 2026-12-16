@@ -1799,8 +1799,12 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
 # exactly as it ships. Only the front matter's status line and line endings are ignored.
 exloom_spec_fingerprint() {
   local t
-  t="$(tr -d '\r' | awk 'NR==1 && /^---$/ {f=1; print; next} f && /^---$/ {f=0} f && !d && /^status:/ {d=1; next} {print}')"
-  [[ -n "${t//[[:space:]]/}" ]] || return 1
+  t="$(tr -d '\r' | awk '{l[NR]=$0} NR>1 && l[1]=="---" && !e && $0=="---" {e=NR}
+    END { for (i=1; i<=NR; i++) {
+            if (e && !d && i>1 && i<e && l[i] ~ /^status:[[:space:]]*[a-z-]+[[:space:]]*(#.*)?$/) { d=1; continue }
+            print l[i] } }')"
+  [[ -n "$(printf '%s\n' "$t" | awk '{l[NR]=$0} NR>1 && l[1]=="---" && !e && $0=="---" {e=NR}
+         END { for (i = e ? e+1 : 1; i<=NR; i++) print l[i] }' | tr -d '[:space:]')" ]] || return 1
   printf '%s\n' "$t" | git hash-object --stdin 2>/dev/null
 }
 _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> <worktree 0|1> <spec>

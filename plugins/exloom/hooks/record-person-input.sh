@@ -7,12 +7,10 @@ set -u
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) exit 0 ;; esac
 IN=""
 if [[ -p /dev/stdin || ! -t 0 ]]; then IFS= read -r -d '' IN || true; fi
-exloom_spec_fingerprint() {
-  local t
-  t="$(tr -d '\r' | awk 'NR==1 && /^---$/ {f=1; print; next} f && /^---$/ {f=0} f && !d && /^status:/ {d=1; next} {print}')"
-  [[ -n "${t//[[:space:]]/}" ]] || return 1
-  printf '%s\n' "$t" | git hash-object --stdin 2>/dev/null
-}
+_DIR="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_DIR" == "${BASH_SOURCE[0]}" ]] && _DIR=.
+case "$_DIR" in /*|[A-Za-z]:*) ;; *) _DIR="$PWD/$_DIR" ;; esac
+# shellcheck source=/dev/null
+. "$_DIR/lib.sh" 2>/dev/null || exit 0
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 cd "$top" 2>/dev/null || exit 0
 b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
