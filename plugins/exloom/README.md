@@ -149,7 +149,7 @@ Smoke evidence: for a CLI or API change at Tier 0–2, `/smoke-test` runs the ch
 
 Emergency bypass: `EXLOOM_REVIEW_SKIP=1` in your Claude Code session env. It is honoured unconditionally, and records itself in `.claude/reviews/<branch>.bypass.json` — commit that with the change so the bypass is findable afterwards.
 
-Runs with no one present: `EXLOOM_HEADLESS_APPROVE=1` under `env` in your own Claude Code settings lets a headless or CI run stand in for your spec approval, test-command confirmation and Tier 3 smoke confirmation. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl`, which must be committed before the push goes through, so the PR shows it. Refused on Certified branches and in strict mode.
+Runs with no one present: `EXLOOM_HEADLESS_APPROVE=1` under `env` in your user-level `~/.claude/settings.json` (never a repository's `.claude/settings*.json`, which turns it off) lets a headless or CI run stand in for your spec approval, test-command confirmation and Tier 3 smoke confirmation. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl`, which must be committed before the push goes through, so the PR shows it. Refused on Certified branches and in strict mode.
 
 ### Teaching the tier your repository's vocabulary
 
