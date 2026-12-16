@@ -55,6 +55,8 @@ In optional mode the proof uses its own auto-detected test command. Pinning one 
 | `commit` | `.claude/reviews/` has uncommitted changes | commit it alone |
 | `commit-work` | real work is uncommitted. Untracked tool scratch — `node_modules/`, `.gradle/`, `.playwright-mcp/` and a dozen more — is passed over and named, never committed for you | commit it |
 | `spec` | a feature or a change needs one | `exloom:brainstorming`, then `exloom:spec-reviewer` once on Standard and Certified. Its verdict is advice: it gates nothing and counts as no review round |
+| `spec-review` | a spec you brought has not been read; one in another format is converted first, and you choose whether it replaces the original | the `spec` step's lint and `exloom:spec-reviewer` |
+| `spec-approval` | a new feature's spec has no approval from a person | you approve it or say what to change; your words go under `## Rulings`. An agent with no one to ask stops here |
 | `plan` | a multi-task change needs one | `exloom:planning-for-handoff` |
 | `build` | tasks remain | `exloom:executing-handoff-plans`, then `scripts/fast-check.sh` after each task — compile, lint and the tests it touched, under a minute, warning only |
 | `review` | a reviewer has not covered this commit | `/review-complete` dispatches them. A reviewer is always a fresh dispatch; resuming one is refused |

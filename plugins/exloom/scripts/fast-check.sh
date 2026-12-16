@@ -36,6 +36,9 @@ if [[ -z "$FASTCMD" ]]; then
   elif [[ -f go.mod ]]; then FASTCMD="go build ./..."
   elif [[ -f Cargo.toml ]]; then FASTCMD="cargo check"
   elif [[ -f pyproject.toml || -f setup.cfg ]]; then FASTCMD="python3 -m compileall -q ."
+  elif [[ -f package.json ]] && command -v node >/dev/null 2>&1; then
+    FASTCMD='for f in $(git diff --name-only HEAD~1 HEAD -- "*.js" "*.cjs" "*.mjs"); do [ -f "$f" ] || continue; node --check "$f" || exit 1; done; t=$(git diff --name-only HEAD~1 HEAD -- "*.test.js" "*.test.cjs" "*.test.mjs" "test/*.js" | while read -r f; do [ -f "$f" ] && echo "$f"; done); [ -z "$t" ] || node --test $t'
+
   fi
 fi
 
