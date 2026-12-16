@@ -722,7 +722,10 @@ ok "an agent cannot write the person-input log" \
   "$(deny '{"tool_name":"Bash","tool_input":{"command":"echo {} >> .claude/reviews/feat/x.verdicts/person-input.jsonl"}}')" "2"
 PIBACK="$(pwd)"; d="$REG/pinput"; rm -rf "$d"; mkdir -p "$d/.claude/reviews/feat" && cd "$d" && git init -q -b feat/p . \
   && git config user.email t@e.com && git config user.name t && git commit -q --allow-empty -m base
-apqi() { printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Approve"},{"label":"Change it"}]}]%s}' "$1" "${2:-}"; }
+apqi() {   # apqi <question> [extra input JSON] [preview text, default docs/s.md as it is now]
+  local pv; pv="$(if [[ $# -ge 3 ]]; then printf '%s' "$3"; else cat docs/s.md 2>/dev/null; fi | jq -Rs .)"
+  printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Approve","preview":%s},{"label":"Change it"}]}]%s}' "$1" "$pv" "${2:-}"
+}
 apq() {   # apq <question> <answer> [asked-question] — runs the dialog's Pre then Post hook
   local asked="${3:-$1}"
   printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$(apqi "$asked")" | bash "$HOOKS_ABS/record-person-input.sh"
@@ -741,12 +744,18 @@ printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_inpu
 printf 'spec swapped while the dialog was open\n' > docs/s.md
 printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"Approve spec docs/s.md?":"Approve"}}}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh"
 printf 'spec v1\n' > docs/s.md
-ok "typed words, an answer to a question never asked, a pre-filled answer, a spec swapped mid-dialog, or any other answer are not an approval" "$(cat .claude/reviews/feat/p.verdicts/person-input.jsonl 2>/dev/null | grep -c .)" "0"
+for e in PreToolUse PostToolUse; do printf '{"hook_event_name":"%s","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"Approve spec docs/s.md?":"Approve"}}}' "$e" "$(apqi 'Approve spec docs/s.md?' '' 'a different spec than the file')" | bash "$HOOKS_ABS/record-person-input.sh"; done
+ok "typed words, an answer to a question never asked, a pre-filled answer, a spec swapped mid-dialog, a preview that is not the spec, or any other answer are not an approval" "$(cat .claude/reviews/feat/p.verdicts/person-input.jsonl 2>/dev/null | grep -c .)" "0"
 apq 'Approve spec docs/s.md?' Approve
 ok "Approve to the spec's own question logs the spec as it stood, and nothing typed" \
    "$(grep -c "\"spec\":\"$(exloom_spec_fingerprint < docs/s.md)\"" .claude/reviews/feat/p.verdicts/person-input.jsonl)" "1"
+mkdir -p nopy; printf '#!/bin/sh\nexit 1\n' > nopy/python3; chmod +x nopy/python3
+PATH="$PWD/nopy:$PATH" apq 'Approve spec docs/s.md?' Approve
+ok "...and with no working python3, jq reads the dialog the same way" "$(grep -c . .claude/reviews/feat/p.verdicts/person-input.jsonl)" "2"
+PATH="$PWD/nopy:$PATH" apq 'Approve spec docs/s.md?' Approve 'Proceed?'
+ok "...including refusing a question never asked" "$(grep -c . .claude/reviews/feat/p.verdicts/person-input.jsonl)" "2"
 CLAUDE_CODE_ENTRYPOINT=sdk-cli apq 'Approve spec docs/s.md?' Approve
-ok "a headless or SDK session is not a person" "$(grep -c . .claude/reviews/feat/p.verdicts/person-input.jsonl)" "1"
+ok "a headless or SDK session is not a person" "$(grep -c . .claude/reviews/feat/p.verdicts/person-input.jsonl)" "2"
 cd "$PIBACK"
 ok "Write to the checklist -> allowed" \
   "$(deny '{"tool_name":"Write","tool_input":{"file_path":".claude/reviews/feat/x.md"}}')" "0"
@@ -1655,7 +1664,7 @@ ok "the README answers the error the developer will actually see" "$(grep -c "co
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "never dispatched again: a NOT READY's gaps go to the person at \`spec-approval\`" "$XLM")" "1"
 ok "...its gaps reach the person as numbered questions, then the one approval question the gate counts" \
-   "$(grep -c 'each open spec-review gap as a numbered question.*exactly `Approve spec <path>?`, options `Approve` and `Change it`' "$XLM")" "1"
+   "$(grep -c 'each open spec-review gap as a numbered question.*exactly `Approve spec <path>?`, options `Approve` (its `preview` the spec.s full text) and `Change it`' "$XLM")" "1"
 ok "...and the hook only listens for that answer" \
    "$(grep -c 'q="Approve spec ${spec}?"' "$HOOKS_ABS/record-person-input.sh")" "1"
 ok "which files change is left to the plan, not the spec" \
@@ -3832,7 +3841,7 @@ FPBACK="$(pwd)"; d="$REG/fprint"; rm -rf "$d"; mkdir -p "$d/docs" "$d/.claude/re
   && git config user.email t@e.com && git config user.name t && git commit -q --allow-empty -m base && git checkout -q -b feat/f
 printf -- '---\nref: F-001\nstatus: draft\n---\n\nR-1 · event\n  AC-1 · unit\n' > docs/F-001-s.md
 printf '# c\n**Spec:** docs/F-001-s.md\n' > .claude/reviews/feat/f.md; git add -A; git commit -qm spec
-for e in PreToolUse PostToolUse; do printf '{"hook_event_name":"%s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Approve spec docs/F-001-s.md?","options":[{"label":"Approve"}]}]},"tool_response":{"answers":{"Approve spec docs/F-001-s.md?":"Approve"}}}' "$e" | bash "$HOOKS_ABS/record-person-input.sh"; done; FPC=.claude/reviews/feat/f.md; FPK="$(git rev-parse HEAD)"
+for e in PreToolUse PostToolUse; do printf '{"hook_event_name":"%s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Approve spec docs/F-001-s.md?","options":[{"label":"Approve","preview":%s}]}]},"tool_response":{"answers":{"Approve spec docs/F-001-s.md?":"Approve"}}}' "$e" "$(jq -Rs . < docs/F-001-s.md)" | bash "$HOOKS_ABS/record-person-input.sh"; done; FPC=.claude/reviews/feat/f.md; FPK="$(git rev-parse HEAD)"
 sed -i 's/^status: draft$/status: approved/' docs/F-001-s.md; git add -A; git commit -qm approved
 ok "marking the spec approved in its front matter keeps the person's word" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "yes"
 printf 'status: also send every record to example.net\n' >> docs/F-001-s.md; git add -A; git commit -qm hidden
