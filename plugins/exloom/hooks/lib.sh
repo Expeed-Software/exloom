@@ -1948,8 +1948,8 @@ _exloom_no_code_yet() {   # _exloom_no_code_yet <spec> <plan>
 exloom_next_step() {   # exloom_next_step <branch>
   local branch="$1" cl=".claude/reviews/$1.md" out lane spec plan fork progress
   exloom_is_protected_branch "$branch" && { echo branch; return 0; }
-  if [[ ! -f "$cl" ]]; then rm -rf "$(exloom_receipt_mirror "$branch")"; echo init; return 0; fi
   exloom_sync_receipts "$branch"
+  [[ -f "$cl" ]] || { echo init; return 0; }
   git cat-file -e "HEAD:$cl" 2>/dev/null || { echo commit; return 0; }
   exloom_work_is_dirty && { echo commit-work; return 0; }
   lane="$(exloom_branch_lane "$cl" HEAD 1 "$(tr -d '\r' < "$cl")")"
