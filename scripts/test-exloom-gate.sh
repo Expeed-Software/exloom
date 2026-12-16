@@ -373,6 +373,12 @@ printf '{"agent":"l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"
 git add -A; git commit -qm finalrej
 exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "...nor over a later final rejection" "$?" "2"
+printf '\nnote\n' >> "$OTC"; git add -A; git commit -qm checklistonly; OTN="$(git rev-parse HEAD)"
+printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-03T00:00:00Z"}\n' "$OTN" >> "$OTD/l1-reviewer.tasks.json"
+git add -A; git commit -qm laterTaskApproval
+exloom_check_verdicts "$OTC" 1 HEAD "$OTN" "test" 2>/dev/null
+ok "...nor when a task review approved after the branch review rejected" "$?" "2"
+head -1 "$OTD/l1-reviewer.tasks.json" > "$OTD/t.tmp"; mv "$OTD/t.tmp" "$OTD/l1-reviewer.tasks.json"; sed -i '/^note$/d' "$OTC"
 : > "$OTD/l1-reviewer.json"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"2","at":"2026-01-01T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm othertask
@@ -397,13 +403,29 @@ git add -A; git commit -qm bothtasks
 exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "...at Tier 1, even with every task approved" "$?" "2"
 exloom_check_verdicts "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
-ok "at Tier 2, every task approved plus the adversarial review stand for the branch L1" "$?" "0"
+ok "...nor at Tier 2 with every task and the adversarial review approved" "$?" "2"
 OTTIP="$(git rev-parse HEAD)"; mkdir -p src/api; printf 'r\n' > src/api/routes.go; git add -A; git commit -qm apisurface
 ok "the API file makes the fixture Tier 2" "$(exloom_derive_tier HEAD)" "2"
+printf '{"agent":"adversarial-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","at":"2026-01-01T00:05:00Z"}\n' "$(git rev-parse HEAD)" > "$OTD/adversarial-reviewer.json"
+git add -A; git commit -qm advattip
 exloom_render_report feat/onetask >/dev/null 2>&1
-ok "...and the reviewers table says the task reviews cover L1" \
-   "$(grep -c '^| l1-reviewer | APPROVED | .*every task review approved' "$OTC")" "1"
+ok "...and the reviewers table does not credit the task reviews" \
+   "$(grep -c '^| l1-reviewer | APPROVED' "$OTC")" "0"
 git checkout -q -- "$OTC"; git reset -q --hard "$OTTIP"
+printf 'later\n' > src/later.go; git add -A; git commit -qm latercode; OTL="$(git rev-parse HEAD)"
+printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"2","at":"2026-01-01T00:06:00Z"}\n' "$OTL" >> "$OTD/l1-reviewer.tasks.json"
+git add -A; git commit -qm task2later
+exloom_check_verdicts "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
+ok "...not when the adversarial review approved code older than what ships" "$?" "2"
+printf '{"agent":"adversarial-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","at":"2026-01-01T00:07:00Z"}\n' "$OTL" > "$OTD/adversarial-reviewer.json"
+git add -A; git commit -qm advlater
+exloom_check_verdicts "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
+ok "...nor once it approved the shipped code" "$?" "2"
+sed -i "s/\"head\":\"${OTH}\"\(.*\"task\":\"1\"\)/\"head\":\"0123456789abcdef0123456789abcdef01234567\"\1/" "$OTD/l1-reviewer.tasks.json"
+git add -A; git commit -qm bogustask1
+exloom_check_verdicts "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
+ok "...but not when a task review names a commit outside this history" "$?" "2"
+git reset -q --hard "$OTTIP"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES","task":"1","at":"2026-01-01T00:03:00Z"}\n' "$OTH" >> "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm task1rej
 exloom_check_verdicts "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
@@ -3752,6 +3774,18 @@ ok "a new feature's push waits for a person's spec approval" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'has no approval from a person')" "1"
 sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "looks right"/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
 ok "...and goes ahead once the approval is recorded" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+printf '%s\n' "$RPSAVE" > "$RPC"
+sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** docs\/F-001-x.md/' "$RPC"; grep -q '^\*\*Spec:\*\*' "$RPC" || printf '**Spec:** docs/F-001-x.md\n' >> "$RPC"
+sed -i '/^\*\*Work type:\*\*/d' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm blankwt >/dev/null 2>&1
+ok "a spec with no work type recorded still needs a person's approval to push" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'has no approval from a person')" "1"
+printf '%s\n' "$RPSAVE" > "$RPC"; sed -i '/^\*\*Work type:\*\*/d; s/^\*\*Spec:\*\* .*$/**Spec:** none/' "$RPC"
+printf '**Work type:** new feature\n' >> "$RPC"; git add -A >/dev/null 2>&1; git commit -qm nospec >/dev/null 2>&1
+ok "a new feature cannot drop its spec to skip approval" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'needs a spec a person approved')" "1"
+sed -i '/^\*\*Work type:\*\*/d' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm legacy >/dev/null 2>&1
+ok "...while an older branch with no work type and no spec still pushes" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 printf '%s\n' "$RPSAVE" > "$RPC"; git add -A >/dev/null 2>&1; git commit -qm restore >/dev/null 2>&1
 git checkout -q -b feat/deep
