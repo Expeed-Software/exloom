@@ -517,8 +517,8 @@ exloom_derive_tier() {
     _exloom_tier_reason "$files" 'controller|(^|/)routes?[/.]|(^|/)api[/.]|endpoint|resolver' 'API or route surface'
     _exloom_max_tier 2; return 0
   fi
-  # Specs, plans and setup files widen no blast radius; only the code they describe does.
-  n="$(printf '%s\n' "$files" | grep -vE '\.md$|^\.gitignore$|^\.claude/' | grep -c . || true)"
+  # Documents and .gitignore widen no blast radius; agent files under .claude/ still do.
+  n="$(printf '%s\n' "$files" | awk '$0 != ".gitignore" && !($0 ~ /\.md$/ && $0 !~ /^\.claude\//)' | grep -c . || true)"
   if [[ "${n:-0}" -ge 5 ]]; then
     _exloom_tier_reason "$files" '.' "${n} files changed"
     _exloom_max_tier 2; return 0

@@ -1297,6 +1297,8 @@ git checkout -q -b feat/y main && mkdir -p docs/plans && printf 'a\n' > src/b.js
   && printf 's\n' > docs/F-002.md && printf 'p\n' > docs/plans/p.md && printf 'r\n' > README.md && printf 'x\n' > .gitignore \
   && git add -A && git commit -qm four
 ok "specs, plans and .gitignore do not count toward the five-file blast radius" "$(exloom_derive_tier HEAD)" "1"
+mkdir -p .claude/agents && printf 'a\n' > .claude/agents/helper.md && printf '{}\n' > .claude/settings.json && git add -A && git commit -qm agentfiles
+ok "...but agent files under .claude/ do" "$(exloom_derive_tier HEAD)" "2"
 cd "$NCBACK"
 
 # A brought-in spec is read before planning, but never sends back a branch under way.
