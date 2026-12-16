@@ -360,6 +360,10 @@ printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"
 git add -A; git commit -qm taskreceipt
 exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "one-task plan: the task's approval stands for the final review" "$?" "0"
+exloom_render_report feat/onetask >/dev/null 2>&1
+ok "the reviewers table names the task review as covering the branch" \
+   "$(grep -c '^| l1-reviewer | APPROVED | .*(task 1 review, covers the branch) |' "$OTC")" "1"
+git checkout -q -- "$OTC"
 printf 'more\n' >> src/one.go; git add -A; git commit -qm more
 exloom_check_verdicts "$OTC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "...but not once more code lands after it" "$?" "2"
@@ -1018,6 +1022,15 @@ git commit -qm fc >/dev/null 2>&1
 ok "a committed fast command is used" \
    "$(bash "$FC" 2>&1 | grep -c 'fast-check: false')" "1"
 
+subrepo fastnode
+FAKEBIN="$REG/fakenode"; rm -rf "$FAKEBIN"; mkdir -p "$FAKEBIN"
+printf '#!/bin/sh\necho "node $*" >> "%s/node.log"\n' "$FAKEBIN" > "$FAKEBIN/node"; chmod +x "$FAKEBIN/node"
+printf '{}\n' > package.json; mkdir -p src test; printf 'x\n' > src/a.js; printf 't\n' > test/a.test.js
+git add -A >/dev/null 2>&1; git commit -qm node >/dev/null 2>&1
+ok "a Node project's default fast check covers the files the task touched" \
+   "$(PATH="$FAKEBIN:$PATH" bash "$FC" >/dev/null 2>&1; sort "$FAKEBIN/node.log" 2>/dev/null | tr '\n' ' ')" \
+   "node --check src/a.js node --check test/a.test.js node --test test/a.test.js "
+
 
 section "exloom-ci: the full suite is owned by CI, or by the gate, never by nobody"
 
@@ -1229,7 +1242,7 @@ wtset() {   # wtset <work-type-line> [spec] [plan]
     [[ -n "${1:-}" ]] && printf '**Work type:** %s\n' "$1"
     [[ -n "${2:-}" ]] && printf '**Spec:** %s\n' "$2"
     [[ -n "${3:-}" ]] && printf '**Plan:** %s\n' "$3"
-    printf '\n## Spec review\n\n- READY\n'; } > "$WTCL"
+    printf '\n## Spec review\n\n- READY\n\n## Rulings\n\n- Spec approved — "ok"\n'; } > "$WTCL"
   git add -A >/dev/null 2>&1; git commit -qm wt >/dev/null 2>&1
 }
 
@@ -1251,6 +1264,25 @@ ok "the note counts as the spec"                "$(exloom_next_step "$(git rev-p
 ok "...and 'none' is an acceptable plan"        "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^plan$')" "0"
 wtset 'new feature' 'docs/change-note.md' 'none'
 ok "but a feature may not plead 'none'"         "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
+
+# What gets built is a person's call; an agent left to itself stops before planning.
+wtna() { wtset "$@"; sed -i '/^## Rulings/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm na >/dev/null 2>&1; }
+wtna 'new feature' 'docs/change-note.md' ''
+ok "a new feature's spec waits for a person's approval" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
+printf '\n## Rulings\n\n- Spec approved\n' >> "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+ok "...an approval without the person's words does not count" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
+wtset 'new feature' 'docs/change-note.md' ''
+ok "...and with them, planning follows" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
+wtna 'change to existing code' 'docs/change-note.md' 'none'
+ok "a change note does not wait on this step" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-approval$')" "0"
+mkdir -p .claude; printf 'true\n' > .claude/exloom-test-command; printf 'test-results/\n' >> .gitignore
+git add -A >/dev/null 2>&1; git commit -qm setupfiles >/dev/null 2>&1
+wtna 'new feature' 'docs/change-note.md' ''
+ok "setup files from the first run are not work, so the spec still waits" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
+wtset 'new feature' 'docs/change-note.md' ''; sed -i '/^## Spec review/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm nr2 >/dev/null 2>&1
+ok "...and an unread spec is still read first" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-review"
+wtna '' 'docs/change-note.md' ''
+ok "a spec with no work type recorded yet waits too" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
 
 # A brought-in spec is read before planning, but never sends back a branch under way.
 wtnr() { wtset "$@"; sed -i '/^## Spec review/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm nr >/dev/null 2>&1; }
@@ -1521,6 +1553,10 @@ ok "...and none tells the user to change their git config" \
 ok "the README answers the error the developer will actually see" "$(grep -c "command not found" "$RDM")" "1"
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review asks before building" "$(grep -c 'On NOT READY, ask once' "$XLM")" "1"
+ok "a converted spec does not leave a second, disagreeing original" \
+   "$(grep -c 'Superseded by <new path>' "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "1"
+ok "a broken test script is offered as the plan's first task" \
+   "$(grep -c "fix it as the plan's first task" "$SETUP")" "1"
 
 
 section "a narrowed command that does not run must not block the push"
@@ -3684,6 +3720,8 @@ ok "a spec nobody has read -> spec-review" "$(exloom_next_step feat/plan)" "spec
 printf '\n## Spec reviewer notes\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm lookalike >/dev/null 2>&1
 ok "...and a heading that only starts the same does not end it" "$(exloom_next_step feat/plan)" "spec-review"
 printf '\n## Spec review\n\n- READY\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm specreview >/dev/null 2>&1
+ok "a read spec nobody approved -> spec-approval" "$(exloom_next_step feat/plan)" "spec-approval"
+sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "go"/' "$NSC"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
 ok "spec but no plan -> plan" "$(exloom_next_step feat/plan)" "plan"
 printf '### Task 1 — a\n### Task 2 — b\n' > docs/plans/p.md
 sed -i 's/^\*\*Plan:\*\* none$/**Plan:** docs\/plans\/p.md/' "$NSC"
@@ -3720,7 +3758,7 @@ exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git 
 ok "everything in place -> push" "$(exloom_next_step feat/plan)" "push"
 ok "the status is one line" "$(exloom_status_line feat/plan | grep -c .)" "1"
 ok "...naming tier, proof and the next step" \
-   "$(exloom_status_line feat/plan | grep -cE '^Tier 1 · task 2/2 · round [0-9]+/3 · proof ✓ · 0 rulings · next: push$')" "1"
+   "$(exloom_status_line feat/plan | grep -cE '^Tier 1 · task 2/2 · round [0-9]+/3 · proof ✓ · 1 rulings · next: push$')" "1"
 mkdir -p docs/plans; printf '### Task 1 — a\n### Task 2 — b\n### Task 3 — c\n' > docs/plans/p.md
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","mode":"task","task":"1"}\n' "$NSH" > "$NSV/l1-reviewer.tasks.json"
 sed -i 's/^\*\*Lane:\*\* standard$/**Lane:** standard\n**Plan:** docs\/plans\/p.md/' .claude/reviews/feat/plan.md
@@ -3729,7 +3767,7 @@ ok "with a plan, the status shows tasks reviewed and approved" \
 printf '{"agent":"l1-reviewer","key":"final","kind":"review","tool_use_id":"t","dispatch_head":"%s","prompt_hash":"x","extra":false,"at":"2026-01-01T10:00:00Z"}\n' "$NSH" > "$NSV/dispatches.jsonl"
 sed -i 's/^none$/- src\/a.go:1 — PARKED: fine/' .claude/reviews/feat/plan.md
 ok "the branch summary line has duration, rounds, criteria and rulings" \
-   "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -cE '^42 min · [0-9]+ review rounds? · no countable criteria \(needs an F-nnn spec with R-n/AC-n lines\) · 1 ruling$')" "1"
+   "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -cE '^42 min · [0-9]+ review rounds? · no countable criteria \(needs an F-nnn spec with R-n/AC-n lines\) · 2 rulings$')" "1"
 SUMBACK="$(pwd)"; d="$REG/sumtime"; rm -rf "$d"; mkdir -p "$d/.claude/reviews/feat" "$d/.claude/reviews/feat/t.verdicts" && cd "$d" && git init -q -b main . \
   && git config user.email t@e.com && git config user.name t && printf '# c\n' > .claude/reviews/feat/t.md && git add -A \
   && GIT_COMMITTER_DATE=2026-01-01T09:00:00Z GIT_AUTHOR_DATE=2026-01-01T09:00:00Z git commit -qm init \

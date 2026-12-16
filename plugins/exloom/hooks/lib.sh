@@ -1779,7 +1779,7 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
 # is created once and kept; the block between the report markers is rebuilt
 # from receipts on every call, from the working tree so it can be committed.
 exloom_render_report() {   # exloom_render_report <branch>
-  local branch="$1" file human tier drc reasons tip fork vdir spec a line v h m mode models=""
+  local branch="$1" file human tier drc reasons tip fork vdir spec a line v h m mode models="" t covered
   file=".claude/reviews/${branch}.md"; vdir="$(exloom_verdict_dir "$file")"
   mkdir -p "$(dirname "$file")" || return 1
   if [[ -f "$file" ]]; then
@@ -1805,13 +1805,17 @@ exloom_render_report() {   # exloom_render_report <branch>
       | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p')" "$spec"
     printf '\n### Reviewers\n\n| Reviewer | Verdict | Commit | Mode | Model |\n|---|---|---|---|---|\n'
     for a in $(exloom_required_reviewers "${tier:-1}"); do
-      line="$(grep -F '"verdict":' "${vdir}/${a}.json" 2>/dev/null | tail -1)"
+      line="$(grep -F '"verdict":' "${vdir}/${a}.json" 2>/dev/null | tail -1)"; covered=""
+      if [[ -z "$line" && "$a" == l1-reviewer ]] && t="$(_exloom_single_task_plan "$file" "$tip")"; then
+        line="$(grep -F '"verdict":' "${vdir}/l1-reviewer.tasks.json" 2>/dev/null | grep -F "\"task\":\"$t\"" | tail -1)"
+        [[ -n "$line" ]] && covered=" (task $t review, covers the branch)"
+      fi
       if [[ -z "$line" ]]; then printf '| %s | not run | — | — | — |\n' "$a"; continue; fi
       v="$(printf '%s' "$line" | sed -n 's/.*"verdict":"\([A-Z]*\)".*/\1/p')"
       h="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]*\)".*/\1/p')"
       mode="$(printf '%s' "$line" | sed -n 's/.*"mode":"\([a-z]*\)".*/\1/p')"
       m="$(printf '%s' "$line" | sed -n 's/.*"model":"\([^"]*\)".*/\1/p')"
-      printf '| %s | %s | %s | %s | %s |\n' "$a" "$v" "${h:0:12}" "${mode:-full}" "${m:-—}"
+      printf '| %s | %s | %s | %s | %s |\n' "$a" "$v" "${h:0:12}" "${mode:-full}${covered}" "${m:-—}"
       [[ -n "$m" && " $models " != *" $m "* ]] && models="${models:+$models }$m"
     done
     printf '\n### Smoke test\n\n'
@@ -1857,6 +1861,14 @@ exloom_review_tip() {
   rm -f "$idx"
 }
 
+# Setup files, the spec and the plan are not the work, so a branch holding only them has not started.
+_exloom_no_code_yet() {   # _exloom_no_code_yet <spec> <plan>
+  local fork
+  fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
+  [[ -z "$fork" || -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude' ':(exclude).gitignore' \
+       ":(exclude)$1" ${2:+":(exclude)$2"} 2>/dev/null)" ]]
+}
+
 # The one next step for /exloom: setup, branch, init, commit, report, review,
 # fix, rulings, proof, push, or blocked (read the full message).
 exloom_next_step() {   # exloom_next_step <branch>
@@ -1880,10 +1892,13 @@ exloom_next_step() {   # exloom_next_step <branch>
   if [[ "$lane" != "sprint" && "$wtype" != "bug fix" ]]; then
     [[ -n "$spec" && "$spec" != "none" && -f "$spec" ]] || { echo spec; return 0; }
     # A spec brought from elsewhere gets the same read as one written here.
-    if ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$'; then
-      fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
-      [[ -z "$fork" || -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' ":(exclude)$spec" \
-           ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { echo spec-review; return 0; }
+    if ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$' && _exloom_no_code_yet "$spec" "$plan"; then
+      echo spec-review; return 0
+    fi
+    # A person approves what gets built; an agent with no one to ask stops here.
+    if [[ "$wtype" != "change to existing code" ]] && ! tr -d '\r' < "$cl" | grep -qE '^- Spec approved — ".+"' \
+       && _exloom_no_code_yet "$spec" "$plan"; then
+      echo spec-approval; return 0
     fi
     if [[ "$wtype" != "change to existing code" || "$plan" != "none" ]]; then
       [[ -n "$plan" && "$plan" != "none" && -f "$plan" ]] || { echo plan; return 0; }
