@@ -1795,6 +1795,19 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
   done < <(exloom_spec_criteria "$2")
 }
 
+# True when record-person-input.sh logged a person speaking at or after the spec's last commit.
+_exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> <worktree 0|1> <spec>
+  local v ct t
+  v="$(exloom_verdict_dir "$1")"
+  ct="$(git log -1 --format=%ct "$2" -- "$4" 2>/dev/null)"
+  [[ -n "$ct" ]] || return 1
+  while IFS= read -r t; do
+    [[ -n "$t" && "$(date -u -d "$t" +%s 2>/dev/null || echo 0)" -ge "$ct" ]] && return 0
+  done < <( { if [[ "$3" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$2:$v/person-input.jsonl"; fi; } 2>/dev/null \
+            | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1/p')
+  return 1
+}
+
 # Writes .claude/reviews/<branch>.md: the human part (Base branch, Lane, Rulings)
 # is created once and kept; the block between the report markers is rebuilt
 # from receipts on every call, from the working tree so it can be committed.
@@ -2316,6 +2329,13 @@ a skip on trust, so it cannot also be the lane that permits them."
     _exloom_block "$action" "The spec ${sa_spec} has no approval from a person.
 A person reads it and records, under ## Rulings:  - Spec approved — \"<their words>\"
 Run /exloom: it stops at spec-approval and asks. An agent never writes this line for them."
+    return 2
+  fi
+  if [[ "$lane" != "sprint" && "$sa_wtype" != "bug fix" && "$sa_wtype" != "change to existing code" \
+        && -n "$sa_spec" && "$sa_spec" != "none" ]] && ! _exloom_person_spoke_after "$checklist" "$tip" "$worktree" "$sa_spec"; then
+    _exloom_block "$action" "The approval of ${sa_spec} was recorded with no word from a person after the spec last changed.
+An instruction given before the spec existed, such as \"take your recommended option\", is not approval.
+Show the person the spec now and record their answer."
     return 2
   fi
   if [[ "$lane" != "sprint" && -n "$sa_wtype" && "$sa_wtype" != "bug fix" && "$sa_wtype" != "change to existing code" \
