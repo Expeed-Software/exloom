@@ -13,6 +13,14 @@ Depth scales with the work: a CRUD endpoint gets a half-page spec, a new subsyst
 
 When `/exloom` recorded `**Work type:** change to existing code`, skip the spec and write a change note in its place, in the same location: what the code does now, what it will do instead, and the acceptance criteria, numbered as a spec's are. One or two paragraphs. Record it in the checklist as `**Spec:**`. A single task records `**Plan:** none`; two or more still need a plan. The process below, including the lint, is for a new feature: do not run it on a change note.
 
+## A spec you bring
+
+When `**Spec:**` names a spec exloom did not write and `exloom_spec_criteria` cannot read it, convert it before planning. Leave the original file untouched.
+
+1. Write it on `templates/spec-template.md` at `docs/exloom/specs/F-<nnn>-<slug>.md`, or where the repo keeps specs, with `<nnn>` one past the highest there. Add `Source: <original path>` under the title. A section the original lacks reads `Not in the source spec.`
+2. Carry every requirement and acceptance criterion across with its meaning unchanged, numbered `R-1`, `R-2` and `AC-1`, `AC-2` within each. When the numbering changes, add a table from the original ids to the new refs. Never add or drop a behaviour; anything ambiguous becomes a question to the user.
+3. Lint it, show the user the converted spec, and on their approval put its path in `**Spec:**` and commit it. Later changes, such as the spec reviewer's findings, go into this copy only when the user approves them.
+
 ## Process
 
 1. **Read first.** CLAUDE.md, the README, recent commits, similar features and the test patterns. Never ask what the code already answers.

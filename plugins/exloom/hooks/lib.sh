@@ -424,7 +424,7 @@ exloom_tier_reasons() { printf '%s' "${_EXLOOM_TIER_REASONS:-}"; }
 exloom_is_stock_test_command() {   # exloom_is_stock_test_command <command>
   local c="${1%$'\r'}" npm='\{ \[ -d node_modules \] \|\| npm ci; \} && '
   [[ "$c" != *$'\n'* ]] || return 1
-  printf '%s' "$c" | grep -Eqx "(${npm})?(\./node_modules/\.bin/ng test --watch=false --browsers=ChromeHeadless|\./node_modules/\.bin/vitest run|(CI=true )?npm test)|dotnet test [A-Za-z0-9_][A-Za-z0-9_.-]*\.(sln|csproj)|flutter test|\./gradlew test --rerun-tasks|\./mvnw -q test|pytest -q|go test \./\.\.\. -count=1|cargo test"
+  printf '%s' "$c" | grep -Eqx "(${npm})?(\./node_modules/\.bin/ng test --watch=false --browsers=ChromeHeadless|\./node_modules/\.bin/vitest run( --reporter=default --reporter=junit --outputFile\.junit=test-results/junit\.xml)?|(CI=true )?npm test|mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit\.xml)|dotnet test [A-Za-z0-9_][A-Za-z0-9_.-]*\.(sln|csproj)|flutter test|\./gradlew test --rerun-tasks|\./mvnw -q test|pytest -q( --junitxml=test-results/junit\.xml)?|go test \./\.\.\. -count=1|cargo test"
 }
 
 exloom_derive_tier() {
@@ -1751,6 +1751,7 @@ then apply it."
 exloom_spec_criteria() {   # exloom_spec_criteria <spec.md>
   local fnum
   fnum="$(basename "$1" | sed -n 's/^F-\{0,1\}\([0-9][0-9]*\).*/\1/p')"
+  [[ -n "$fnum" ]] || fnum="$(tr -d '\r' < "$1" 2>/dev/null | sed -n 's/^ref:[[:space:]]*F-\([0-9][0-9]*\).*/\1/p' | head -1)"
   [[ -n "$fnum" ]] || return 1
   tr -d '\r' < "$1" | awk -v f="$fnum" '
     /^R-[0-9]+/ { r=$0; sub(/^R-/, "", r); sub(/[^0-9].*/, "", r) }
@@ -1923,7 +1924,9 @@ exloom_task_progress() {   # exloom_task_progress <branch>
 exloom_branch_summary() {   # exloom_branch_summary <branch> [end-time]
   local cl=".claude/reviews/$1.md" vdir start end secs m dur rounds proved total crit rulings spec refs
   vdir="$(exloom_verdict_dir "$cl")"
-  start="$(cat "$vdir"/dispatches.jsonl "$vdir"/*.json 2>/dev/null | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1/p' | sort | head -1)"
+  start="$( { git log --diff-filter=A --format=%cI -- "$cl" 2>/dev/null | tail -1
+             cat "$vdir"/dispatches.jsonl "$vdir"/*.json 2>/dev/null | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1/p'; } \
+           | while IFS= read -r t; do [[ -n "$t" ]] && date -u -d "$t" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; done | sort | head -1)"
   end="${2:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
   dur="time not recorded"
   if [[ -n "$start" ]] && secs=$(( $(date -u -d "$end" +%s 2>/dev/null) - $(date -u -d "$start" +%s 2>/dev/null) )) 2>/dev/null && [[ $secs -ge 0 ]]; then

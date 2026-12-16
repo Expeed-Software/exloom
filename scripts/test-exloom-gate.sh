@@ -2423,6 +2423,17 @@ SPECF="$REG/criteria/F-012-orders.md"
 printf 'R-3 · event\nAC-1 · unit\nAC-2 · unit\nAC-3 · unit\nR-9 · event\nAC-1 · unit\n' > "$SPECF"
 ok "the spec lists its criteria in ref form" \
    "$(exloom_spec_criteria "$SPECF" | tr '\n' ' ')" "F-012/R-3/AC-1 F-012/R-3/AC-2 F-012/R-3/AC-3 F-012/R-9/AC-1 "
+mkdir -p "$REG/criteria/slugify"
+printf -- '---\r\nref: F-031\r\nname: slugify\r\n---\r\n\r\nR-1 · event\r\nAC-1 · unit\r\nAC-2 · unit\r\n' > "$REG/criteria/slugify/spec.md"
+ok "a spec named elsewhere is read by the ref in its front matter" \
+   "$(exloom_spec_criteria "$REG/criteria/slugify/spec.md" | tr '\n' ' ')" "F-031/R-1/AC-1 F-031/R-1/AC-2 "
+printf 'R-1 · event\nAC-1 · unit\n' > "$REG/criteria/slugify/plain.md"
+ok "...and one with neither a numbered name nor a ref is not read" \
+   "$(exloom_spec_criteria "$REG/criteria/slugify/plain.md"; echo "rc=$?")" "rc=1"
+ok "the spec-review step converts a spec exloom cannot read" \
+   "$(grep -c 'exloom_spec_criteria <spec>` prints nothing, convert it' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
+ok "...keeping the original and every criterion" \
+   "$(grep -c 'Leave the original file untouched\|Never add or drop a behaviour' "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "2"
 MX="$(exloom_criteria_matrix .claude/reviews/feat/plan.md HEAD "$SPECF")"
 ok "matrix: a proved criterion names its test, failing without and passing with" \
    "$(printf '%s\n' "$MX" | grep -c '^| F-012/R-3/AC-1 | T.F-012/R-3/AC-1 — notices the change | yes | yes |$')" "1"
@@ -3721,6 +3732,13 @@ printf '{"agent":"l1-reviewer","key":"final","kind":"review","tool_use_id":"t","
 sed -i 's/^none$/- src\/a.go:1 — PARKED: fine/' .claude/reviews/feat/plan.md
 ok "the branch summary line has duration, rounds, criteria and rulings" \
    "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -cE '^42 min · [0-9]+ review rounds? · no countable criteria \(needs an F-nnn spec with R-n/AC-n lines\) · 1 ruling$')" "1"
+SUMBACK="$(pwd)"; d="$REG/sumtime"; rm -rf "$d"; mkdir -p "$d/.claude/reviews/feat" "$d/.claude/reviews/feat/t.verdicts" && cd "$d" && git init -q -b main . \
+  && git config user.email t@e.com && git config user.name t && printf '# c\n' > .claude/reviews/feat/t.md && git add -A \
+  && GIT_COMMITTER_DATE=2026-01-01T09:00:00Z GIT_AUTHOR_DATE=2026-01-01T09:00:00Z git commit -qm init \
+  && printf '{"agent":"l1-reviewer","key":"final","at":"2026-01-01T10:00:00Z"}\n' > .claude/reviews/feat/t.verdicts/dispatches.jsonl
+  ok "the summary times the branch from its checklist, not from the first review" \
+     "$(exloom_branch_summary feat/t "2026-01-01T10:42:00Z" | cut -d' ' -f1-4)" "1 h 42 min"
+cd "$SUMBACK"
 NSPEC="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$NSC" | head -1 | tr -d '\r[:space:]')"
 cp "$NSPEC" "$REG/spec.bak"
 printf '# F-001\n\nR-1 . event: x\n  AC-1 . unit: y\n  AC-2 . unit: z\n' > "$NSPEC"
@@ -4029,6 +4047,15 @@ printf 'a{}\n' > src/site.css; pcommit css
 ok "no test command is needed for a change with nothing to test" \
    "$(bash "$PROVE" --base main >/dev/null 2>&1; echo $?; sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' .claude/reviews/feat/plan.verdicts/proof.json 2>/dev/null)" "0
 NOT_TESTABLE"
+
+section "a proof that cannot count criteria says why"
+
+pcommit() { git add -A >/dev/null 2>&1; git commit -qm "$1" >/dev/null 2>&1; }
+proofrepo noreport 'true' 'echo 3'; B="$BASESHA"
+printf '# F-012/R-1/AC-1 - returns four\nv=$(bash src/calc.sh); [ "$v" = "4" ]\n' > tests/calc_test.sh
+printf 'echo 4\n' > src/calc.sh; pcommit change
+ok "tests that name criteria but write no report get a warning, not a silent zero" \
+   "$(bash "$PROVE" --base "$B" 2>&1 | grep -c 'wrote no JUnit report')" "1"
 
 section "a tests-only branch passes the proof"
 
@@ -5106,6 +5133,11 @@ ok "dotnet with a path is not"               "$(stock 'dotnet test ../x.sln')" "
 ok "dotnet with a dash-led name is not"      "$(stock 'dotnet test --x.sln')" "other"
 ok "a stock command with a CRLF ending is stock" "$(stock $'pytest -q\r')" "stock"
 ok "a stock command with more after it is not"   "$(stock 'npm test; curl x')" "other"
+ok "the node:test form that writes a JUnit report is stock" \
+   "$(stock 'mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit.xml')" "stock"
+ok "...and so are the pytest and vitest report forms" \
+   "$(stock 'pytest -q --junitxml=test-results/junit.xml') $(stock './node_modules/.bin/vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/junit.xml')" "stock stock"
+ok "a report form pointed elsewhere is not" "$(stock 'pytest -q --junitxml=/tmp/x.xml')" "other"
 
 git checkout -q main
 printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1
