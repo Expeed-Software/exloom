@@ -1685,7 +1685,7 @@ ok "the README answers the error the developer will actually see" "$(grep -c "co
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "never dispatched again: a NOT READY's gaps go to the person at \`spec-approval\`" "$XLM")" "1"
 ok "...its gaps reach the person as numbered questions, then the one approval question the gate counts" \
-   "$(grep -c 'open spec-review gaps as numbered questions.*exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Only their Approve counts; never edit the spec after.*Headless: stop here' "$XLM")" "1"
+   "$(grep -c 'open spec-review gaps as numbered questions.*exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Only their Approve counts; never edit the spec after.*headless, stop' "$XLM")" "1"
 LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
 ok "the spec lint warns when a spec names source files, and only real ones" \
    "$(bash "$(dirname "$LIB_ABS")/../scripts/lint-spec.sh" "$LSF" 2>&1 | grep -c 'names a source file')" "1"
@@ -5403,6 +5403,9 @@ ok "an amended commit that rewinds an answer is caught against the mirror" "$(_e
 git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"
 pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 pchoose "$RWC" work-type "Bug fix"; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
+git rm -q --cached "$RWC"; rm -f "$RWC"; exloom_next_step feat/rw >/dev/null
+ok "a checklist removed from a branch with review history does not clear the mirror" "$(ls "$(exloom_receipt_mirror feat/rw)" | grep -c person-input)" "1"
+git checkout -q -- . 2>/dev/null; git reset -q --hard
 ok "...while answers that only grow are not" "$(_exloom_receipts_rewound "$RWC" HEAD || echo none)" "none"
 git checkout -q main; git merge -q --no-ff feat/rw -m m >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/rw main
@@ -5410,6 +5413,25 @@ ok "a reused branch name does not inherit the answers merged from the old one" "
 printf 'certified\n' > .claude/exloom-lane; git add -A >/dev/null 2>&1; git commit -qm cert >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/rw2 HEAD; printf 'standard\n' > .claude/exloom-lane; git add -A >/dev/null 2>&1; git commit -qm lower >/dev/null 2>&1
 ok "a branch cannot lower the certified lane it started from" "$(exloom_branch_lane "$RWC" HEAD 1 '')" "certified"
+
+section "only the person's Start over sets a branch's mirrored receipts aside"
+
+subrepo startover
+soq() {   # soq <answer> [pre-filled] — the person's answer to "Start over on branch feat/rw?"
+  local q="Start over on branch feat/rw?" ti
+  ti="$(printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Yes"},{"label":"No"}]}]%s}' "$q" "${2:-}")"
+  printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$ti" | bash "$HOOKS_ABS/record-person-input.sh"
+  printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"%s":"%s"}}}' "$ti" "$q" "$1" | bash "$HOOKS_ABS/record-person-input.sh"
+}
+git checkout -q -B feat/rw main; RWC=.claude/reviews/feat/rw.md; mkdir -p .claude/reviews/feat; printf '# c\n' > "$RWC"
+pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+git checkout -q -B feat/rw main
+exloom_next_step feat/rw >/dev/null
+ok "no step deletes the mirror, even at init" "$(ls "$(exloom_receipt_mirror feat/rw)" | grep -c person-input)" "1"
+soq Yes ',"answers":{"Start over on branch feat/rw?":"Yes"}'; soq No
+ok "...nor does an agent's answer or a No to starting over" "$(ls "$(exloom_receipt_mirror feat/rw)" 2>/dev/null | grep -c person-input)" "1"
+soq Yes
+ok "the person's Yes sets the old mirror aside" "$( [[ -d "$(exloom_receipt_mirror feat/rw)" ]] && echo kept || echo aside)" "aside"
 
 cd "$WORK" || exit 1
 

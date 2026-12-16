@@ -2,7 +2,8 @@
 # exloom — Pre/PostToolUse(AskUserQuestion) hook. Records a person's own answers to exloom's three
 # questions: "Approve spec <path>?" (with the spec's fingerprint, unchanged while the dialog was open),
 # "Pin test command `<the file's one line>` for branch <b>?" (with that file's fingerprint, likewise),
-# "Work type for branch <b>?" and "Quick fix for branch <b>?". Never blocks; always exits 0.
+# "Work type for branch <b>?", "Quick fix for branch <b>?", and "Start over on branch <b>?", whose
+# Yes is the only thing that sets a branch's mirrored receipts aside. Never blocks; always exits 0.
 set -u
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) exit 0 ;; esac
 IN=""
@@ -22,6 +23,7 @@ if [[ -f "$tc" ]]; then
   cmd="$(tr -d '\r' < "$tc"; printf x)"; cmd="${cmd%x}"; cmd="${cmd%$'\n'}"
   [[ -n "$cmd" && "$cmd" != *$'\n'* && "$cmd" != *'`'* ]] && qtest="Pin test command \`${cmd}\` for branch ${b}?"
 fi
+mir="$(exloom_receipt_mirror "$b")"; qstart=""; [[ -d "$mir" && ! -L "$mir" ]] && qstart="Start over on branch ${b}?"
 qspec="${spec:+Approve spec ${spec}?}"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"
 v=".claude/reviews/$b.verdicts"
 py='import json,os,sys
@@ -38,7 +40,7 @@ jqf='($qs|split("\n")) as $Q
 | if ($a|length)==0 then empty else
   (if .hook_event_name=="PreToolUse" and ((.tool_input.answers // {})|length>0) then "PrefilledByAgent" else .hook_event_name end),
   ($a[] as $q | $q + "\t" + ((.tool_response.answers[$q]? // "")|tostring)) end'
-qs="$(printf '%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick")"
+qs="$(printf '%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qstart")"
 if python3 -c '' >/dev/null 2>&1; then out="$(printf '%s' "$IN" | EXLOOM_QS="$qs" python3 -c "$py" 2>/dev/null)"
 else out="$(printf '%s' "$IN" | jq -r --arg qs "$qs" "$jqf" 2>/dev/null)"; fi
 [[ -n "$out" ]] || exit 0
@@ -68,6 +70,8 @@ printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
     h="$(exloom_spec_fingerprint "$tc")" || continue
     [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "test	$h" \
       && printf '{"check":"person-choice","key":"test-command","answer":"%s","at":"%s"}\n' "$h" "$now"
+  elif [[ -n "$qstart" && "$q" == "$qstart" ]]; then
+    [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "ask	$q" && mv "$mir" "${mir}.set-aside-$(date -u +%Y%m%dT%H%M%SZ)-$$" 2>/dev/null
   elif printf '%s\n' "$pend" | grep -qxF "ask	$q"; then
     case "$q|$a" in
       "$qwork|New feature"|"$qwork|Bug fix"|"$qwork|Change to existing code")
