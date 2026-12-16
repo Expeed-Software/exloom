@@ -1796,13 +1796,19 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
 }
 
 # True when record-person-input.sh logged a person speaking while the spec, changed on this branch, read
-# exactly as it ships. Only the status line and line endings are ignored, so marking it approved is free.
-exloom_spec_fingerprint() { tr -d '\r' | grep -v '^status:' | git hash-object --stdin 2>/dev/null; }
+# exactly as it ships. Only the front matter's status line and line endings are ignored.
+exloom_spec_fingerprint() {
+  local t
+  t="$(tr -d '\r' | awk 'NR==1 && /^---$/ {f=1; print; next} f && /^---$/ {f=0} f && !d && /^status:/ {d=1; next} {print}')"
+  [[ -n "${t//[[:space:]]/}" ]] || return 1
+  printf '%s\n' "$t" | git hash-object --stdin 2>/dev/null
+}
 _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> <worktree 0|1> <spec>
   local v fork want seen
   v="$(exloom_verdict_dir "$1")"
   fork="$(exloom_fork_point "$2" 2>/dev/null)" || return 1
   [[ -n "$fork" && -n "$(git log -1 --format=%H "$fork..$2" -- "$4" 2>/dev/null)" ]] || return 1
+  MSYS_NO_PATHCONV=1 git cat-file -e "$2:$4" 2>/dev/null || return 1
   want="$(MSYS_NO_PATHCONV=1 git show "$2:$4" 2>/dev/null | exloom_spec_fingerprint)"
   seen="$( { if [[ "$3" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$2:$v/person-input.jsonl"; fi; } 2>/dev/null \
            | sed -n 's/.*"spec":"\([0-9a-f]\{40,64\}\)".*/\1/p')"
