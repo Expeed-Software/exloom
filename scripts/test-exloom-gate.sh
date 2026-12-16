@@ -5416,6 +5416,10 @@ ok "...and a CRLF copy of the same answers is not a rewind" "$(_exloom_receipts_
 git checkout -q HEAD~1 -- .claude; git commit -q --amend --allow-empty -m amended >/dev/null 2>&1
 ok "...while amending the No away is still caught" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
 git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"
+pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
+sed -i 's/"No"/"N\ro"/' "$(exloom_verdict_dir "$RWC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm cr >/dev/null 2>&1
+ok "a CR slipped inside a line is a change, not a line ending" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
+git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"
 pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 pchoose "$RWC" work-type "Bug fix"; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
 git rm -q --cached "$RWC"; rm -f "$RWC"; exloom_next_step feat/rw >/dev/null
