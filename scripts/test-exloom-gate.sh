@@ -744,11 +744,25 @@ printf 'spec swapped while the dialog was open\n' > docs/s.md
 printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"Approve spec docs/s.md?":"Approve"}}}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh"
 printf 'spec v1\n' > docs/s.md
 ok "typed words, an answer to a question never asked, a pre-filled answer, a spec swapped mid-dialog, or any other answer are not an approval" "$(cat .claude/reviews/feat/p.verdicts/person-input.jsonl 2>/dev/null | grep -c .)" "0"
-apq 'Approve spec docs/s.md?' Approve
+ok "when the approval question opens, exloom itself shows the person the spec on disk" \
+   "$(printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh" | jq -r .systemMessage | grep -c '^spec v1$')" "1"
+spre() { rm -f .claude/reviews/feat/p.verdicts/person-input.pending; printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh" >/dev/null; ls .claude/reviews/feat/p.verdicts/person-input.pending 2>/dev/null | wc -l | tr -d ' '; }
+cp docs/s.md s.keep
+printf 'R-1 ok\n\033[8mR-2 hidden\033[0m\n' > docs/s.md; SH1="$(spre)"
+printf 'R-1 ok\xe2\x80\x8bR-2 hidden\n' > docs/s.md; SH2="$(spre)"
+printf 'R-1 ok\xef\xb8\x8f\xf3\xa0\x84\x80\n' > docs/s.md; SH6="$(spre)"; SH6J="$(mkdir -p nopy2; printf '#!/bin/sh\nexit 1\n' > nopy2/python3; chmod +x nopy2/python3; PATH="$PWD/nopy2:$PATH" spre)"
+head -c 70000 /dev/zero | tr '\0' a > docs/s.md; SH3="$(spre)"
+rm docs/s.md; ln -s ../s.keep docs/s.md; SH4="$(spre)"; rm docs/s.md
+cp s.keep docs/s.md; SH5="$(spre)"; rm -f .claude/reviews/feat/p.verdicts/person-input.pending s.keep
+ok "a spec hiding text in control, invisible or variation-selector characters, over 60 KB, or a symlink cannot be approved" "$SH1$SH2$SH6$SH6J$SH3$SH4" "000000"
+ok "...while a plain spec can" "$SH5" "1"
+ok "...but not for any other question" \
+   "$(printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$(apqi 'Proceed?')" | bash "$HOOKS_ABS/record-person-input.sh" | grep -c .)" "0"
+apq 'Approve spec docs/s.md?' Approve >/dev/null
 ok "Approve to the spec's own question logs the spec as it stood, and nothing typed" \
    "$(grep -c "\"spec\":\"$(exloom_spec_fingerprint < docs/s.md)\"" .claude/reviews/feat/p.verdicts/person-input.jsonl)" "1"
 mkdir -p nopy; printf '#!/bin/sh\nexit 1\n' > nopy/python3; chmod +x nopy/python3
-PATH="$PWD/nopy:$PATH" apq 'Approve spec docs/s.md?' Approve
+PATH="$PWD/nopy:$PATH" apq 'Approve spec docs/s.md?' Approve >/dev/null
 ok "...and with no working python3, jq reads the dialog the same way" "$(grep -c . .claude/reviews/feat/p.verdicts/person-input.jsonl)" "2"
 PATH="$PWD/nopy:$PATH" apq 'Approve spec docs/s.md?' Approve 'Proceed?'
 ok "...including refusing a question never asked" "$(grep -c . .claude/reviews/feat/p.verdicts/person-input.jsonl)" "2"
