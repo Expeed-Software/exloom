@@ -1801,7 +1801,7 @@ exloom_spec_fingerprint() {
   local t
   t="$(tr -d '\r' | awk '{l[NR]=$0} NR>1 && l[1]=="---" && !e && $0=="---" {e=NR}
     END { for (i=1; i<=NR; i++) {
-            if (e && !d && i>1 && i<e && l[i] ~ /^status:[[:space:]]*[a-z-]+[[:space:]]*(#.*)?$/) { d=1; continue }
+            if (e && !d && i>1 && i<e && l[i] ~ /^status:[[:space:]]*(draft|approved|superseded|built)[[:space:]]*(# draft \| approved \| superseded \| built)?[[:space:]]*$/) { d=1; continue }
             print l[i] } }')"
   [[ -n "$(printf '%s\n' "$t" | awk '{l[NR]=$0} NR>1 && l[1]=="---" && !e && $0=="---" {e=NR}
          END { for (i = e ? e+1 : 1; i<=NR; i++) print l[i] }' | tr -d '[:space:]')" ]] || return 1
