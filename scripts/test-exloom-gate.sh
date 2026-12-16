@@ -1506,23 +1506,21 @@ ok "an LF install is reported as LF"     "$(crlfck "$CL")" "lf"
 ok "a CRLF install is reported as CRLF"  "$(crlfck "$CC")" "crlf"
 ok "a missing install is not a CRLF one" "$(crlfck "$REG/absent")" "lf"
 
-# The remedy must name both halves: the setting, and the reinstall.
+# The remedy is an update, and the plugin's own checkout is what makes it work.
 SETUP="$HOOKS_ABS/../skills/exloom-setup/SKILL.md"
-ok "setup names core.autocrlf input" "$(grep -c 'core.autocrlf input' "$SETUP")" "1"
-ok "...and says to reinstall"        "$([[ "$(grep -ci 'reinstall' "$SETUP")" -ge 1 ]] && echo yes || echo no)" "yes"
-
-# Setup runs once; /exloom runs constantly. A developer who set exloom up before
-# this existed would otherwise meet the CRLF failure as bare shell noise.
 XLM="$HOOKS_ABS/../skills/exloom/SKILL.md"
-ok "/exloom checks the installed line endings too" \
-   "$(grep -c 'exloom_hooks_are_crlf' "$XLM")" "1"
-ok "...and names the remedy where the developer reads it" \
-   "$(grep -c 'core.autocrlf input' "$XLM")" "1"
 RDM="$HOOKS_ABS/../README.md"
-ok "the README answers the error the developer will actually see" \
-   "$(grep -c "command not found" "$RDM")" "1"
-ok "...with the setting"   "$(grep -c 'core.autocrlf input' "$RDM")" "1"
-ok "...and the reinstall"  "$([[ "$(grep -ci 'reinstall' "$RDM")" -ge 1 ]] && echo yes || echo no)" "yes"
+GA="$HOOKS_ABS/../../../.gitattributes"
+ok "every shell script is checked out with LF, whatever the user's git settings" \
+   "$(tr -d '\r' < "$GA" | grep -cx '\*\.sh text eol=lf')" "1"
+ok "/exloom checks the installed line endings too" "$(grep -c 'exloom_hooks_are_crlf' "$XLM")" "1"
+ok "setup, /exloom and the README all name the plugin update" \
+   "$(grep -l 'claude plugin update exloom@exloom' "$SETUP" "$XLM" "$RDM" | grep -c .)" "3"
+ok "...and none tells the user to change their git config" \
+   "$(grep -l 'config --global core.autocrlf' "$SETUP" "$XLM" "$RDM" | grep -c .)" "0"
+ok "the README answers the error the developer will actually see" "$(grep -c "command not found" "$RDM")" "1"
+ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
+ok "a NOT READY spec review asks before building" "$(grep -c 'On NOT READY, ask once' "$XLM")" "1"
 
 
 section "a narrowed command that does not run must not block the push"
