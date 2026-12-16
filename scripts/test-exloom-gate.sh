@@ -355,7 +355,7 @@ printf 'changed\n' > src/one.go; git add -A; git commit -qm codechange
 exloom_check_verdicts "$CHECK" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "code commit after review -> blocked" "$?" "2"
 
-# A one-task plan's task review covers the final review of the same code.
+# A task review never stands in for the branch's own L1 review.
 git checkout -q -b feat/onetask
 OTC=".claude/reviews/feat/onetask.md"; OTD="$(exloom_verdict_dir "$OTC")"; mkdir -p "$OTD" docs
 printf '# Plan\n\n### Task 1: do it\n' > docs/plan.md
@@ -365,11 +365,7 @@ OTH="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-01T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm taskreceipt
 exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
-ok "one-task plan: the task's approval stands for the final review" "$?" "0"
-exloom_render_report feat/onetask >/dev/null 2>&1
-ok "the reviewers table names the task review as covering the branch" \
-   "$(grep -c '^| l1-reviewer | APPROVED | .*(task 1 review, covers the branch) |' "$OTC")" "1"
-git checkout -q -- "$OTC"
+ok "a one-task plan's task review does not stand for the branch review" "$?" "2"
 printf 'more\n' >> src/one.go; git add -A; git commit -qm more
 exloom_check_verdicts "$OTC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "...but not once more code lands after it" "$?" "2"
@@ -1689,7 +1685,7 @@ ok "the README answers the error the developer will actually see" "$(grep -c "co
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "never dispatched again: a NOT READY's gaps go to the person at \`spec-approval\`" "$XLM")" "1"
 ok "...its gaps reach the person as numbered questions, then the one approval question the gate counts" \
-   "$(grep -c 'open spec-review gaps as numbered questions.*exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Their Approve is the only approval; never edit the spec after it.*Headless, SDK or CI: stop here' "$XLM")" "1"
+   "$(grep -c 'open spec-review gaps as numbered questions.*exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Only their Approve counts; never edit the spec after.*Headless: stop here' "$XLM")" "1"
 LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
 ok "the spec lint warns when a spec names source files, and only real ones" \
    "$(bash "$(dirname "$LIB_ABS")/../scripts/lint-spec.sh" "$LSF" 2>&1 | grep -c 'names a source file')" "1"
