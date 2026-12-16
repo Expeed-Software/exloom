@@ -542,7 +542,14 @@ exloom_derive_tier() {
 exloom_verdict_dir() { printf '%s' "${1%.md}.verdicts"; }
 
 exloom_receipt_mirror() { local g; g="$(git rev-parse --git-dir 2>/dev/null)" || return 1; printf '%s/exloom/.claude/reviews/%s.verdicts' "$g" "$1"; }
-_exloom_is_prefix() { local n; n="$(wc -c < "$1")"; [[ $n -le $(wc -c < "$2") ]] && cmp -s -n "$n" "$1" "$2"; }
+# Output files a new run overwrites; every other receipt only grows.
+_exloom_rewritable_receipt() { case "$1" in smoke.out|full-suite.out|*/smoke.out|*/full-suite.out) return 0 ;; esac; return 1; }
+_exloom_is_prefix() {   # <a> <b>: a, CR removed, is a prefix of b, CR removed
+  local x y n r; x="$(mktemp)" && y="$(mktemp)" || return 1
+  tr -d '\r' < "$1" > "$x" 2>/dev/null; tr -d '\r' < "$2" > "$y" 2>/dev/null
+  n="$(wc -c < "$x")"; [[ $n -le $(wc -c < "$y") ]] && cmp -s -n "$n" "$x" "$y"; r=$?
+  rm -f "$x" "$y"; return $r
+}
 # Receipts stay uncommitted until the push step, so each is mirrored under .git/exloom, which no
 # checkout, reset, stash or clean touches. A file cut back or deleted is restored; a newer one is copied.
 exloom_sync_receipts() {   # exloom_sync_receipts <branch>, run from the repository's top
@@ -557,8 +564,8 @@ exloom_sync_receipts() {   # exloom_sync_receipts <branch>, run from the reposit
     [[ "$f" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$f" != *.pending ]] || continue
     w="$v/$f"; o="$s/$f"
     [[ -L "$w" || -L "$o" || ( -e "$w" && ! -f "$w" ) || ( -e "$o" && ! -f "$o" ) ]] && continue
-    if [[ -f "$o" ]] && { [[ ! -f "$w" ]] || { ! cmp -s "$w" "$o" && _exloom_is_prefix "$w" "$o"; }; }; then cp "$o" "$w"
-    elif [[ -f "$w" ]]; then cp "$w" "$o"; fi
+    if [[ -f "$o" ]] && { [[ ! -f "$w" ]] || { _exloom_is_prefix "$w" "$o" && ! _exloom_is_prefix "$o" "$w"; }; }; then cp "$o" "$w"
+    elif [[ -f "$w" ]] && { [[ ! -f "$o" ]] || _exloom_rewritable_receipt "$f" || _exloom_is_prefix "$o" "$w"; }; then tr -d '\r' < "$w" > "$o"; fi
   done
   return 0
 }
@@ -2266,17 +2273,20 @@ read-path test, a build that reported success without running the suite."
 _exloom_receipts_rewound() {   # <checklist> <tip>; prints the first receipt cut back or removed
   local v fk f c tipf; v="$(exloom_verdict_dir "$1")"; fk="$(exloom_fork_point "$2" 2>/dev/null)"
   tipf="$(mktemp)" || return 1
-  [[ -n "$fk" ]] && for f in $(git log -m --full-history --format= --name-only "$fk..$2" -- "$v" 2>/dev/null | grep -E '\.jsonl?$' | sort -u); do
+  [[ -n "$fk" ]] && for f in $(git log -m --full-history --format= --name-only "$fk..$2" -- "$v" 2>/dev/null | sort -u); do
+    _exloom_rewritable_receipt "$f" && continue
     MSYS_NO_PATHCONV=1 git show "$2:$f" > "$tipf" 2>/dev/null || { rm -f "$tipf"; printf '%s' "$f"; return 0; }
     for c in "$fk" $(git rev-list --full-history "$fk..$2" -- "$f"); do
-      MSYS_NO_PATHCONV=1 git show "$c:$f" 2>/dev/null | cmp -s -n "$(MSYS_NO_PATHCONV=1 git show "$c:$f" 2>/dev/null | wc -c)" - "$tipf" \
-        || { rm -f "$tipf"; printf '%s' "$f"; return 0; }
+      MSYS_NO_PATHCONV=1 git show "$c:$f" > "$tipf.c" 2>/dev/null || : > "$tipf.c"
+      _exloom_is_prefix "$tipf.c" "$tipf" || { rm -f "$tipf" "$tipf.c"; printf '%s' "$f"; return 0; }
     done
+    rm -f "$tipf.c"
   done
   # History can be rewritten, the mirror cannot: every mirrored receipt must still be in the tip's.
   local s b; b="${v#.claude/reviews/}"; s="$(exloom_receipt_mirror "${b%.verdicts}")"
   if [[ -d "$s" && ! -L "$s" ]]; then
-    for f in $(ls -A "$s" 2>/dev/null | grep -E '\.jsonl?$'); do
+    for f in $(ls -A "$s" 2>/dev/null); do
+      _exloom_rewritable_receipt "$f" && continue
       [[ -f "$s/$f" && ! -L "$s/$f" ]] || continue
       MSYS_NO_PATHCONV=1 git show "$2:$v/$f" > "$tipf" 2>/dev/null || : > "$tipf"
       _exloom_is_prefix "$s/$f" "$tipf" || { rm -f "$tipf"; printf '%s' "$v/$f"; return 0; }

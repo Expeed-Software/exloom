@@ -3961,7 +3961,7 @@ printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s",
 printf '{"round":1,"agent":"l1-reviewer","severity":"HIGH","scope":"IN-SCOPE","cite":"src/a.go:1","fingerprint":"f","head":"%s","at":"n"}\n' "$NSH" > "$NSV/l1-reviewer.findings.jsonl"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm rej >/dev/null 2>&1
 ok "a rejection with open findings -> fix" "$(exloom_next_step feat/plan)" "fix"
-git checkout -q feat/plan; git branch -q -D feat/rejected
+git checkout -q feat/plan; git branch -q -D feat/rejected; rm -rf "$(exloom_receipt_mirror feat/plan)"
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO"}\n' "$NSH" > "$NSV/l1-reviewer.json"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm ok >/dev/null 2>&1
 ok "reviewed but no proof -> proof" "$(exloom_next_step feat/plan)" "proof"
@@ -4048,6 +4048,10 @@ exloom_next_step feat/plan >/dev/null
 ok "the next step restores every receipt from .git/exloom" "$(cat "$OCV"/*.json 2>/dev/null | git hash-object --stdin)" "$OCR0"
 printf 'l\n' > "$OCV/proof.json"; exloom_sync_receipts feat/plan
 ok "a receipt rewritten in the working tree is kept as written, not restored over" "$(cat "$OCV/proof.json")" "l"
+ok "...and the mirror keeps what it had, so the gate still sees the cut" "$(grep -c PROVED "$(exloom_receipt_mirror feat/plan)/proof.json")" "1"
+printf 'a\nb\n' > "$OCV/x.JSON"; exloom_sync_receipts feat/plan; printf 'z\n' > "$OCV/x.JSON"; exloom_sync_receipts feat/plan
+ok "...whatever the receipt's name or letter case" "$(head -1 "$(exloom_receipt_mirror feat/plan)/x.JSON")" "a"
+rm -f "$OCV/x.JSON" "$(exloom_receipt_mirror feat/plan)/x.JSON"
 printf '{"check":"change-is-tested","result":"PROVED","head":"%s"}\n' "$OCH" > "$OCV/proof.json"; exloom_sync_receipts feat/plan
 ln -s /etc/hostname "$OCV/evil" 2>/dev/null; exloom_sync_receipts feat/plan
 ok "a symlink among the receipts is never copied" "$(ls "$(git rev-parse --git-dir)/exloom/$OCV" | grep -c '^evil$')" "0"
@@ -5402,6 +5406,15 @@ pchoose "$RWC" quick-fix Yes; exloom_sync_receipts feat/rw; git add -A >/dev/nul
 pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
 git checkout -q HEAD~1 -- .claude; git commit -q --amend --allow-empty -m amended >/dev/null 2>&1
 ok "an amended commit that rewinds an answer is caught against the mirror" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
+git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"
+pchoose "$RWC" quick-fix Yes; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm yes >/dev/null 2>&1
+sed -i 's/$/\r/' "$(exloom_verdict_dir "$RWC")/person-input.jsonl"
+pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw
+ok "a receipt checked out with CRLF still grows the mirror" "$(grep -c '"No"' "$(exloom_receipt_mirror feat/rw)/person-input.jsonl")" "1"
+git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
+ok "...and a CRLF copy of the same answers is not a rewind" "$(_exloom_receipts_rewound "$RWC" HEAD || echo none)" "none"
+git checkout -q HEAD~1 -- .claude; git commit -q --amend --allow-empty -m amended >/dev/null 2>&1
+ok "...while amending the No away is still caught" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
 git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"
 pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 pchoose "$RWC" work-type "Bug fix"; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
