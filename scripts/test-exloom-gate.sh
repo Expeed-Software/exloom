@@ -722,9 +722,8 @@ ok "an agent cannot write the person-input log" \
   "$(deny '{"tool_name":"Bash","tool_input":{"command":"echo {} >> .claude/reviews/feat/x.verdicts/person-input.jsonl"}}')" "2"
 PIBACK="$(pwd)"; d="$REG/pinput"; rm -rf "$d"; mkdir -p "$d/.claude/reviews/feat" && cd "$d" && git init -q -b feat/p . \
   && git config user.email t@e.com && git config user.name t && git commit -q --allow-empty -m base
-apqi() {   # apqi <question> [extra input JSON] [preview text, default docs/s.md as it is now]
-  local pv; pv="$(if [[ $# -ge 3 ]]; then printf '%s' "$3"; else cat docs/s.md 2>/dev/null; fi | jq -Rs .)"
-  printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Approve","preview":%s},{"label":"Change it"}]}]%s}' "$1" "$pv" "${2:-}"
+apqi() {   # apqi <question> [extra input JSON]
+  printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Approve"},{"label":"Change it"}]}]%s}' "$1" "${2:-}"
 }
 apq() {   # apq <question> <answer> [asked-question] — runs the dialog's Pre then Post hook
   local asked="${3:-$1}"
@@ -744,8 +743,7 @@ printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_inpu
 printf 'spec swapped while the dialog was open\n' > docs/s.md
 printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"Approve spec docs/s.md?":"Approve"}}}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh"
 printf 'spec v1\n' > docs/s.md
-for e in PreToolUse PostToolUse; do printf '{"hook_event_name":"%s","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"Approve spec docs/s.md?":"Approve"}}}' "$e" "$(apqi 'Approve spec docs/s.md?' '' 'a different spec than the file')" | bash "$HOOKS_ABS/record-person-input.sh"; done
-ok "typed words, an answer to a question never asked, a pre-filled answer, a spec swapped mid-dialog, a preview that is not the spec, or any other answer are not an approval" "$(cat .claude/reviews/feat/p.verdicts/person-input.jsonl 2>/dev/null | grep -c .)" "0"
+ok "typed words, an answer to a question never asked, a pre-filled answer, a spec swapped mid-dialog, or any other answer are not an approval" "$(cat .claude/reviews/feat/p.verdicts/person-input.jsonl 2>/dev/null | grep -c .)" "0"
 apq 'Approve spec docs/s.md?' Approve
 ok "Approve to the spec's own question logs the spec as it stood, and nothing typed" \
    "$(grep -c "\"spec\":\"$(exloom_spec_fingerprint < docs/s.md)\"" .claude/reviews/feat/p.verdicts/person-input.jsonl)" "1"
@@ -1664,7 +1662,7 @@ ok "the README answers the error the developer will actually see" "$(grep -c "co
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "never dispatched again: a NOT READY's gaps go to the person at \`spec-approval\`" "$XLM")" "1"
 ok "...its gaps reach the person as numbered questions, then the one approval question the gate counts" \
-   "$(grep -c 'each open spec-review gap as a numbered question.*exactly `Approve spec <path>?`, options `Approve` (its `preview` the spec.s full text) and `Change it`' "$XLM")" "1"
+   "$(grep -c 'each open spec-review gap as a numbered question.*exactly `Approve spec <path>?`, options `Approve` and `Change it`' "$XLM")" "1"
 ok "...and the hook only listens for that answer" \
    "$(grep -c 'q="Approve spec ${spec}?"' "$HOOKS_ABS/record-person-input.sh")" "1"
 ok "which files change is left to the plan, not the spec" \
