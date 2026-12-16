@@ -341,7 +341,8 @@ exloom_fork_point() {   # exloom_fork_point <tip>
   # three git subprocesses each would cost seconds per gate evaluation on
   # Windows, where a process spawn is expensive — and both exloom_derive_tier and
   # exloom_check_verdicts call this.
-  if [[ "${_EXLOOM_FP_TIP:-}" == "$tip" && -n "${_EXLOOM_FP:-}" ]]; then
+  local key; key="$(git rev-parse -q --verify "$tip^{commit}" 2>/dev/null)|$(tr -d '\r' < ".claude/reviews/$(git rev-parse --abbrev-ref HEAD 2>/dev/null).md" 2>/dev/null | grep -m1 '^\*\*Base branch:\*\*')"
+  if [[ "${_EXLOOM_FP_TIP:-}" == "$key" && -n "${_EXLOOM_FP:-}" ]]; then
     printf '%s' "$_EXLOOM_FP"; return 0
   fi
 
@@ -401,7 +402,7 @@ ${cand}
   done
   [[ -n "$best" ]] || return 1
   [[ "$pass" == "local" ]] && echo "exloom: no origin/ base branch here; deriving from a local branch, which may be nearer HEAD than the real base" >&2
-  _EXLOOM_FP_TIP="$tip"; _EXLOOM_FP="$best"
+  _EXLOOM_FP_TIP="$key"; _EXLOOM_FP="$best"
   printf '%s' "$best"
 }
 
@@ -539,14 +540,14 @@ exloom_derive_tier() {
 # committed with the checklist — the same rule the checklist itself lives under.
 exloom_verdict_dir() { printf '%s' "${1%.md}.verdicts"; }
 
+exloom_receipt_mirror() { local g; g="$(git rev-parse --git-dir 2>/dev/null)" || return 1; printf '%s/exloom/.claude/reviews/%s.verdicts' "$g" "$1"; }
 _exloom_is_prefix() { local n; n="$(wc -c < "$1")"; [[ $n -le $(wc -c < "$2") ]] && cmp -s -n "$n" "$1" "$2"; }
 # Receipts stay uncommitted until the push step, so each is mirrored under .git/exloom, which no
 # checkout, reset, stash or clean touches. A file cut back or deleted is restored; a newer one is copied.
 exloom_sync_receipts() {   # exloom_sync_receipts <branch>, run from the repository's top
   local v s f w o
   v=".claude/reviews/$1.verdicts"
-  local fk; fk="$(exloom_fork_point HEAD 2>/dev/null)"; [[ -n "$fk" ]] || return 0
-  s="$(git rev-parse --git-dir 2>/dev/null)/exloom/$fk/$v" || return 0
+  s="$(exloom_receipt_mirror "$1")" || return 0
   [[ -d "$v" || -d "$s" ]] || return 0
   [[ -L .claude || -L .claude/reviews || -L "$v" || -L "$s" ]] && return 0
   mkdir -p "$v" "$s" 2>/dev/null || return 0
@@ -1811,13 +1812,22 @@ exloom_work_type() {   # <checklist> <tip> <worktree 0|1>
   local a; a="$(_exloom_person_choice "$1" work-type "$2" "$3" | tr '[:upper:]' '[:lower:]')"
   printf '%s' "${a:-new feature}"
 }
+# Certified or strict at any of these commits; the branch's own edits cannot lower that floor.
+_exloom_certified_at() {   # <commit>...
+  local c
+  for c in "$@"; do
+    [[ -n "$c" ]] || continue
+    git cat-file -e "$c:.claude/exloom-strict" 2>/dev/null && return 0
+    [[ "$(MSYS_NO_PATHCONV=1 git show "$c:.claude/exloom-lane" 2>/dev/null | head -1 | tr -cd 'a-z')" == certified ]] && return 0
+  done
+  return 1
+}
 # The lane: certified when the repo, the checklist or strict mode says so; sprint only on a person's
 # "Yes" to the quick-fix question; otherwise standard.
 exloom_branch_lane() {   # <checklist> <tip> <worktree 0|1> <checklist content>
   local d fk; d="$(printf '%s\n' "$4" | exloom_declared_lane)"; fk="$(exloom_fork_point "$2" 2>/dev/null)"
-  if exloom_is_strict || [[ "$d" == certified || "$(exloom_repo_lane)" == certified ]] \
-     || { [[ -n "$fk" ]] && { git cat-file -e "$fk:.claude/exloom-strict" 2>/dev/null \
-          || [[ "$(MSYS_NO_PATHCONV=1 git show "$fk:.claude/exloom-lane" 2>/dev/null | head -1 | tr -cd 'a-z')" == certified ]]; }; }; then printf 'certified'
+  if exloom_is_strict || [[ "$d" == certified || "$(exloom_repo_lane)" == certified ]] || _exloom_certified_at "$fk" \
+     $(git for-each-ref --format='%(refname)' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2>/dev/null); then printf 'certified'
   elif [[ "$(_exloom_person_choice "$1" quick-fix "$2" "$3")" == Yes ]]; then printf 'sprint'
   else printf 'standard'; fi
 }
@@ -1938,8 +1948,8 @@ _exloom_no_code_yet() {   # _exloom_no_code_yet <spec> <plan>
 exloom_next_step() {   # exloom_next_step <branch>
   local branch="$1" cl=".claude/reviews/$1.md" out lane spec plan fork progress
   exloom_is_protected_branch "$branch" && { echo branch; return 0; }
+  if [[ ! -f "$cl" ]]; then rm -rf "$(exloom_receipt_mirror "$branch")"; echo init; return 0; fi
   exloom_sync_receipts "$branch"
-  [[ -f "$cl" ]] || { echo init; return 0; }
   git cat-file -e "HEAD:$cl" 2>/dev/null || { echo commit; return 0; }
   exloom_work_is_dirty && { echo commit-work; return 0; }
   lane="$(exloom_branch_lane "$cl" HEAD 1 "$(tr -d '\r' < "$cl")")"
@@ -2245,16 +2255,24 @@ read-path test, a build that reported success without running the suite."
 # the checklist is complete and bound to tip-ref. Logs any recorded escape hatches.
 # Receipts only grow: each committed version of a .json/.jsonl receipt on the branch is a prefix of the tip's.
 _exloom_receipts_rewound() {   # <checklist> <tip>; prints the first receipt cut back or removed
-  local v fk f c tipf; v="$(exloom_verdict_dir "$1")"; fk="$(exloom_fork_point "$2" 2>/dev/null)" || return 1
-  [[ -n "$fk" ]] || return 1
+  local v fk f c tipf; v="$(exloom_verdict_dir "$1")"; fk="$(exloom_fork_point "$2" 2>/dev/null)"
   tipf="$(mktemp)" || return 1
-  for f in $(git log --format= --name-only "$fk..$2" -- "$v" 2>/dev/null | grep -E '\.jsonl?$' | sort -u); do
+  [[ -n "$fk" ]] && for f in $(git log -m --full-history --format= --name-only "$fk..$2" -- "$v" 2>/dev/null | grep -E '\.jsonl?$' | sort -u); do
     MSYS_NO_PATHCONV=1 git show "$2:$f" > "$tipf" 2>/dev/null || { rm -f "$tipf"; printf '%s' "$f"; return 0; }
-    for c in $(git rev-list "$fk..$2" -- "$f"); do
+    for c in "$fk" $(git rev-list --full-history "$fk..$2" -- "$f"); do
       MSYS_NO_PATHCONV=1 git show "$c:$f" 2>/dev/null | cmp -s -n "$(MSYS_NO_PATHCONV=1 git show "$c:$f" 2>/dev/null | wc -c)" - "$tipf" \
         || { rm -f "$tipf"; printf '%s' "$f"; return 0; }
     done
   done
+  # History can be rewritten, the mirror cannot: every mirrored receipt must still be in the tip's.
+  local s b; b="${v#.claude/reviews/}"; s="$(exloom_receipt_mirror "${b%.verdicts}")"
+  if [[ -d "$s" && ! -L "$s" ]]; then
+    for f in $(ls -A "$s" 2>/dev/null | grep -E '\.jsonl?$'); do
+      [[ -f "$s/$f" && ! -L "$s/$f" ]] || continue
+      MSYS_NO_PATHCONV=1 git show "$2:$v/$f" > "$tipf" 2>/dev/null || : > "$tipf"
+      _exloom_is_prefix "$s/$f" "$tipf" || { rm -f "$tipf"; printf '%s' "$v/$f"; return 0; }
+    done
+  fi
   rm -f "$tipf"; return 1
 }
 
@@ -2363,8 +2381,9 @@ a skip on trust, so it cannot also be the lane that permits them."
   local sa_wtype sa_spec
   sa_wtype="$(exloom_work_type "$checklist" "$tip" "$worktree")"
   local rw; rw="$(_exloom_receipts_rewound "$checklist" "$tip")" && {
-    _exloom_block "$action" "A commit on this branch cut back or removed review evidence: ${rw}.
-Receipts and recorded answers only grow. Restore the full file from the commit that had it."
+    _exloom_block "$action" "Review evidence is missing from the commit: ${rw}.
+Either it is not committed yet (run /exloom, which commits it), or a commit cut it back or removed it.
+Receipts and recorded answers only grow."
     return 2; }
   sa_spec="$(printf '%s\n' "$content" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
   if _exloom_needs_spec_approval "$lane" "$sa_wtype"; then
