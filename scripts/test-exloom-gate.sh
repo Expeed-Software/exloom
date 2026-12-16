@@ -400,10 +400,26 @@ exloom_check_verdicts "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
 ok "at Tier 2, every task approved plus the adversarial review stand for the branch L1" "$?" "0"
 OTTIP="$(git rev-parse HEAD)"; mkdir -p src/api; printf 'r\n' > src/api/routes.go; git add -A; git commit -qm apisurface
 ok "the API file makes the fixture Tier 2" "$(exloom_derive_tier HEAD)" "2"
+printf '{"agent":"adversarial-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","at":"2026-01-01T00:05:00Z"}\n' "$(git rev-parse HEAD)" > "$OTD/adversarial-reviewer.json"
+git add -A; git commit -qm advattip
 exloom_render_report feat/onetask >/dev/null 2>&1
 ok "...and the reviewers table says the task reviews cover L1" \
    "$(grep -c '^| l1-reviewer | APPROVED | .*every task review approved' "$OTC")" "1"
 git checkout -q -- "$OTC"; git reset -q --hard "$OTTIP"
+printf 'later\n' > src/later.go; git add -A; git commit -qm latercode; OTL="$(git rev-parse HEAD)"
+printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"2","at":"2026-01-01T00:06:00Z"}\n' "$OTL" >> "$OTD/l1-reviewer.tasks.json"
+git add -A; git commit -qm task2later
+exloom_check_verdicts "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
+ok "...not when the adversarial review approved code older than what ships" "$?" "2"
+printf '{"agent":"adversarial-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","at":"2026-01-01T00:07:00Z"}\n' "$OTL" > "$OTD/adversarial-reviewer.json"
+git add -A; git commit -qm advlater
+exloom_check_verdicts "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
+ok "...and does once it approved the shipped code" "$?" "0"
+sed -i "s/\"head\":\"${OTH}\"\(.*\"task\":\"1\"\)/\"head\":\"0123456789abcdef0123456789abcdef01234567\"\1/" "$OTD/l1-reviewer.tasks.json"
+git add -A; git commit -qm bogustask1
+exloom_check_verdicts "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
+ok "...but not when a task review names a commit outside this history" "$?" "2"
+git reset -q --hard "$OTTIP"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES","task":"1","at":"2026-01-01T00:03:00Z"}\n' "$OTH" >> "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm task1rej
 exloom_check_verdicts "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
