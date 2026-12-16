@@ -3865,11 +3865,18 @@ fi
 ok "...nor a spec file the branch never changed" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm hlspec >/dev/null 2>&1
+HLCONF="$REG/hlconf"; mkdir -p "$HLCONF"; printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"1"}}\n' > "$HLCONF/settings.json"
+ok "the variable alone, without the person's user-level settings, stands in for nothing" \
+   "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$REG/none" exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+mkdir -p .claude; printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"1"}}\n' > .claude/settings.local.json
+ok "...nor when the repository's own settings set it" \
+   "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$HLCONF" exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+rm -f .claude/settings.local.json
 ok "EXLOOM_HEADLESS_APPROVE stands in for the person, but first records it and asks for that record to be committed" \
-   "$(EXLOOM_HEADLESS_APPROVE=1 exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'headless.jsonl')" "1"
+   "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$HLCONF" exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'headless.jsonl')" "1"
 ok "...naming the spec it stood in for" "$(grep -c '"what":"spec","fingerprint":"'"$(git show "HEAD:$RPSPEC" | exloom_spec_fingerprint)"'"' "$(exloom_verdict_dir "$RPC")/headless.jsonl")" "1"
 git add -A >/dev/null 2>&1; git commit -qm hlrec >/dev/null 2>&1
-ok "...and goes ahead once the record is committed" "$(EXLOOM_HEADLESS_APPROVE=1 exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+ok "...and goes ahead once the record is committed" "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$HLCONF" exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 ok "...but the record alone, without the person's setting, approves nothing" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm backspec >/dev/null 2>&1
@@ -4224,11 +4231,17 @@ smq Yes
 ok "...but the person's Yes to its output covers it" "$(sm3)" "0"
 bash "$SMOKE" -- echo other >/dev/null 2>&1
 ok "...and a new run needs a new Yes" "$(sm3)" "1"
-ok "...unless the person set EXLOOM_HEADLESS_APPROVE, which first records the stand-in" "$(EXLOOM_HEADLESS_APPROVE=1 sm3)" "1"
+HLCONF="$REG/hlconf"; mkdir -p "$HLCONF"; printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"1"}}\n' > "$HLCONF/settings.json"
+ok "...unless the person set EXLOOM_HEADLESS_APPROVE, which first records the stand-in" "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$HLCONF" sm3)" "1"
 ok "...in headless.jsonl" "$(grep -c '"what":"smoke"' "$SMV/headless.jsonl")" "1"
-ok "...and covers it once that record is committed" "$(git add -A >/dev/null 2>&1; EXLOOM_HEADLESS_APPROVE=1 sm3)" "0"
+ok "...and covers it once that record is committed" "$(git add -A >/dev/null 2>&1; EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$HLCONF" sm3)" "0"
 printf 'certified\n' > .claude/exloom-lane; bash "$SMOKE" -- echo third >/dev/null 2>&1
-ok "...but never on a Certified branch" "$(EXLOOM_HEADLESS_APPROVE=1 sm3; EXLOOM_HEADLESS_APPROVE=1 sm3)" "$(printf '1\n1')"
+ok "...but never on a Certified branch" "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$HLCONF" sm3; EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$HLCONF" sm3)" "$(printf '1\n1')"
+
+PVJ() { printf '{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"%s","tool_input":%s}' "$1" "$2" | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1; echo $?; }
+ok "an agent cannot write the headless switch into a settings file" \
+   "$(PVJ Write '{"file_path":".claude/settings.local.json","content":"{\"env\":{\"EXLOOM_HEADLESS_APPROVE\":\"1\"}}"}')" "2"
+ok "...nor through a shell command" "$(PVJ Bash '{"command":"echo EXLOOM_HEADLESS_APPROVE >> ~/.claude/settings.json"}')" "2"
 
 section "after a fix the reviewer verifies; the user rules only on what is still open"
 

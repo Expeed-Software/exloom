@@ -1855,7 +1855,12 @@ exloom_branch_lane() {   # <checklist> <tip> <worktree 0|1> <checklist content>
 }
 # EXLOOM_HEADLESS_APPROVE=1, set only in the person's own Claude Code settings, lets a run with no one
 # present stand in for the person's answers outside Certified and strict; each use is recorded.
-_exloom_headless_ok() { [[ "${EXLOOM_HEADLESS_APPROVE:-0}" == 1 && "$1" != certified ]]; }
+_exloom_headless_ok() {   # <lane>: only from the user-level settings, never from the repository's own
+  [[ "${EXLOOM_HEADLESS_APPROVE:-0}" == 1 && "$1" != certified ]] || return 1
+  grep -qs 'EXLOOM_HEADLESS_APPROVE' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" || return 1
+  ! grep -qs 'EXLOOM_HEADLESS_APPROVE' .claude/settings.json .claude/settings.local.json \
+    && ! git show HEAD:.claude/settings.json 2>/dev/null | grep -q 'EXLOOM_HEADLESS_APPROVE'
+}
 _exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>
   local v line; v="$(exloom_verdict_dir "$1")"
   line="{\"check\":\"headless-approval\",\"what\":\"$3\",\"fingerprint\":\"$4\""

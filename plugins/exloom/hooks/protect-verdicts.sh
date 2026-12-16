@@ -90,6 +90,11 @@ _patch_writes_receipts() {
   return 1
 }
 
+if [[ "$HOOK_INPUT" == *EXLOOM_HEADLESS_APPROVE* && "$HOOK_INPUT" == *settings* ]]; then
+  echo "exloom: DENIED — EXLOOM_HEADLESS_APPROVE is the person's own switch. Only they set it, in their user-level Claude Code settings; never in a repository's .claude/settings*.json." >&2
+  exit 2
+fi
+
 TARGET=""
 case "$TOOL" in
   Write|Edit|NotebookEdit|MultiEdit)
