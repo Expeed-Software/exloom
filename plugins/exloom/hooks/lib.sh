@@ -1795,17 +1795,18 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
   done < <(exloom_spec_criteria "$2")
 }
 
-# True when record-person-input.sh logged a person speaking at or after the spec's last commit.
+# True when record-person-input.sh logged a person speaking while a version of the spec committed on
+# this branch was on disk: content identity, so no commit date the agent can set is trusted.
 _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> <worktree 0|1> <spec>
-  local v ct t
+  local v fork c blobs seen
   v="$(exloom_verdict_dir "$1")"
-  ct="$(git log -1 --format=%ct "$2" -- "$4" 2>/dev/null)"
-  [[ -n "$ct" ]] || return 1
-  while IFS= read -r t; do
-    [[ -n "$t" && "$(date -u -d "$t" +%s 2>/dev/null || echo 0)" -ge "$ct" ]] && return 0
-  done < <( { if [[ "$3" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$2:$v/person-input.jsonl"; fi; } 2>/dev/null \
-            | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1/p')
-  return 1
+  fork="$(exloom_fork_point "$2" 2>/dev/null || true)"
+  blobs="$(for c in $(git log --format=%H ${fork:+"$fork.."}"$2" -- "$4" 2>/dev/null); do
+             MSYS_NO_PATHCONV=1 git rev-parse -q --verify "$c:$4" 2>/dev/null; done)"
+  [[ -n "$blobs" ]] || return 1
+  seen="$( { if [[ "$3" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$2:$v/person-input.jsonl"; fi; } 2>/dev/null \
+           | sed -n 's/.*"spec":"\([0-9a-f]\{40,64\}\)".*/\1/p')"
+  [[ -n "$seen" ]] && printf '%s\n' "$blobs" | grep -qxF -f <(printf '%s\n' "$seen")
 }
 
 # Writes .claude/reviews/<branch>.md: the human part (Base branch, Lane, Rulings)
