@@ -558,7 +558,7 @@ exloom_sync_receipts() {   # exloom_sync_receipts <branch>, run from the reposit
     w="$v/$f"; o="$s/$f"
     [[ -L "$w" || -L "$o" || ( -e "$w" && ! -f "$w" ) || ( -e "$o" && ! -f "$o" ) ]] && continue
     if [[ -f "$o" ]] && { [[ ! -f "$w" ]] || { ! cmp -s "$w" "$o" && _exloom_is_prefix "$w" "$o"; }; }; then cp "$o" "$w"
-    elif [[ -f "$w" ]]; then cp "$w" "$o"; fi
+    elif [[ -f "$w" ]] && { [[ ! -f "$o" ]] || [[ "$f" != *.json && "$f" != *.jsonl ]] || _exloom_is_prefix "$o" "$w"; }; then cp "$w" "$o"; fi
   done
   return 0
 }
