@@ -2346,7 +2346,7 @@ Run /exloom: it stops at spec-approval and asks. An agent never writes this line
         && -n "$sa_spec" && "$sa_spec" != "none" ]] && ! _exloom_person_spoke_after "$checklist" "$tip" "$worktree" "$sa_spec"; then
     _exloom_block "$action" "The approval of ${sa_spec} was recorded with no word from a person after the spec last changed.
 An instruction given before the spec existed, such as \"take your recommended option\", is not approval.
-Ask the person with AskUserQuestion, exactly \"Approve spec ${sa_spec}?\", options Approve (its preview the spec's full text) and Change it."
+Ask the person with AskUserQuestion, exactly \"Approve spec ${sa_spec}?\", options Approve and Change it."
     return 2
   fi
   if [[ "$lane" != "sprint" && -n "$sa_wtype" && "$sa_wtype" != "bug fix" && "$sa_wtype" != "change to existing code" \
