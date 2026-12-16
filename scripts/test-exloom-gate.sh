@@ -1685,7 +1685,7 @@ ok "...and none tells the user to change their git config" \
    "$(grep -l 'config --global core.autocrlf' "$SETUP" "$XLM" "$RDM" | grep -c .)" "0"
 ok "the README answers the error the developer will actually see" "$(grep -c "command not found" "$RDM")" "1"
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
-ok "a NOT READY spec review is not dispatched again" "$(grep -c "never dispatched again: a NOT READY's gaps go to the person at \`spec-approval\`" "$XLM")" "1"
+ok "a NOT READY spec review is not dispatched again" "$(grep -c "Never dispatch it again; its gaps go to the person at \`spec-approval\`" "$XLM")" "1"
 ok "...its gaps reach the person as numbered questions, then the one approval question the gate counts" \
    "$(grep -c 'open spec-review gaps as numbered questions.*exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Only their Approve counts; never edit the spec after.*headless, stop' "$XLM")" "1"
 LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
@@ -5341,12 +5341,15 @@ bash "$RVS" --agent l1-reviewer --verdict REJECTED --head "$MV3" --round-needed 
   --mode verify --from "$MV2" --findings "$REG/mv3.tsv" >/dev/null 2>&1
 ok "an earlier blocking finding still open keeps its round" "$(tail -1 "$MVD/l1-reviewer.json" | grep -c '"round_needed":"YES"')" "1"
 
-section "a first pinned test command does not raise the tier"
+section "a first pinned test command does not raise the tier, but waits for the person"
 
 subrepo firstpin
 printf 'pytest -q\n' > .claude/exloom-test-command; printf 'a\n' > src/pin.go
 git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1
-ok "a first test command no person confirmed -> 3" "$(exloom_derive_tier HEAD)" "3"
+ok "a first test command no person confirmed -> 1" "$(exloom_derive_tier HEAD)" "1"
+PCL=".claude/reviews/$(git rev-parse --abbrev-ref HEAD).md"; mkdir -p .claude/reviews/feat
+unc() { exloom_test_command_unconfirmed "$PCL" HEAD 0 && echo held || echo free; }
+ok "...but it is held until a person confirms it" "$(unc)" "held"
 pinq() {   # pinq <answer> [pre-filled] — the person's answer to the pin question
   local q="Pin test command \`$(cat .claude/exloom-test-command)\` for branch $(git rev-parse --abbrev-ref HEAD)?" ti
   ti="$(printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Yes"},{"label":"No"}]}]%s}' "$q" "${2:-}")"
@@ -5355,19 +5358,21 @@ pinq() {   # pinq <answer> [pre-filled] — the person's answer to the pin quest
   git add -A >/dev/null 2>&1; git commit -qm pinanswer >/dev/null 2>&1
 }
 pinq No
-ok "...nor one the person declined" "$(exloom_derive_tier HEAD)" "3"
+ok "...and a No does not free it" "$(unc)" "held"
 printf 'pytest -q\nrm -rf x' > .claude/exloom-test-command; pinq Yes
-ok "...nor a command file with a second line" "$(exloom_derive_tier HEAD)" "3"
+ok "...nor a Yes to a command file with a second line" "$(unc)" "held"
 printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm back >/dev/null 2>&1
 pinq Yes ',"answers":{"x":"Yes"}'
-ok "...nor one the agent answered for them" "$(exloom_derive_tier HEAD)" "3"
+ok "...nor an answer the agent filled in" "$(unc)" "held"
 pinq Yes
+ok "the person's Yes frees it" "$(unc)" "free"
+ok "...on disk too" "$(exloom_test_command_unconfirmed "$PCL" HEAD 1 disk && echo held || echo free)" "free"
 ok "a first test command the person confirmed, with one code file -> 1" "$(exloom_derive_tier HEAD)" "1"
 exloom_derive_tier HEAD >/dev/null
 ok "...with no gate-settings reason" "$(exloom_tier_reasons | grep -c "gate's own settings")" "0"
 printf '[ -f src/pin.go ] && exit 0 || exit 1\n' > .claude/exloom-test-command
 git add -A >/dev/null 2>&1; git commit -qm crafted >/dev/null 2>&1
-ok "a command changed after the person confirmed it -> 3" "$(exloom_derive_tier HEAD)" "3"
+ok "a command changed after the person confirmed it is held again" "$(unc)" "held"
 
 git checkout -q main
 printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1

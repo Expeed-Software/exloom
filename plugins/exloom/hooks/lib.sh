@@ -422,15 +422,19 @@ _exloom_tier_reason() {   # _exloom_tier_reason <files> <ere> <rule-label>
 
 exloom_tier_reasons() { printf '%s' "${_EXLOOM_TIER_REASONS:-}"; }
 
-# A first test command is set-up, not a settings change, only when a person confirmed that exact command.
-_exloom_test_command_confirmed() {   # <base> <tip>
-  local want p
-  want="$(MSYS_NO_PATHCONV=1 git show "$2:.claude/exloom-test-command" 2>/dev/null | exloom_spec_fingerprint)" || return 1
-  for p in $(git diff --name-only "$1" "$2" -- .claude/reviews 2>/dev/null | grep '\.verdicts/person-input\.jsonl$'); do
-    MSYS_NO_PATHCONV=1 git show "$2:$p" 2>/dev/null | tr -d '\r' | grep -F "\"branch\":\"$(exloom_branch_identity "$2")\"" \
-      | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\"" && return 0
-  done
-  return 1
+# A test command first pinned on this branch counts only once a person confirmed that exact file.
+exloom_test_command_unconfirmed() {   # <checklist> <tip> <worktree 0|1> [disk]: disk reads the working file
+  local base want
+  base="$(exloom_fork_point "$2" 2>/dev/null)"; [[ -n "$base" ]] || return 1
+  git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null && return 1
+  if [[ "${4:-}" == disk ]]; then
+    [[ -f .claude/exloom-test-command ]] || return 1
+    want="$(exloom_spec_fingerprint .claude/exloom-test-command)"
+  else
+    MSYS_NO_PATHCONV=1 git cat-file -e "$2:.claude/exloom-test-command" 2>/dev/null || return 1
+    want="$(MSYS_NO_PATHCONV=1 git show "$2:.claude/exloom-test-command" | exloom_spec_fingerprint)"
+  fi
+  ! _exloom_person_log "$1" "$2" "$3" | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\""
 }
 
 exloom_derive_tier() {
@@ -440,7 +444,8 @@ exloom_derive_tier() {
   [[ -n "$base" ]] || return 1
   # Review artifacts are not the change under review.
   files="$(git diff --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
-  if ! git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null && _exloom_test_command_confirmed "$base" "$tip"; then
+  # A first test command is set-up; the gate holds the push until a person confirms it.
+  if ! git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null; then
     files="$(printf '%s\n' "$files" | grep -vxF '.claude/exloom-test-command')"
   fi
   [[ -n "$files" ]] || return 2
@@ -1987,10 +1992,12 @@ exloom_next_step() {   # exloom_next_step <branch>
     if _exloom_needs_spec_approval "$lane" "$wtype" && ! _exloom_spec_approved_on_disk "$cl" "$spec"; then
       echo spec-approval; return 0
     fi
+    exloom_test_command_unconfirmed "$cl" HEAD 1 disk && { echo spec-approval; return 0; }
     if [[ "$wtype" != "change to existing code" || "$plan" != "none" ]]; then
       [[ -n "$plan" && "$plan" != "none" && -f "$plan" ]] || { echo plan; return 0; }
     fi
   fi
+  exloom_test_command_unconfirmed "$cl" HEAD 1 disk && { echo spec-approval; return 0; }
   progress="$(exloom_task_progress "$branch")"
   [[ -n "$progress" && "${progress%/*}" != "${progress#*/}" ]] && { echo build; return 0; }
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
@@ -2421,6 +2428,11 @@ Run /exloom in an interactive session: it asks \"Approve spec ${sa_spec}?\" and 
 A headless or SDK session cannot approve a spec."
       return 2
     fi
+  fi
+  if exloom_test_command_unconfirmed "$checklist" "$tip" "$worktree"; then
+    _exloom_block "$action" "No person confirmed .claude/exloom-test-command, first pinned on this branch, as it is now.
+Run /exloom in an interactive session: it asks \"Pin test command \`<command>\` for branch <branch>?\" and the person's Yes is recorded."
+    return 2
   fi
 
   # Final verdict signed. A generated report has no ticks: its receipts are checked below.
