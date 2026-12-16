@@ -1857,9 +1857,18 @@ exloom_branch_lane() {   # <checklist> <tip> <worktree 0|1> <checklist content>
 # present stand in for the person's answers outside Certified and strict; each use is recorded.
 _exloom_headless_ok() {   # <lane>: only from the user-level settings, never from the repository's own
   [[ "${EXLOOM_HEADLESS_APPROVE:-0}" == 1 && "$1" != certified ]] || return 1
-  grep -qs 'EXLOOM_HEADLESS_APPROVE' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" || return 1
-  ! grep -qs 'EXLOOM_HEADLESS_APPROVE' .claude/settings.json .claude/settings.local.json \
-    && ! git show HEAD:.claude/settings.json 2>/dev/null | grep -q 'EXLOOM_HEADLESS_APPROVE'
+  local top conf f; top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+  conf="$(cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" 2>/dev/null && pwd -P)" || return 1
+  case "$conf/" in "$(cd "$top" && pwd -P)/"*) return 1 ;; esac
+  for f in "$top/.claude/settings.json" "$top/.claude/settings.local.json"; do
+    grep -qsE 'EXLOOM_HEADLESS_APPROVE|CLAUDE_CONFIG_DIR' "$f" && return 1
+  done
+  git -C "$top" show HEAD:.claude/settings.json 2>/dev/null | grep -qE 'EXLOOM_HEADLESS_APPROVE|CLAUDE_CONFIG_DIR' && return 1
+  if python3 -c '' >/dev/null 2>&1; then
+    python3 -c 'import json,sys; sys.exit(0 if str((json.load(open(sys.argv[1])).get("env") or {}).get("EXLOOM_HEADLESS_APPROVE"))=="1" else 1)' "$conf/settings.json" 2>/dev/null
+  else
+    [[ "$(jq -r '.env.EXLOOM_HEADLESS_APPROVE // empty | tostring' "$conf/settings.json" 2>/dev/null)" == 1 ]]
+  fi
 }
 _exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>
   local v line; v="$(exloom_verdict_dir "$1")"
