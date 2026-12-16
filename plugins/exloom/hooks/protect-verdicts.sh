@@ -90,8 +90,10 @@ _patch_writes_receipts() {
   return 1
 }
 
-if [[ "$HOOK_INPUT" == *EXLOOM_HEADLESS_APPROVE* && "$HOOK_INPUT" == *settings* ]]; then
-  echo "exloom: DENIED — EXLOOM_HEADLESS_APPROVE is the person's own switch. Only they set it, in their user-level Claude Code settings; never in a repository's .claude/settings*.json." >&2
+
+_SW="$(_tool_input file_path) $(_tool_input content) $(_tool_input new_string) $(_tool_input command)"
+if [[ "$_SW" == *EXLOOM_HEADLESS_APPROVE* || "$_SW" == *CLAUDE_CONFIG_DIR* ]] && [[ "$_SW" == *settings* || "$_SW" == *.claude* ]]; then
+  echo "exloom: DENIED — EXLOOM_HEADLESS_APPROVE, and where Claude Code reads its settings, are the person's own to set, in their user-level settings. An agent never writes them." >&2
   exit 2
 fi
 

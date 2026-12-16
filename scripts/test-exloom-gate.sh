@@ -3867,11 +3867,17 @@ ok "...nor a spec file the branch never changed" \
 sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm hlspec >/dev/null 2>&1
 HLCONF="$REG/hlconf"; mkdir -p "$HLCONF"; printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"1"}}\n' > "$HLCONF/settings.json"
 ok "the variable alone, without the person's user-level settings, stands in for nothing" \
-   "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$REG/none" exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+   "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$REG/none" exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; ls "$(exloom_verdict_dir "$RPC")/headless.jsonl" 2>/dev/null | wc -l)" "0"
 mkdir -p .claude; printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"1"}}\n' > .claude/settings.local.json
 ok "...nor when the repository's own settings set it" \
-   "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$HLCONF" exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+   "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$HLCONF" exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; ls "$(exloom_verdict_dir "$RPC")/headless.jsonl" 2>/dev/null | wc -l)" "0"
 rm -f .claude/settings.local.json
+mkdir -p inrepo; cp "$HLCONF/settings.json" inrepo/
+ok "...nor from a settings folder inside the repository" \
+   "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$PWD/inrepo" exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; ls "$(exloom_verdict_dir "$RPC")/headless.jsonl" 2>/dev/null | wc -l)" "0"
+rm -rf inrepo; mkdir -p "$REG/hloff"; printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"0"},"x":"EXLOOM_HEADLESS_APPROVE"}\n' > "$REG/hloff/settings.json"
+ok "...nor when the user settings only name it without setting it to 1" \
+   "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$REG/hloff" exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; ls "$(exloom_verdict_dir "$RPC")/headless.jsonl" 2>/dev/null | wc -l)" "0"
 ok "EXLOOM_HEADLESS_APPROVE stands in for the person, but first records it and asks for that record to be committed" \
    "$(EXLOOM_HEADLESS_APPROVE=1 CLAUDE_CONFIG_DIR="$HLCONF" exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'headless.jsonl')" "1"
 ok "...naming the spec it stood in for" "$(grep -c '"what":"spec","fingerprint":"'"$(git show "HEAD:$RPSPEC" | exloom_spec_fingerprint)"'"' "$(exloom_verdict_dir "$RPC")/headless.jsonl")" "1"
@@ -4242,6 +4248,8 @@ PVJ() { printf '{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"%s
 ok "an agent cannot write the headless switch into a settings file" \
    "$(PVJ Write '{"file_path":".claude/settings.local.json","content":"{\"env\":{\"EXLOOM_HEADLESS_APPROVE\":\"1\"}}"}')" "2"
 ok "...nor through a shell command" "$(PVJ Bash '{"command":"echo EXLOOM_HEADLESS_APPROVE >> ~/.claude/settings.json"}')" "2"
+ok "...nor with its name escaped in the payload" "$(PVJ Write '{"file_path":".claude/settings.json","content":"EXLOOM_HEADLESS_\u0041PPROVE"}')" "2"
+ok "...nor by moving where the settings are read from" "$(PVJ Bash '{"command":"export CLAUDE_CONFIG_DIR=/tmp/x; cp s.json /tmp/x/settings.json"}')" "2"
 
 section "after a fix the reviewer verifies; the user rules only on what is still open"
 
