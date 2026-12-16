@@ -732,7 +732,7 @@ ok "with one, the moment is logged and nothing of what was said" \
 mkdir -p docs; printf 'spec v1\n' > docs/s.md; printf '# c\n**Spec:** docs/s.md\n' > .claude/reviews/feat/p.md
 printf '{"prompt":"yes"}' | bash "$HOOKS_ABS/record-person-input.sh"
 ok "...with the version of the spec on disk at that moment" \
-   "$(tail -1 .claude/reviews/feat/p.verdicts/person-input.jsonl | grep -c "\"spec\":\"$(git hash-object docs/s.md)\"")" "1"
+   "$(tail -1 .claude/reviews/feat/p.verdicts/person-input.jsonl | grep -c "\"spec\":\"$(exloom_spec_fingerprint < docs/s.md)\"")" "1"
 PIN="$(wc -l < .claude/reviews/feat/p.verdicts/person-input.jsonl)"
 printf '{"prompt":"ok"}' | CLAUDE_CODE_ENTRYPOINT=sdk-cli bash "$HOOKS_ABS/record-person-input.sh"
 ok "a headless or SDK session is not a person speaking" "$(wc -l < .claude/reviews/feat/p.verdicts/person-input.jsonl)" "$PIN"
@@ -1643,8 +1643,8 @@ ok "...and none tells the user to change their git config" \
 ok "the README answers the error the developer will actually see" "$(grep -c "command not found" "$RDM")" "1"
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "never dispatched again: a NOT READY's gaps go to the person at \`spec-approval\`" "$XLM")" "1"
-ok "...and its gaps reach the person as numbered questions, settled in one commit" \
-   "$(grep -c 'each open spec-review gap as a numbered question.*in one commit' "$XLM")" "1"
+ok "...and its gaps reach the person as numbered questions; a changed spec is shown again" \
+   "$(grep -c 'each open spec-review gap a numbered question.*if that changed the spec, show it and ask again' "$XLM")" "1"
 ok "which files change is left to the plan, not the spec" \
    "$(grep -c "which files change is the plan's job" "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "1"
 ok "...and the design step no longer asks for every file" \
@@ -3806,15 +3806,21 @@ ok "...nor one where the person spoke only before the spec existed, whatever the
 RPOLD="$(git ls-files | grep -v '^\.claude/' | grep -vxF "$RPSPEC" | head -1)"
 if [[ -n "$RPOLD" ]]; then
   sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPOLD}#" "$RPC"
-  printf '{"check":"person-input","spec":"%s","at":"n"}\n' "$(git rev-parse "HEAD:$RPOLD")" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
+  printf '{"check":"person-input","spec":"%s","at":"n"}\n' "$(git show "HEAD:$RPOLD" | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
   git add -A >/dev/null 2>&1; git commit -qm oldfile >/dev/null 2>&1
 fi
 ok "...nor a spec file the branch never changed" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
 sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm backspec >/dev/null 2>&1
-printf '{"check":"person-input","spec":"%s","at":"2000-01-01T00:00:00Z"}\n' "$(git rev-parse "HEAD:$RPSPEC")" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokeafter >/dev/null 2>&1
+printf '{"check":"person-input","spec":"%s","at":"2000-01-01T00:00:00Z"}\n' "$(git show "HEAD:$RPSPEC" | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokeafter >/dev/null 2>&1
 ok "...and goes ahead once the approval is recorded" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+RPKEEP="$(git rev-parse HEAD)"
+printf 'status: approved\n' >> "$RPSPEC"; git add -A >/dev/null 2>&1; git commit -qm statusonly >/dev/null 2>&1
+ok "marking the spec approved does not undo the person's word" "$(_exloom_person_spoke_after "$RPC" HEAD 1 "$RPSPEC" && echo yes || echo no)" "yes"
+printf 'rewritten after the person spoke\n' >> "$RPSPEC"; git add -A >/dev/null 2>&1; git commit -qm rewrite >/dev/null 2>&1
+ok "...but changing what it says after they spoke does" "$(_exloom_person_spoke_after "$RPC" HEAD 1 "$RPSPEC" && echo yes || echo no)" "no"
+git reset -q --hard "$RPKEEP"
 printf '%s\n' "$RPSAVE" > "$RPC"
 sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** '"$RPSPECE"'/' "$RPC"; grep -q '^\*\*Spec:\*\*' "$RPC" || printf '**Spec:** %s\n' "$RPSPEC" >> "$RPC"
 sed -i '/^\*\*Work type:\*\*/d' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm blankwt >/dev/null 2>&1
@@ -3859,7 +3865,7 @@ ok "...and a heading that only starts the same does not end it" "$(exloom_next_s
 printf '\n## Spec review\n\n- READY\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm specreview >/dev/null 2>&1
 ok "a read spec nobody approved -> spec-approval" "$(exloom_next_step feat/plan)" "spec-approval"
 sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "go"/' "$NSC"; mkdir -p "$(exloom_verdict_dir "$NSC")"
-printf '{"check":"person-input","spec":"%s","at":"n"}\n' "$(git rev-parse HEAD:docs/specs/F-001-x.md)" >> "$(exloom_verdict_dir "$NSC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
+printf '{"check":"person-input","spec":"%s","at":"n"}\n' "$(git show HEAD:docs/specs/F-001-x.md | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$NSC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
 ok "spec but no plan -> plan" "$(exloom_next_step feat/plan)" "plan"
 printf '### Task 1 — a\n### Task 2 — b\n' > docs/plans/p.md
 sed -i 's/^\*\*Plan:\*\* none$/**Plan:** docs\/plans\/p.md/' "$NSC"

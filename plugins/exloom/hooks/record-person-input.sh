@@ -7,13 +7,14 @@ set -u
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) exit 0 ;; esac
 IN=""
 if [[ -p /dev/stdin || ! -t 0 ]]; then IFS= read -r -d '' IN || true; fi
+exloom_spec_fingerprint() { tr -d '\r' | grep -v '^status:' | git hash-object --stdin 2>/dev/null; }
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 cd "$top" 2>/dev/null || exit 0
 b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
 [[ -f ".claude/reviews/$b.md" ]] || exit 0
 spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' ".claude/reviews/$b.md" | head -1 | tr -d '\r[:space:]')"
 h=""
-[[ -n "$spec" && "$spec" != none && -f "$spec" ]] && h="$(git hash-object -- "$spec" 2>/dev/null)"
+[[ -n "$spec" && "$spec" != none && -f "$spec" ]] && h="$(exloom_spec_fingerprint < "$spec")"
 v=".claude/reviews/$b.verdicts"
 mkdir -p "$v" 2>/dev/null || exit 0
 printf '{"check":"person-input","spec":"%s","at":"%s"}\n' "$h" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$v/person-input.jsonl" 2>/dev/null
