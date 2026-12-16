@@ -539,6 +539,24 @@ exloom_derive_tier() {
 # committed with the checklist — the same rule the checklist itself lives under.
 exloom_verdict_dir() { printf '%s' "${1%.md}.verdicts"; }
 
+_exloom_is_prefix() { local n; n="$(wc -c < "$1")"; [[ $n -le $(wc -c < "$2") ]] && cmp -s -n "$n" "$1" "$2"; }
+# Receipts stay uncommitted until the push step, so each is mirrored under .git/exloom, which no
+# checkout, reset, stash or clean touches. A file cut back or deleted is restored; a newer one is copied.
+exloom_sync_receipts() {   # exloom_sync_receipts <branch>, run from the repository's top
+  local v s f w o
+  v=".claude/reviews/$1.verdicts"
+  s="$(git rev-parse --git-dir 2>/dev/null)/exloom/$v" || return 0
+  [[ -d "$v" || -d "$s" ]] || return 0
+  mkdir -p "$v" "$s" 2>/dev/null || return 0
+  for f in $( { ls -A "$v"; ls -A "$s"; } 2>/dev/null | sort -u); do
+    [[ "$f" == *.pending ]] && continue
+    w="$v/$f"; o="$s/$f"
+    if [[ -f "$o" ]] && { [[ ! -f "$w" ]] || { ! cmp -s "$w" "$o" && _exloom_is_prefix "$w" "$o"; }; }; then cp "$o" "$w"
+    elif [[ -f "$w" ]]; then cp "$w" "$o"; fi
+  done
+  return 0
+}
+
 # Echoes each exloom path that .gitignore would keep out of git. Every one of
 # them is honoured only when committed, so an ignored one is silently dropped.
 exloom_ignored_settings() {   # exloom_ignored_settings <branch>
@@ -1912,6 +1930,7 @@ _exloom_no_code_yet() {   # _exloom_no_code_yet <spec> <plan>
 exloom_next_step() {   # exloom_next_step <branch>
   local branch="$1" cl=".claude/reviews/$1.md" out lane spec plan fork progress
   exloom_is_protected_branch "$branch" && { echo branch; return 0; }
+  exloom_sync_receipts "$branch"
   [[ -f "$cl" ]] || { echo init; return 0; }
   git cat-file -e "HEAD:$cl" 2>/dev/null || { echo commit; return 0; }
   exloom_work_is_dirty && { echo commit-work; return 0; }
