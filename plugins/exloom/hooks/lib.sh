@@ -1861,6 +1861,14 @@ exloom_review_tip() {
   rm -f "$idx"
 }
 
+# Setup files, the spec and the plan are not the work, so a branch holding only them has not started.
+_exloom_no_code_yet() {   # _exloom_no_code_yet <spec> <plan>
+  local fork
+  fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
+  [[ -z "$fork" || -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude' ':(exclude).gitignore' \
+       ":(exclude)$1" ${2:+":(exclude)$2"} 2>/dev/null)" ]]
+}
+
 # The one next step for /exloom: setup, branch, init, commit, report, review,
 # fix, rulings, proof, push, or blocked (read the full message).
 exloom_next_step() {   # exloom_next_step <branch>
@@ -1884,16 +1892,13 @@ exloom_next_step() {   # exloom_next_step <branch>
   if [[ "$lane" != "sprint" && "$wtype" != "bug fix" ]]; then
     [[ -n "$spec" && "$spec" != "none" && -f "$spec" ]] || { echo spec; return 0; }
     # A spec brought from elsewhere gets the same read as one written here.
-    if ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$'; then
-      fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
-      [[ -z "$fork" || -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' ":(exclude)$spec" \
-           ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { echo spec-review; return 0; }
+    if ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$' && _exloom_no_code_yet "$spec" "$plan"; then
+      echo spec-review; return 0
     fi
     # A person approves what gets built; an agent with no one to ask stops here.
-    if [[ "$wtype" == "new feature" ]] && ! tr -d '\r' < "$cl" | grep -qE '^- Spec approved — ".+"'; then
-      fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
-      [[ -z "$fork" || -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' ":(exclude)$spec" \
-           ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { echo spec-approval; return 0; }
+    if [[ "$wtype" != "change to existing code" ]] && ! tr -d '\r' < "$cl" | grep -qE '^- Spec approved — ".+"' \
+       && _exloom_no_code_yet "$spec" "$plan"; then
+      echo spec-approval; return 0
     fi
     if [[ "$wtype" != "change to existing code" || "$plan" != "none" ]]; then
       [[ -n "$plan" && "$plan" != "none" && -f "$plan" ]] || { echo plan; return 0; }
