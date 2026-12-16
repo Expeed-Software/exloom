@@ -1164,6 +1164,28 @@ _exloom_single_task_plan() {   # _exloom_single_task_plan <checklist> <tip>  -> 
   printf '%s' "$tasks"
 }
 
+# The task whose review stands in for the branch's L1 review, if any. One task: its review is
+# the branch review. Several: only when every task's last review approved, and only alongside
+# an adversarial review, which covers how the tasks fit together.
+_exloom_task_reviews_cover() {   # _exloom_task_reviews_cover <checklist> <tip> <with-adversarial 0|1>
+  local plan tasks t last receipts
+  receipts="$(MSYS_NO_PATHCONV=1 git show "${2}:$(exloom_verdict_dir "$1")/l1-reviewer.tasks.json" 2>/dev/null)"
+  if t="$(_exloom_single_task_plan "$1" "$2")"; then
+    [[ "$(printf '%s\n' "$receipts" | sed -n 's/.*"task":"\([^"]*\)".*/\1/p' | sort -u | wc -l | tr -d ' ')" -le 1 ]] || return 1
+    printf '%s' "$t"; return 0
+  fi
+  [[ "$3" == 1 ]] || return 1
+  plan="$(MSYS_NO_PATHCONV=1 git show "${2}:${1}" 2>/dev/null | sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' | head -1 | tr -d '\r[:space:]')"
+  [[ -n "$plan" && "$plan" != none ]] || return 1
+  tasks="$(MSYS_NO_PATHCONV=1 git show "${2}:${plan}" 2>/dev/null | sed -n 's/^### Task \([0-9][0-9]*\).*/\1/p')"
+  [[ -n "$tasks" ]] || return 1
+  for t in $tasks; do
+    last="$(printf '%s\n' "$receipts" | grep -F '"verdict":' | grep -F "\"task\":\"${t}\"" | tail -1)"
+    [[ "$last" == *'"verdict":"APPROVED"'* && "$last" == *'"round_needed":"NO"'* ]] || return 1
+  done
+  printf '%s' "$t"
+}
+
 # exloom_check_verdicts <checklist> <tier> <tip> <reviewed-sha> <action>
 #
 # Only the L1 reviewer's approval must cover the shipped commit. The others must
@@ -1200,10 +1222,8 @@ exloom_check_verdicts() {
     file="${vdir}/${agent}.json"
     # MSYS_NO_PATHCONV: Git Bash on Windows mangles the `ref:path` argument.
     content="$(MSYS_NO_PATHCONV=1 git show "${tip}:${file}" 2>/dev/null || true)"
-    # With a one-task plan, that task's review already covered the whole branch.
-    if [[ "$agent" == "l1-reviewer" ]] && onetask="$(_exloom_single_task_plan "$checklist" "$tip")" \
-       && [[ "$(MSYS_NO_PATHCONV=1 git show "${tip}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null \
-                | sed -n 's/.*"task":"\([^"]*\)".*/\1/p' | sort -u | wc -l | tr -d ' ')" -le 1 ]]; then
+    if [[ "$agent" == "l1-reviewer" ]] && onetask="$(_exloom_task_reviews_cover "$checklist" "$tip" \
+         "$([[ " $(exloom_required_reviewers "$tier" "$sec_extra") " == *" adversarial-reviewer "* ]] && echo 1 || echo 0)")"; then
       content="$( { printf '%s\n' "$content" | grep -v '^$' | sed 's/^/0\t/'
                    MSYS_NO_PATHCONV=1 git show "${tip}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null \
                      | grep -F "\"task\":\"${onetask}\"" | sed 's/^/1\t/'; } \
@@ -1759,6 +1779,16 @@ exloom_spec_criteria() {   # exloom_spec_criteria <spec.md>
     /^[[:space:]]*AC-[0-9]+/ && r!="" { a=$0; sub(/^[[:space:]]*AC-/, "", a); sub(/[^0-9].*/, "", a); print "F-" f "/R-" r "/AC-" a }'
 }
 
+# Criteria marked `· existing`: behaviour the code already has, kept so the change cannot break it.
+exloom_spec_existing() {   # exloom_spec_existing <spec.md>
+  local refs
+  refs="$(exloom_spec_criteria "$1")" || return 1
+  tr -d '\r' < "$1" | awk '
+    /^R-[0-9]+/ { r=$0; sub(/^R-/, "", r); sub(/[^0-9].*/, "", r) }
+    /^[[:space:]]*AC-[0-9]+/ && r!="" && /·[[:space:]]*existing([[:space:]]|$)/ { a=$0; sub(/^[[:space:]]*AC-/, "", a); sub(/[^0-9].*/, "", a); print "/R-" r "/AC-" a }' \
+    | while IFS= read -r t; do printf '%s\n' "$refs" | grep -E "^F-[0-9]+${t}\$"; done
+}
+
 # The criterion -> test -> fails without -> passes with table, from the latest
 # PROVED receipt. With a spec, a criterion no test proved is listed as open.
 exloom_criteria_matrix() {   # exloom_criteria_matrix <checklist> <tip> [spec.md]
@@ -1807,9 +1837,11 @@ exloom_render_report() {   # exloom_render_report <branch>
     printf '\n### Reviewers\n\n| Reviewer | Verdict | Commit | Mode | Model |\n|---|---|---|---|---|\n'
     for a in $(exloom_required_reviewers "${tier:-1}"); do
       line="$(grep -F '"verdict":' "${vdir}/${a}.json" 2>/dev/null | tail -1)"; covered=""
-      if [[ -z "$line" && "$a" == l1-reviewer ]] && t="$(_exloom_single_task_plan "$file" "$tip")"; then
+      if [[ -z "$line" && "$a" == l1-reviewer ]] && t="$(_exloom_task_reviews_cover "$file" "$tip" \
+           "$([[ " $(exloom_required_reviewers "${tier:-1}") " == *" adversarial-reviewer "* ]] && echo 1 || echo 0)")"; then
         line="$(grep -F '"verdict":' "${vdir}/l1-reviewer.tasks.json" 2>/dev/null | grep -F "\"task\":\"$t\"" | tail -1)"
-        [[ -n "$line" ]] && covered=" (task $t review, covers the branch)"
+        if _exloom_single_task_plan "$file" "$tip" >/dev/null; then covered=" (task $t review, covers the branch)"
+        else covered=" (every task review approved; the adversarial review covers how they fit)"; fi
       fi
       if [[ -z "$line" ]]; then printf '| %s | not run | — | — | — |\n' "$a"; continue; fi
       v="$(printf '%s' "$line" | sed -n 's/.*"verdict":"\([A-Z]*\)".*/\1/p')"
@@ -1939,7 +1971,7 @@ exloom_task_progress() {   # exloom_task_progress <branch>
 
 # One line for the end of a branch: review time, rounds, criteria proved, rulings.
 exloom_branch_summary() {   # exloom_branch_summary <branch> [end-time]
-  local cl=".claude/reviews/$1.md" vdir start end secs m dur rounds proved total crit rulings spec refs
+  local cl=".claude/reviews/$1.md" vdir start end secs m dur rounds proved total crit rulings spec refs existing matrix kept
   vdir="$(exloom_verdict_dir "$cl")"
   start="$( { git log --diff-filter=A --format=%cI -- "$cl" 2>/dev/null | tail -1
              cat "$vdir"/dispatches.jsonl "$vdir"/*.json 2>/dev/null | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1/p'; } \
@@ -1956,12 +1988,18 @@ exloom_branch_summary() {   # exloom_branch_summary <branch> [end-time]
   if [[ -n "$spec" && "$spec" != "none" && ! -f "$spec" ]]; then
     crit="spec ${spec} not found"
   elif [[ -n "$spec" && "$spec" != "none" ]]; then
-    refs="$(exloom_spec_criteria "$spec")"
+    existing="$(exloom_spec_existing "$spec")"
+    refs="$(exloom_spec_criteria "$spec" | grep -vxF -f <(printf '%s\n' "${existing:-//none//}"))"
     total="$(printf '%s' "$refs" | grep -c .)"
-    proved="$(grep -F '"result":"PROVED"' "$vdir/proof.json" 2>/dev/null | tail -1 | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p' \
-      | tr ';' '\n' | grep '=yes$' | cut -d= -f1 | sort -u | grep -cxF -f <(printf '%s\n' "$refs"))"
+    matrix="$(grep -F '"result":"PROVED"' "$vdir/proof.json" 2>/dev/null | tail -1 | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p' | tr ';' '\n')"
+    proved="$(printf '%s\n' "$matrix" | grep '=yes$' | cut -d= -f1 | sort -u | grep -cxF -f <(printf '%s\n' "${refs:-//none//}"))"
     if [[ "$total" -gt 0 ]]; then crit="${proved}/${total} criteria proved"
-    else crit="no countable criteria (needs an F-nnn spec with R-n/AC-n lines)"; fi
+    elif [[ -z "$existing" ]]; then crit="no countable criteria (needs an F-nnn spec with R-n/AC-n lines)"
+    else crit="no new criteria"; fi
+    if [[ -n "$existing" ]]; then
+      kept="$(printf '%s\n' "$matrix" | cut -d= -f1 | sort -u | grep -cxF -f <(printf '%s\n' "$existing"))"
+      crit="${crit} · ${kept}/$(printf '%s\n' "$existing" | grep -c .) existing kept"
+    fi
   fi
   rulings="$(tr -d '\r' 2>/dev/null < "$cl" | awk '/^## Rulings[[:space:]]*$/{f=1; next} /^## /{f=0} f && /^- /' | grep -c .)"
   printf '%s · %s review round%s · %s · %s ruling%s\n' "$dur" "$rounds" "$([[ $rounds -eq 1 ]] || echo s)" \
