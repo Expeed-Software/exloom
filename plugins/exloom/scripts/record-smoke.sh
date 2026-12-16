@@ -10,7 +10,7 @@
 # for a CLI or API change at Tier 0-2. A UI change at any tier needs the e2e
 # method (an end-to-end test of the user action), the browser method (what the
 # agent saw driving a browser tool) or a pasted result; any other Tier 3 change
-# needs a pasted result.
+# needs the person's Yes to the output, or a pasted result.
 
 set -u
 METHOD="agent-run"; LIMIT=300; OBSERVED=""

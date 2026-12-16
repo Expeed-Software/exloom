@@ -35,7 +35,7 @@ exloom_json_field() {
     out="$(printf '%s' "$json" | jq -r --arg f "$field" '.[$f] // empty' 2>/dev/null || true)"
   fi
   if [[ -z "$out" ]] && command -v python3 >/dev/null 2>&1; then
-    out="$(printf '%s' "$json" | FIELD="$field" python3 -c 'import json,os,sys
+    out="$(printf '%s' "$json" | FIELD="$field" python3 -I -c 'import json,os,sys
 try:
     print(json.load(sys.stdin).get(os.environ["FIELD"],""))
 except Exception:
@@ -106,7 +106,7 @@ exloom_tool_input() {
     out="$(printf '%s' "$json" | jq -r --arg k "$key" '.tool_input[$k] // empty' 2>/dev/null || true)"
   fi
   if [[ -z "$out" ]] && command -v python3 >/dev/null 2>&1; then
-    out="$(printf '%s' "$json" | KEY="$key" python3 -c 'import json,os,sys
+    out="$(printf '%s' "$json" | KEY="$key" python3 -I -c 'import json,os,sys
 try:
     v = (json.load(sys.stdin).get("tool_input") or {}).get(os.environ["KEY"], "")
     print(v if isinstance(v, str) else "")
@@ -422,15 +422,19 @@ _exloom_tier_reason() {   # _exloom_tier_reason <files> <ere> <rule-label>
 
 exloom_tier_reasons() { printf '%s' "${_EXLOOM_TIER_REASONS:-}"; }
 
-# A first test command is set-up, not a settings change, only when a person confirmed that exact command.
-_exloom_test_command_confirmed() {   # <base> <tip>
-  local want p
-  want="$(MSYS_NO_PATHCONV=1 git show "$2:.claude/exloom-test-command" 2>/dev/null | exloom_spec_fingerprint)" || return 1
-  for p in $(git diff --name-only "$1" "$2" -- .claude/reviews 2>/dev/null | grep '\.verdicts/person-input\.jsonl$'); do
-    MSYS_NO_PATHCONV=1 git show "$2:$p" 2>/dev/null | tr -d '\r' | grep -F "\"branch\":\"$(exloom_branch_identity "$2")\"" \
-      | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\"" && return 0
-  done
-  return 1
+# A test command first pinned on this branch counts only once a person confirmed that exact file.
+exloom_test_command_unconfirmed() {   # <checklist> <tip> <worktree 0|1> [disk]: disk reads the working file
+  local base want
+  base="$(exloom_fork_point "$2" 2>/dev/null)"; [[ -n "$base" ]] || return 1
+  git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null && return 1
+  if [[ "${4:-}" == disk ]]; then
+    [[ -f .claude/exloom-test-command ]] || return 1
+    want="$(exloom_spec_fingerprint .claude/exloom-test-command)"
+  else
+    MSYS_NO_PATHCONV=1 git cat-file -e "$2:.claude/exloom-test-command" 2>/dev/null || return 1
+    want="$(MSYS_NO_PATHCONV=1 git show "$2:.claude/exloom-test-command" | exloom_spec_fingerprint)"
+  fi
+  ! _exloom_person_log "$1" "$2" "$3" | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\""
 }
 
 exloom_derive_tier() {
@@ -440,7 +444,8 @@ exloom_derive_tier() {
   [[ -n "$base" ]] || return 1
   # Review artifacts are not the change under review.
   files="$(git diff --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
-  if ! git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null && _exloom_test_command_confirmed "$base" "$tip"; then
+  # A first test command is set-up; the gate holds the push until a person confirms it.
+  if ! git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null; then
     files="$(printf '%s\n' "$files" | grep -vxF '.claude/exloom-test-command')"
   fi
   [[ -n "$files" ]] || return 2
@@ -1848,6 +1853,42 @@ exloom_branch_lane() {   # <checklist> <tip> <worktree 0|1> <checklist content>
   elif [[ "$(_exloom_person_choice "$1" quick-fix "$2" "$3")" == Yes ]]; then printf 'sprint'
   else printf 'standard'; fi
 }
+# EXLOOM_HEADLESS_APPROVE "1" in Claude Code's managed settings, which only an administrator can write, lets a
+# run with no one present stand in for the person's answers outside Certified and strict; each use is recorded.
+_exloom_managed_settings_path() {   # no environment variable or outside command decides this path
+  local r=/proc/registry/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows/CurrentVersion/ProgramFilesDir pf=""
+  if [[ -d /proc/registry/HKEY_LOCAL_MACHINE ]]; then
+    IFS= read -r -d '' pf < "$r" 2>/dev/null
+    [[ "$pf" =~ ^[A-Za-z]:\\ ]] || return 1
+    printf '%s' "${pf//\\//}/ClaudeCode/managed-settings.json"
+  elif [[ -d "/Library/Application Support" ]]; then printf '%s' "/Library/Application Support/ClaudeCode/managed-settings.json"
+  else printf '%s' "/etc/claude-code/managed-settings.json"; fi
+}
+_exloom_headless_ok() {   # <lane>: read in bash alone, so no program found on PATH can answer for it
+  [[ "$1" != certified ]] || return 1
+  local f c; f="$(_exloom_managed_settings_path)" && [[ -f "$f" ]] || return 1
+  c="$(<"$f")" || return 1
+  [[ "$c" =~ \"EXLOOM_HEADLESS_APPROVE\"[[:space:]]*:[[:space:]]*\"1\" ]]
+}
+_exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>
+  local v line; v="$(exloom_verdict_dir "$1")"
+  line="{\"check\":\"headless-approval\",\"what\":\"$3\",\"fingerprint\":\"$4\""
+  MSYS_NO_PATHCONV=1 git show "$2:$v/headless.jsonl" 2>/dev/null | grep -qF "$line" && return 0
+  mkdir -p "$v" 2>/dev/null; grep -qF "$line" "$v/headless.jsonl" 2>/dev/null \
+    || printf '%s,"branch":"%s","at":"%s"}\n' "$line" "$(exloom_branch_identity "$2")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$v/headless.jsonl"
+  return 1
+}
+# The last smoke run and its output, as the person was shown them: from <tip>, or from disk.
+exloom_smoke_fingerprint() {   # <verdict dir> [tip]
+  if [[ -n "${2:-}" ]]; then
+    MSYS_NO_PATHCONV=1 git cat-file -e "$2:$1/smoke.json" 2>/dev/null || return 1
+    { MSYS_NO_PATHCONV=1 git show "$2:$1/smoke.json" | tail -1; MSYS_NO_PATHCONV=1 git show "$2:$1/smoke.out" 2>/dev/null; } \
+      | awk '{sub(/\r$/,"")}1' | exloom_spec_fingerprint
+  else
+    [[ -f "$1/smoke.json" ]] || return 1
+    { tail -1 "$1/smoke.json"; cat "$1/smoke.out" 2>/dev/null; } | awk '{sub(/\r$/,"")}1' | exloom_spec_fingerprint
+  fi
+}
 _exloom_needs_spec_approval() {   # <lane> <work type>
   [[ "$1" != "sprint" && "$2" != "bug fix" && "$2" != "change to existing code" ]]
 }
@@ -1984,13 +2025,15 @@ exloom_next_step() {   # exloom_next_step <branch>
       echo spec-review; return 0
     fi
     # A person approves what gets built; an agent with no one to ask stops here.
-    if _exloom_needs_spec_approval "$lane" "$wtype" && ! _exloom_spec_approved_on_disk "$cl" "$spec"; then
+    if _exloom_needs_spec_approval "$lane" "$wtype" && ! _exloom_spec_approved_on_disk "$cl" "$spec" && ! _exloom_headless_ok "$lane"; then
       echo spec-approval; return 0
     fi
+    exloom_test_command_unconfirmed "$cl" HEAD 1 disk && ! _exloom_headless_ok "$lane" && { echo spec-approval; return 0; }
     if [[ "$wtype" != "change to existing code" || "$plan" != "none" ]]; then
       [[ -n "$plan" && "$plan" != "none" && -f "$plan" ]] || { echo plan; return 0; }
     fi
   fi
+  exloom_test_command_unconfirmed "$cl" HEAD 1 disk && ! _exloom_headless_ok "$lane" && { echo spec-approval; return 0; }
   progress="$(exloom_task_progress "$branch")"
   [[ -n "$progress" && "${progress%/*}" != "${progress#*/}" ]] && { echo build; return 0; }
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
@@ -2104,10 +2147,16 @@ exloom_check_smoke() {   # exloom_check_smoke <checklist> <tip> <reviewed-sha> <
   fi
   if [[ "$tier" -ge 3 ]]; then
     [[ $ui -eq 1 && $covered -eq 1 && "$line" =~ \"method\":\"(e2e|browser)\" ]] && return 0
-    _exloom_block "$action" "This change needs a pasted smoke test result: it is Tier 3.
-Run /exloom; its smoke step asks you to paste what you saw under '## Smoke test' in ${cl}. For a UI change a passing
-end-to-end test of the user action, or a check in a browser tool, recorded with record-smoke.sh, also covers it.
-A plain agent-run receipt does not."
+    local sfp; sfp="$(exloom_smoke_fingerprint "$(exloom_verdict_dir "$cl")" "$tip")"
+    if [[ $covered -eq 1 && -n "$sfp" ]]; then
+      _exloom_person_log "$cl" "$tip" 0 | grep -qF "\"key\":\"smoke\",\"answer\":\"$sfp\"" && return 0
+      _exloom_headless_ok "$(exloom_branch_lane "$cl" "$tip" 0 "$content")" \
+        && _exloom_headless_record "$cl" "$tip" smoke "$sfp" && return 0
+    fi
+    _exloom_block "$action" "This Tier 3 change needs a person to confirm its smoke test.
+Run /exloom: its smoke step runs the check with record-smoke.sh, shows you the command and its output, and asks
+\"Smoke result for branch <branch> shows the expected result?\". A pasted result under '## Smoke test' in ${cl},
+or for a UI change a passing end-to-end or browser check, also covers it."
     return 2
   fi
   if [[ $ui -eq 1 ]]; then
@@ -2415,12 +2464,22 @@ Receipts and recorded answers only grow."
       _exloom_block "$action" "Work type '${sa_wtype}' needs a spec a person approved, and **Spec:** names none.
 A person sets the work type by answering /exloom's \"Work type for branch <branch>?\"; unanswered counts as a new feature."
       return 2
-    elif ! _exloom_person_spoke_after "$checklist" "$tip" "$worktree" "$sa_spec"; then
+    elif ! _exloom_person_spoke_after "$checklist" "$tip" "$worktree" "$sa_spec" \
+      && ! { _exloom_headless_ok "$lane" && _exloom_headless_record "$checklist" "$tip" spec \
+             "$(MSYS_NO_PATHCONV=1 git show "$tip:$sa_spec" 2>/dev/null | exloom_spec_fingerprint)"; }; then
       _exloom_block "$action" "No person approved ${sa_spec} as it is now.
 Run /exloom in an interactive session: it asks \"Approve spec ${sa_spec}?\" and the person's Approve is recorded.
-A headless or SDK session cannot approve a spec."
+A headless or SDK session cannot approve a spec. With EXLOOM_HEADLESS_APPROVE "1" in managed settings,
+commit $(exloom_verdict_dir "$checklist")/headless.jsonl, which records the stand-in, and push again."
       return 2
     fi
+  fi
+  if exloom_test_command_unconfirmed "$checklist" "$tip" "$worktree" \
+     && ! { _exloom_headless_ok "$lane" && _exloom_headless_record "$checklist" "$tip" test-command \
+            "$(MSYS_NO_PATHCONV=1 git show "$tip:.claude/exloom-test-command" | exloom_spec_fingerprint)"; }; then
+    _exloom_block "$action" "No person confirmed .claude/exloom-test-command, first pinned on this branch, as it is now.
+Run /exloom in an interactive session: it asks \"Pin test command \`<command>\` for branch <branch>?\" and the person's Yes is recorded."
+    return 2
   fi
 
   # Final verdict signed. A generated report has no ticks: its receipts are checked below.
