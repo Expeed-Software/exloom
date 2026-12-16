@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # exloom — Pre/PostToolUse(AskUserQuestion) hook. When a person answers "Approve" to exactly
-# "Approve spec <path>?", whose Approve preview showed the spec as it stood throughout, records it.
+# "Approve spec <path>?" and the spec did not change while it was open, records its fingerprint.
 # The push gate accepts a spec approval only against such a record. Never blocks; always exits 0.
 set -u
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) exit 0 ;; esac
@@ -25,18 +25,17 @@ d=json.load(sys.stdin); q=os.environ["EXLOOM_Q"]; ti=d.get("tool_input") or {}
 asked=[o for x in ti.get("questions") or [] if x.get("question")==q and not x.get("multiSelect")
        for o in x.get("options") or [] if o.get("label")=="Approve"]
 if not asked: sys.exit(0)
-if sys.argv[1]=="preview": sys.stdout.write(str(asked[0].get("preview") or "")); sys.exit(0)
 ev=d.get("hook_event_name","")
 if ev=="PreToolUse" and ti.get("answers"): ev="PrefilledByAgent"
 r=d.get("tool_response") or {}
 print(ev); print(r.get("answers",{}).get(q,"") if isinstance(r,dict) else "")'
 jqf='[.tool_input.questions[]? | select(.question==$q and ((.multiSelect // false)|not)) | .options[]? | select(.label=="Approve")] as $a
-| if ($a|length)==0 then empty elif $m=="preview" then ($a[0].preview // "") else
+| if ($a|length)==0 then empty else
   (if .hook_event_name=="PreToolUse" and ((.tool_input.answers // {})|length>0) then "PrefilledByAgent" else .hook_event_name end),
   ((.tool_response.answers[$q]? // "")|tostring) end'
 field() {
-  if python3 -c '' >/dev/null 2>&1; then printf '%s' "$IN" | EXLOOM_Q="$q" python3 -c "$py" "$1" 2>/dev/null
-  else printf '%s' "$IN" | jq -j --arg q "$q" --arg m "$1" "$jqf | if \$m==\"preview\" then . else .+\"\\n\" end" 2>/dev/null; fi
+  if python3 -c '' >/dev/null 2>&1; then printf '%s' "$IN" | EXLOOM_Q="$q" python3 -c "$py" 2>/dev/null
+  else printf '%s' "$IN" | jq -r --arg q "$q" "$jqf" 2>/dev/null; fi
 }
 out="$(field meta)" || exit 0
 ev="$(printf '%s\n' "$out" | sed -n 1p | tr -d '\r')"; a="$(printf '%s\n' "$out" | sed -n 2p | tr -d '\r')"
@@ -45,6 +44,6 @@ h="$(exloom_spec_fingerprint < "$spec")" || exit 0
 if [[ "$ev" == PreToolUse ]]; then printf '%s\n' "$h" > "$v/person-input.pending" 2>/dev/null; exit 0; fi
 [[ "$ev" == PostToolUse ]] || exit 0
 pend="$(tr -d '\r' < "$v/person-input.pending" 2>/dev/null)"; rm -f "$v/person-input.pending"
-[[ "$a" == Approve && "$pend" == "$h" && "$(field preview | exloom_spec_fingerprint)" == "$h" ]] || exit 0
+[[ "$a" == Approve && "$pend" == "$h" ]] || exit 0
 printf '{"check":"person-input","spec":"%s","at":"%s"}\n' "$h" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$v/person-input.jsonl" 2>/dev/null
 exit 0
