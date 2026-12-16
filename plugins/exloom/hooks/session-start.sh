@@ -29,7 +29,7 @@ if command -v jq >/dev/null 2>&1; then
   jq -n --arg c "$MSG" \
     '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}'
 elif command -v python3 >/dev/null 2>&1; then
-  MSG="$MSG" python3 -c 'import json,os
+  MSG="$MSG" python3 -I -c 'import json,os
 print(json.dumps({"hookSpecificOutput":{"hookEventName":"SessionStart",
   "additionalContext":os.environ["MSG"]}}))'
 fi

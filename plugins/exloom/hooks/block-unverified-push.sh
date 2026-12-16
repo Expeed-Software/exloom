@@ -68,7 +68,7 @@ if [[ "$IS_PUBLISH" -eq 0 ]]; then
     CMD="$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
   fi
   if [[ -z "$CMD" ]] && command -v python3 >/dev/null 2>&1; then
-    CMD="$(printf '%s' "$HOOK_INPUT" | python3 -c 'import json,sys
+    CMD="$(printf '%s' "$HOOK_INPUT" | python3 -I -c 'import json,sys
 try:
     d=json.load(sys.stdin)
     print((d.get("tool_input") or {}).get("command",""))

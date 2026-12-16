@@ -35,7 +35,7 @@ exloom_json_field() {
     out="$(printf '%s' "$json" | jq -r --arg f "$field" '.[$f] // empty' 2>/dev/null || true)"
   fi
   if [[ -z "$out" ]] && command -v python3 >/dev/null 2>&1; then
-    out="$(printf '%s' "$json" | FIELD="$field" python3 -c 'import json,os,sys
+    out="$(printf '%s' "$json" | FIELD="$field" python3 -I -c 'import json,os,sys
 try:
     print(json.load(sys.stdin).get(os.environ["FIELD"],""))
 except Exception:
@@ -106,7 +106,7 @@ exloom_tool_input() {
     out="$(printf '%s' "$json" | jq -r --arg k "$key" '.tool_input[$k] // empty' 2>/dev/null || true)"
   fi
   if [[ -z "$out" ]] && command -v python3 >/dev/null 2>&1; then
-    out="$(printf '%s' "$json" | KEY="$key" python3 -c 'import json,os,sys
+    out="$(printf '%s' "$json" | KEY="$key" python3 -I -c 'import json,os,sys
 try:
     v = (json.load(sys.stdin).get("tool_input") or {}).get(os.environ["KEY"], "")
     print(v if isinstance(v, str) else "")
@@ -1853,21 +1853,22 @@ exloom_branch_lane() {   # <checklist> <tip> <worktree 0|1> <checklist content>
   elif [[ "$(_exloom_person_choice "$1" quick-fix "$2" "$3")" == Yes ]]; then printf 'sprint'
   else printf 'standard'; fi
 }
-# EXLOOM_HEADLESS_APPROVE=1, set only in the person's own Claude Code settings, lets a run with no one
-# present stand in for the person's answers outside Certified and strict; each use is recorded.
-_exloom_headless_ok() {   # <lane>: only from the user-level settings, never from the repository's own
-  [[ "${EXLOOM_HEADLESS_APPROVE:-0}" == 1 && "$1" != certified ]] || return 1
-  local top conf f; top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
-  conf="$(cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" 2>/dev/null && pwd -P)" || return 1
-  case "$conf/" in "$(cd "$top" && pwd -P)/"*) return 1 ;; esac
-  for f in "$top/.claude/settings.json" "$top/.claude/settings.local.json"; do
-    grep -qsE 'EXLOOM_HEADLESS_APPROVE|CLAUDE_CONFIG_DIR' "$f" && return 1
-  done
-  git -C "$top" show HEAD:.claude/settings.json 2>/dev/null | grep -qE 'EXLOOM_HEADLESS_APPROVE|CLAUDE_CONFIG_DIR' && return 1
-  if python3 -c '' >/dev/null 2>&1; then
-    python3 -c 'import json,sys; sys.exit(0 if str((json.load(open(sys.argv[1])).get("env") or {}).get("EXLOOM_HEADLESS_APPROVE"))=="1" else 1)' "$conf/settings.json" 2>/dev/null
+# EXLOOM_HEADLESS_APPROVE "1" in Claude Code's managed settings, which only an administrator can write, lets a
+# run with no one present stand in for the person's answers outside Certified and strict; each use is recorded.
+_exloom_managed_settings_path() {
+  case "$(uname -s 2>/dev/null)" in
+    Darwin) printf '%s' "/Library/Application Support/ClaudeCode/managed-settings.json" ;;
+    MINGW*|MSYS*|CYGWIN*) printf '%s' "${PROGRAMFILES:-C:/Program Files}/ClaudeCode/managed-settings.json" ;;
+    *) printf '%s' "/etc/claude-code/managed-settings.json" ;;
+  esac
+}
+_exloom_headless_ok() {   # <lane>
+  [[ "$1" != certified ]] || return 1
+  local f; f="$(_exloom_managed_settings_path)"; [[ -f "$f" ]] || return 1
+  if python3 -I -c '' >/dev/null 2>&1; then
+    python3 -I -c 'import json,sys; sys.exit(0 if str((json.load(open(sys.argv[1])).get("env") or {}).get("EXLOOM_HEADLESS_APPROVE"))=="1" else 1)' "$f" 2>/dev/null
   else
-    [[ "$(jq -r '.env.EXLOOM_HEADLESS_APPROVE // empty | tostring' "$conf/settings.json" 2>/dev/null)" == 1 ]]
+    [[ "$(jq -r '.env.EXLOOM_HEADLESS_APPROVE // empty | tostring' "$f" 2>/dev/null)" == 1 ]]
   fi
 }
 _exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>
@@ -2469,7 +2470,7 @@ A person sets the work type by answering /exloom's \"Work type for branch <branc
              "$(MSYS_NO_PATHCONV=1 git show "$tip:$sa_spec" 2>/dev/null | exloom_spec_fingerprint)"; }; then
       _exloom_block "$action" "No person approved ${sa_spec} as it is now.
 Run /exloom in an interactive session: it asks \"Approve spec ${sa_spec}?\" and the person's Approve is recorded.
-A headless or SDK session cannot approve a spec. With the person's own EXLOOM_HEADLESS_APPROVE=1,
+A headless or SDK session cannot approve a spec. With EXLOOM_HEADLESS_APPROVE "1" in managed settings,
 commit $(exloom_verdict_dir "$checklist")/headless.jsonl, which records the stand-in, and push again."
       return 2
     fi

@@ -50,7 +50,7 @@ _is_record_verdict_call() {
   # The WHOLE command must be one invocation of this script with flag/value
   # pairs - matched by shape, not by banning punctuation. A blocklist leaves
   # the allow open to any single command that merely mentions the script, and
-  # the allow skips every check below it: `python3 -c ...record-verdict.sh...`
+  # the allow skips every check below it: `python3 -I -c ...record-verdict.sh...`
   # writing a receipt directly would have been permitted.
   #
   # The path token may carry ${CLAUDE_PLUGIN_ROOT}, which is how the reviewer
@@ -90,12 +90,6 @@ _patch_writes_receipts() {
   return 1
 }
 
-
-_SW="$(_tool_input file_path) $(_tool_input content) $(_tool_input new_string) $(_tool_input command)"
-if [[ "$_SW" == *EXLOOM_HEADLESS_APPROVE* || "$_SW" == *CLAUDE_CONFIG_DIR* ]] && [[ "$_SW" == *settings* || "$_SW" == *.claude* ]]; then
-  echo "exloom: DENIED — EXLOOM_HEADLESS_APPROVE, and where Claude Code reads its settings, are the person's own to set, in their user-level settings. An agent never writes them." >&2
-  exit 2
-fi
 
 TARGET=""
 case "$TOOL" in
