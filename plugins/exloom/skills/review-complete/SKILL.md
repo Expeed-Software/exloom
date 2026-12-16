@@ -9,7 +9,7 @@ Verify that `.claude/reviews/<branch>.md` holds real evidence for everything the
 
 ## 1. Tier and lane
 
-No checklist: refuse and point the user to `/exloom`. The tier is `exloom_derive_tier HEAD`, never declared or lowered. The lane is `**Lane:**`, else the committed `.claude/exloom-lane`, else `standard`.
+No checklist: refuse and point the user to `/exloom`. The tier is `exloom_derive_tier HEAD`, never declared or lowered. The lane is `exloom_branch_lane`: sprint only on the person's recorded "Yes" to the quick-fix question.
 
 - **Sprint** requires only the Tier 1 set; mark the adversarial, cross-layer and runbook sections `N/A — Sprint lane`. It does not waive the proof or a security review the diff's surface demands. At Tier 3 it is refused: offer `/harden`.
 - **Certified**: anything under `## Escape hatches used` blocks the push, and the checklist commit is signed. A recorded round-cap answer is not an escape hatch.
