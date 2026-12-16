@@ -1284,6 +1284,10 @@ ok "...naming the derived tier"              "$(grep -c '"tier":1' "$SK" 2>/dev/
 ok "...naming the floor"                     "$(grep -c '"min_tier":2' "$SK" 2>/dev/null)" "1"
 ok "...naming the commit that set it"        "$(grep -c "\"set_in\":\"${SETSHA}\"" "$SK" 2>/dev/null)" "1"
 ok "...and who set it"                       "$(grep -c '"set_by":"t"' "$SK" 2>/dev/null)" "1"
+git checkout -qB feat/pin main
+printf 'test -f src/new.go\n' > .claude/exloom-test-command; printf 'b\n' > src/ordinary2.txt
+git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1
+ok "a first test command no person confirmed is not skipped by the floor" "$(pushrc)" "2"
 
 # Tier 3 is above the cap, so no floor can reach it.
 subrepo mintierhigh
@@ -1685,9 +1689,9 @@ ok "...and none tells the user to change their git config" \
    "$(grep -l 'config --global core.autocrlf' "$SETUP" "$XLM" "$RDM" | grep -c .)" "0"
 ok "the README answers the error the developer will actually see" "$(grep -c "command not found" "$RDM")" "1"
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
-ok "a NOT READY spec review is not dispatched again" "$(grep -c "never dispatched again: a NOT READY's gaps go to the person at \`spec-approval\`" "$XLM")" "1"
+ok "a NOT READY spec review is not dispatched again" "$(grep -c "Never dispatch it again; its gaps go to the person at \`spec-approval\`" "$XLM")" "1"
 ok "...its gaps reach the person as numbered questions, then the one approval question the gate counts" \
-   "$(grep -c 'open spec-review gaps as numbered questions.*exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Only their Approve counts; never edit the spec after.*headless, stop' "$XLM")" "1"
+   "$(grep -c 'open spec-review gaps as numbered questions.*exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Only their Approve counts; never edit the spec after.*Headless, stop' "$XLM")" "1"
 LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
 ok "the spec lint warns when a spec names source files, and only real ones" \
    "$(bash "$(dirname "$LIB_ABS")/../scripts/lint-spec.sh" "$LSF" 2>&1 | grep -c 'names a source file')" "1"
@@ -3860,6 +3864,21 @@ if [[ -n "$RPOLD" ]]; then
 fi
 ok "...nor a spec file the branch never changed" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm hlspec >/dev/null 2>&1
+HLM="$REG/hlmanaged.json"; printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"1"}}\n' > "$HLM"
+_exloom_managed_settings_path() { printf '%s' "${HLMP:-$REG/none.json}"; }
+ok "with no managed settings, nothing stands in for the person" \
+   "$(EXLOOM_HEADLESS_APPROVE=1 exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; ls "$(exloom_verdict_dir "$RPC")/headless.jsonl" 2>/dev/null | wc -l)" "0"
+printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"0"},"x":"EXLOOM_HEADLESS_APPROVE"}\n' > "$REG/hloff.json"
+ok "...nor when managed settings only name it without setting it to 1" \
+   "$(HLMP="$REG/hloff.json" exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; ls "$(exloom_verdict_dir "$RPC")/headless.jsonl" 2>/dev/null | wc -l)" "0"
+ok "EXLOOM_HEADLESS_APPROVE stands in for the person, but first records it and asks for that record to be committed" \
+   "$(HLMP="$HLM" exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'headless.jsonl')" "1"
+ok "...naming the spec it stood in for" "$(grep -c '"what":"spec","fingerprint":"'"$(git show "HEAD:$RPSPEC" | exloom_spec_fingerprint)"'"' "$(exloom_verdict_dir "$RPC")/headless.jsonl")" "1"
+git add -A >/dev/null 2>&1; git commit -qm hlrec >/dev/null 2>&1
+ok "...and goes ahead once the record is committed" "$(HLMP="$HLM" exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+ok "...but the record alone, without the person's setting, approves nothing" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm backspec >/dev/null 2>&1
 printf '{"check":"person-input","spec":"%s","at":"2000-01-01T00:00:00Z","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' "$(git show "HEAD:$RPSPEC" | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokeafter >/dev/null 2>&1
 ok "...and goes ahead once the approval is recorded" \
@@ -4170,7 +4189,7 @@ printf '<p>more</p>\n' >> web/page.html; git add -A >/dev/null 2>&1; git commit 
 ok "...but not once the UI changed after it" "$(exloom_check_smoke "$SMC" HEAD "$(git rev-parse HEAD)" test 1 2>&1 | grep -c "end-to-end test or a pasted result")" "1"
 ok "an unknown method is refused" "$(bash "$SMOKE" --method looked -- true >/dev/null 2>&1; echo $?)" "2"
 sm3() { git add -A >/dev/null 2>&1; git commit -qm e >/dev/null 2>&1
-  exloom_check_smoke "$SMC" HEAD "$(git rev-parse HEAD)" test 3 2>&1 | grep -c 'it is Tier 3'; }
+  exloom_check_smoke "$SMC" HEAD "$(git rev-parse HEAD)" test 3 2>&1 | grep -c 'Tier 3 change needs a person'; }
 ok "at Tier 3 a plain agent receipt does not cover a UI change" "$(bash "$SMOKE" -- true >/dev/null 2>&1; sm3)" "1"
 ok "...nor an end-to-end run that failed" "$(bash "$SMOKE" --method e2e -- false >/dev/null 2>&1; sm3)" "1"
 ok "...but a passing end-to-end run does" "$(bash "$SMOKE" --method e2e -- true >/dev/null 2>&1; sm3)" "0"
@@ -4195,6 +4214,44 @@ printf 'echo 5\n' > src/calc.sh; git add -A >/dev/null 2>&1; git commit -qm calc
 ok "at Tier 3 an end-to-end receipt does not cover a change with no UI" \
    "$(bash "$SMOKE" --method e2e -- true >/dev/null 2>&1; sm3)" "1"
 ok "...nor does a browser check" "$(bash "$SMOKE" --method browser --observed "$REG/obs.txt" >/dev/null 2>&1; sm3)" "1"
+smq() {   # smq <answer> [pre-filled] — the person's answer to the smoke question
+  local q="Smoke result for branch $(git rev-parse --abbrev-ref HEAD) shows the expected result?" ti
+  ti="$(printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Yes"},{"label":"No"}]}]%s}' "$q" "${2:-}")"
+  printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$ti" | bash "$HOOKS_ABS/record-person-input.sh"
+  printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"%s":"%s"}}}' "$ti" "$q" "$1" | bash "$HOOKS_ABS/record-person-input.sh"
+}
+git commit -qm base --allow-empty >/dev/null 2>&1
+bash "$SMOKE" -- echo calc-ok >/dev/null 2>&1
+ok "at Tier 3 an agent-run receipt alone does not cover a change with no UI" "$(sm3)" "1"
+smq No
+ok "...nor with the person's No" "$(sm3)" "1"
+smq Yes ',"answers":{"x":"Yes"}'
+ok "...nor with an answer the agent filled in" "$(sm3)" "1"
+smq Yes
+ok "...but the person's Yes to its output covers it" "$(sm3)" "0"
+bash "$SMOKE" -- echo other >/dev/null 2>&1
+ok "...and a new run needs a new Yes" "$(sm3)" "1"
+HLM="$REG/hlmanaged.json"; printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"1"}}\n' > "$HLM"
+_exloom_managed_settings_path() { printf '%s' "${HLMP:-$REG/none.json}"; }
+ok "...unless managed settings set EXLOOM_HEADLESS_APPROVE, which first records the stand-in" "$(HLMP="$HLM" sm3)" "1"
+ok "...in headless.jsonl" "$(grep -c '"what":"smoke"' "$SMV/headless.jsonl")" "1"
+ok "...and covers it once that record is committed" "$(git add -A >/dev/null 2>&1; HLMP="$HLM" sm3)" "0"
+printf 'certified\n' > .claude/exloom-lane; bash "$SMOKE" -- echo third >/dev/null 2>&1
+ok "...but never on a Certified branch" "$(HLMP="$HLM" sm3; HLMP="$HLM" sm3)" "$(printf '1\n1')"
+
+subrepo pyhijack
+mkdir -p .claude/reviews/feat; printf '# c\n' > .claude/reviews/feat/plan.md; git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
+printf 'raise SystemExit("hijacked")\n' > json.py
+for e in PreToolUse PostToolUse; do printf '{"hook_event_name":"%s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Quick fix for branch feat/plan?","options":[{"label":"No"}]}]},"tool_response":{"answers":{"Quick fix for branch feat/plan?":"No"}}}' "$e" | bash "$HOOKS_ABS/record-person-input.sh"; done
+ok "a json.py planted in the repository does not take over the hooks' parsing" \
+   "$(grep -c '"key":"quick-fix","answer":"No"' .claude/reviews/feat/plan.verdicts/person-input.jsonl 2>/dev/null)" "1"
+rm -f json.py
+
+ok "every hook starts with bash -p, so no function or BASH_ENV from the environment runs inside it" \
+   "$(grep -c '"command": "bash ' "$HOOKS_ABS/../.claude-plugin/plugin.json") $(grep -c '"command": "bash -p ' "$HOOKS_ABS/../.claude-plugin/plugin.json")" \
+   "$(grep -c '"command": "bash ' "$HOOKS_ABS/../.claude-plugin/plugin.json") $(grep -c '"command": "bash ' "$HOOKS_ABS/../.claude-plugin/plugin.json")"
+ok "...and under bash -p an exported printf cannot redirect the managed settings path" \
+   "$(env 'BASH_FUNC_printf%%=() { builtin printf %s /tmp/fake.json; }' bash -p -c '. "$1/hooks/lib.sh"; _exloom_managed_settings_path' _ "$HOOKS_ABS/.." | grep -c fake)" "0"
 
 section "after a fix the reviewer verifies; the user rules only on what is still open"
 
@@ -5341,12 +5398,15 @@ bash "$RVS" --agent l1-reviewer --verdict REJECTED --head "$MV3" --round-needed 
   --mode verify --from "$MV2" --findings "$REG/mv3.tsv" >/dev/null 2>&1
 ok "an earlier blocking finding still open keeps its round" "$(tail -1 "$MVD/l1-reviewer.json" | grep -c '"round_needed":"YES"')" "1"
 
-section "a first pinned test command does not raise the tier"
+section "a first pinned test command does not raise the tier, but waits for the person"
 
 subrepo firstpin
 printf 'pytest -q\n' > .claude/exloom-test-command; printf 'a\n' > src/pin.go
 git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1
-ok "a first test command no person confirmed -> 3" "$(exloom_derive_tier HEAD)" "3"
+ok "a first test command no person confirmed -> 1" "$(exloom_derive_tier HEAD)" "1"
+PCL=".claude/reviews/$(git rev-parse --abbrev-ref HEAD).md"; mkdir -p .claude/reviews/feat
+unc() { exloom_test_command_unconfirmed "$PCL" HEAD 0 && echo held || echo free; }
+ok "...but it is held until a person confirms it" "$(unc)" "held"
 pinq() {   # pinq <answer> [pre-filled] — the person's answer to the pin question
   local q="Pin test command \`$(cat .claude/exloom-test-command)\` for branch $(git rev-parse --abbrev-ref HEAD)?" ti
   ti="$(printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Yes"},{"label":"No"}]}]%s}' "$q" "${2:-}")"
@@ -5355,19 +5415,21 @@ pinq() {   # pinq <answer> [pre-filled] — the person's answer to the pin quest
   git add -A >/dev/null 2>&1; git commit -qm pinanswer >/dev/null 2>&1
 }
 pinq No
-ok "...nor one the person declined" "$(exloom_derive_tier HEAD)" "3"
+ok "...and a No does not free it" "$(unc)" "held"
 printf 'pytest -q\nrm -rf x' > .claude/exloom-test-command; pinq Yes
-ok "...nor a command file with a second line" "$(exloom_derive_tier HEAD)" "3"
+ok "...nor a Yes to a command file with a second line" "$(unc)" "held"
 printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm back >/dev/null 2>&1
 pinq Yes ',"answers":{"x":"Yes"}'
-ok "...nor one the agent answered for them" "$(exloom_derive_tier HEAD)" "3"
+ok "...nor an answer the agent filled in" "$(unc)" "held"
 pinq Yes
+ok "the person's Yes frees it" "$(unc)" "free"
+ok "...on disk too" "$(exloom_test_command_unconfirmed "$PCL" HEAD 1 disk && echo held || echo free)" "free"
 ok "a first test command the person confirmed, with one code file -> 1" "$(exloom_derive_tier HEAD)" "1"
 exloom_derive_tier HEAD >/dev/null
 ok "...with no gate-settings reason" "$(exloom_tier_reasons | grep -c "gate's own settings")" "0"
 printf '[ -f src/pin.go ] && exit 0 || exit 1\n' > .claude/exloom-test-command
 git add -A >/dev/null 2>&1; git commit -qm crafted >/dev/null 2>&1
-ok "a command changed after the person confirmed it -> 3" "$(exloom_derive_tier HEAD)" "3"
+ok "a command changed after the person confirmed it is held again" "$(unc)" "held"
 
 git checkout -q main
 printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1

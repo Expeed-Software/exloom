@@ -50,7 +50,7 @@ _is_record_verdict_call() {
   # The WHOLE command must be one invocation of this script with flag/value
   # pairs - matched by shape, not by banning punctuation. A blocklist leaves
   # the allow open to any single command that merely mentions the script, and
-  # the allow skips every check below it: `python3 -c ...record-verdict.sh...`
+  # the allow skips every check below it: `python3 -I -c ...record-verdict.sh...`
   # writing a receipt directly would have been permitted.
   #
   # The path token may carry ${CLAUDE_PLUGIN_ROOT}, which is how the reviewer
@@ -89,6 +89,7 @@ _patch_writes_receipts() {
   done
   return 1
 }
+
 
 TARGET=""
 case "$TOOL" in

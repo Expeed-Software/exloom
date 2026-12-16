@@ -31,7 +31,7 @@ _field() {
     out="$(printf '%s' "$HOOK_INPUT" | jq -r ".${path} // empty" 2>/dev/null || true)"
   fi
   if [[ -z "$out" ]] && command -v python3 >/dev/null 2>&1; then
-    out="$(printf '%s' "$HOOK_INPUT" | PATH_ENV="$path" python3 -c '
+    out="$(printf '%s' "$HOOK_INPUT" | PATH_ENV="$path" python3 -I -c '
 import json, os, sys
 try:
     d = json.load(sys.stdin)
