@@ -1165,10 +1165,10 @@ _exloom_single_task_plan() {   # _exloom_single_task_plan <checklist> <tip>  -> 
 }
 
 # The task whose review stands in for the branch's L1 review, if any. One task: its review is
-# the branch review. Several: only when every task's last review approved, and only alongside
-# an adversarial review, which covers how the tasks fit together.
-_exloom_task_reviews_cover() {   # _exloom_task_reviews_cover <checklist> <tip> <with-adversarial 0|1>
-  local plan tasks t last receipts
+# the branch review. Several: every task's last review approved, in plan order on this history,
+# and an adversarial review approved the shipped code itself.
+_exloom_task_reviews_cover() {   # _exloom_task_reviews_cover <checklist> <tip> <with-adversarial 0|1> [reviewed]
+  local plan tasks t last receipts h prev="" adv reviewed="${4:-$2}"
   receipts="$(MSYS_NO_PATHCONV=1 git show "${2}:$(exloom_verdict_dir "$1")/l1-reviewer.tasks.json" 2>/dev/null)"
   if t="$(_exloom_single_task_plan "$1" "$2")"; then
     [[ "$(printf '%s\n' "$receipts" | sed -n 's/.*"task":"\([^"]*\)".*/\1/p' | sort -u | wc -l | tr -d ' ')" -le 1 ]] || return 1
@@ -1182,7 +1182,17 @@ _exloom_task_reviews_cover() {   # _exloom_task_reviews_cover <checklist> <tip> 
   for t in $tasks; do
     last="$(printf '%s\n' "$receipts" | grep -F '"verdict":' | grep -F "\"task\":\"${t}\"" | tail -1)"
     [[ "$last" == *'"verdict":"APPROVED"'* && "$last" == *'"round_needed":"NO"'* ]] || return 1
+    [[ "$last" != *'"subagent_type"'* || "$last" == *'"subagent_type":"exloom:l1-reviewer"'* ]] || return 1
+    h="$(printf '%s' "$last" | sed -n 's/.*"head":"\([0-9a-f]\{7,40\}\)".*/\1/p')"
+    git rev-parse --verify -q "${h}^{commit}" >/dev/null && git merge-base --is-ancestor "$h" "$reviewed" 2>/dev/null || return 1
+    [[ -z "$prev" ]] || git merge-base --is-ancestor "$prev" "$h" 2>/dev/null || return 1
+    prev="$h"
   done
+  adv="$(MSYS_NO_PATHCONV=1 git show "${2}:$(exloom_verdict_dir "$1")/adversarial-reviewer.json" 2>/dev/null | grep -F '"verdict":' | tail -1)"
+  [[ "$adv" == *'"verdict":"APPROVED"'* && "$adv" == *'"round_needed":"NO"'* ]] || return 1
+  h="$(printf '%s' "$adv" | sed -n 's/.*"head":"\([0-9a-f]\{7,40\}\)".*/\1/p')"
+  git rev-parse --verify -q "${h}^{commit}" >/dev/null \
+    && [[ -z "$(git diff --name-only "$h" "$reviewed" -- . ':(exclude).claude/reviews' 2>/dev/null)" ]] || return 1
   printf '%s' "$t"
 }
 
@@ -1223,7 +1233,7 @@ exloom_check_verdicts() {
     # MSYS_NO_PATHCONV: Git Bash on Windows mangles the `ref:path` argument.
     content="$(MSYS_NO_PATHCONV=1 git show "${tip}:${file}" 2>/dev/null || true)"
     if [[ "$agent" == "l1-reviewer" ]] && onetask="$(_exloom_task_reviews_cover "$checklist" "$tip" \
-         "$([[ " $(exloom_required_reviewers "$tier" "$sec_extra") " == *" adversarial-reviewer "* ]] && echo 1 || echo 0)")"; then
+         "$([[ " $(exloom_required_reviewers "$tier" "$sec_extra") " == *" adversarial-reviewer "* ]] && echo 1 || echo 0)" "$reviewed")"; then
       content="$( { printf '%s\n' "$content" | grep -v '^$' | sed 's/^/0\t/'
                    MSYS_NO_PATHCONV=1 git show "${tip}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null \
                      | grep -F "\"task\":\"${onetask}\"" | sed 's/^/1\t/'; } \
