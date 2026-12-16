@@ -41,7 +41,12 @@ out="$(field meta)" || exit 0
 ev="$(printf '%s\n' "$out" | sed -n 1p | tr -d '\r')"; a="$(printf '%s\n' "$out" | sed -n 2p | tr -d '\r')"
 h="$(exloom_spec_fingerprint < "$spec")" || exit 0
 [[ "$ev" == PrefilledByAgent ]] && { rm -f "$v/person-input.pending"; exit 0; }
-if [[ "$ev" == PreToolUse ]]; then printf '%s\n' "$h" > "$v/person-input.pending" 2>/dev/null; exit 0; fi
+if [[ "$ev" == PreToolUse ]]; then
+  printf '%s\n' "$h" > "$v/person-input.pending" 2>/dev/null
+  { printf 'exloom: you are approving %s exactly as it is on disk now:\n\n' "$spec"; tr -d '\r' < "$spec"; } \
+    | { python3 -c 'import json,sys; print(json.dumps({"systemMessage": sys.stdin.buffer.read().decode("utf-8", "replace")}))' 2>/dev/null || jq -Rsc '{systemMessage: .}'; }
+  exit 0
+fi
 [[ "$ev" == PostToolUse ]] || exit 0
 pend="$(tr -d '\r' < "$v/person-input.pending" 2>/dev/null)"; rm -f "$v/person-input.pending"
 [[ "$a" == Approve && "$pend" == "$h" ]] || exit 0
