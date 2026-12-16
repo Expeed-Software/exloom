@@ -1284,6 +1284,10 @@ ok "...naming the derived tier"              "$(grep -c '"tier":1' "$SK" 2>/dev/
 ok "...naming the floor"                     "$(grep -c '"min_tier":2' "$SK" 2>/dev/null)" "1"
 ok "...naming the commit that set it"        "$(grep -c "\"set_in\":\"${SETSHA}\"" "$SK" 2>/dev/null)" "1"
 ok "...and who set it"                       "$(grep -c '"set_by":"t"' "$SK" 2>/dev/null)" "1"
+git checkout -qB feat/pin main
+printf 'test -f src/new.go\n' > .claude/exloom-test-command; printf 'b\n' > src/ordinary2.txt
+git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1
+ok "a first test command no person confirmed is not skipped by the floor" "$(pushrc)" "2"
 
 # Tier 3 is above the cap, so no floor can reach it.
 subrepo mintierhigh

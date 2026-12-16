@@ -128,8 +128,10 @@ for br in "${VBRANCHES[@]}"; do
   # floor, and who set it where, so a reader of the branch sees the skip.
   MINT="$(exloom_min_tier)"
   if [[ "$MINT" -gt 0 ]] 2>/dev/null; then
-    BTIER="$(exloom_derive_tier "$([[ "$br" == "$CURRENT_BRANCH" ]] && echo HEAD || echo "refs/heads/${br}")" 2>/dev/null)"
-    if [[ "$BTIER" =~ ^[0-9]$ ]] && [[ "$BTIER" -lt "$MINT" ]]; then
+    BTIP="$([[ "$br" == "$CURRENT_BRANCH" ]] && echo HEAD || echo "refs/heads/${br}")"
+    BTIER="$(exloom_derive_tier "$BTIP" 2>/dev/null)"
+    if [[ "$BTIER" =~ ^[0-9]$ ]] && [[ "$BTIER" -lt "$MINT" ]] \
+       && ! exloom_test_command_unconfirmed ".claude/reviews/${br}.md" "$BTIP" 0; then
       PROV="$(exloom_min_tier_provenance)"
       SKDIR=".claude/reviews"; mkdir -p "$(dirname "${SKDIR}/${br}.skip.json")" 2>/dev/null
       printf '{"check":"min-tier-skip","branch":"%s","tier":%s,"min_tier":%s,"set_in":"%s","set_by":"%s","head":"%s","at":"%s"}\n' \
