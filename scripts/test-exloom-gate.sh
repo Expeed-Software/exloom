@@ -269,6 +269,8 @@ ok "one small code file -> 1" "$(exloom_derive_tier HEAD)" "1"
 
 printf 'a\n' > src/two.go; printf 'a\n' > src/three.go; printf 'a\n' > src/four.go
 git add -A; git commit -qm more
+ok "four code files and a README stay below the blast radius" "$(exloom_derive_tier HEAD)" "1"
+printf 'a\n' > src/five.go; git add -A; git commit -qm fifth
 ok "five-file blast radius -> 2" "$(exloom_derive_tier HEAD)" "2"
 
 mkdir -p api; printf 'a\n' > api/user_controller.go; git add -A; git commit -qm ctrl
@@ -1283,6 +1285,19 @@ wtset 'new feature' 'docs/change-note.md' ''; sed -i '/^## Spec review/,$d' "$WT
 ok "...and an unread spec is still read first" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-review"
 wtna '' 'docs/change-note.md' ''
 ok "a spec with no work type recorded yet waits too" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
+NCBACK="$(pwd)"; d="$REG/nocode"; rm -rf "$d"; mkdir -p "$d/docs" "$d/src" && cd "$d" && git init -q -b main . \
+  && git config user.email t@e.com && git config user.name t && printf 'old\n' > docs/spec.md && printf 'x\n' > src/a.js \
+  && git add -A && git commit -qm base && git checkout -q -b feat/x && git rm -q docs/spec.md && mkdir -p docs && printf 'new\n' > docs/F-001-x.md \
+  && printf 'test-results/\n' > .gitignore && git add -A && git commit -qm convert
+ok "the converted-spec fixture is on its own branch with one commit" "$(git rev-list --count main..HEAD)" "1"
+ok "removing the spec a converted one replaced is not started work" "$(_exloom_no_code_yet docs/F-001-x.md '' && echo none || echo started)" "none"
+git rm -q src/a.js && git commit -qm rmcode
+ok "...but removing code is" "$(_exloom_no_code_yet docs/F-001-x.md '' && echo none || echo started)" "started"
+git checkout -q -b feat/y main && mkdir -p docs/plans && printf 'a\n' > src/b.js && printf 'a\n' > src/c.js && printf 'a\n' > src/d.js \
+  && printf 's\n' > docs/F-002.md && printf 'p\n' > docs/plans/p.md && printf 'r\n' > README.md && printf 'x\n' > .gitignore \
+  && git add -A && git commit -qm four
+ok "specs, plans and .gitignore do not count toward the five-file blast radius" "$(exloom_derive_tier HEAD)" "1"
+cd "$NCBACK"
 
 # A brought-in spec is read before planning, but never sends back a branch under way.
 wtnr() { wtset "$@"; sed -i '/^## Spec review/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm nr >/dev/null 2>&1; }
@@ -3691,6 +3706,16 @@ ok "a re-render keeps the rulings and replaces only the block" \
 git add -A >/dev/null 2>&1; git commit -qm report >/dev/null 2>&1
 ok "the gate accepts a generated report with its receipts" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+RPSAVE="$(cat "$RPC")"
+sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** docs\/F-001-x.md/; s/^\*\*Lane:\*\* \(.*\)$/**Lane:** \1\n**Work type:** new feature/' "$RPC"
+grep -q '^\*\*Spec:\*\*' "$RPC" || sed -i 's/^\*\*Work type:\*\* new feature$/&\n**Spec:** docs\/F-001-x.md/' "$RPC"
+git add -A >/dev/null 2>&1; git commit -qm unapproved >/dev/null 2>&1
+ok "a new feature's push waits for a person's spec approval" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'has no approval from a person')" "1"
+sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "looks right"/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
+ok "...and goes ahead once the approval is recorded" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+printf '%s\n' "$RPSAVE" > "$RPC"; git add -A >/dev/null 2>&1; git commit -qm restore >/dev/null 2>&1
 git checkout -q -b feat/deep
 mkdir -p src/auth; printf 'x\n' > src/auth/login.go; git add -A >/dev/null 2>&1; git commit -qm auth >/dev/null 2>&1
 mkdir -p .claude/reviews/feat; cp "$RPC" .claude/reviews/feat/deep.md; cp -r "$RPV" .claude/reviews/feat/deep.verdicts

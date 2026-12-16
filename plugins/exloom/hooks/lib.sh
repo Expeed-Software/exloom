@@ -517,7 +517,8 @@ exloom_derive_tier() {
     _exloom_tier_reason "$files" 'controller|(^|/)routes?[/.]|(^|/)api[/.]|endpoint|resolver' 'API or route surface'
     _exloom_max_tier 2; return 0
   fi
-  n="$(printf '%s\n' "$files" | grep -c . || true)"
+  # Specs, plans and setup files widen no blast radius; only the code they describe does.
+  n="$(printf '%s\n' "$files" | grep -vE '\.md$|^\.gitignore$|^\.claude/' | grep -c . || true)"
   if [[ "${n:-0}" -ge 5 ]]; then
     _exloom_tier_reason "$files" '.' "${n} files changed"
     _exloom_max_tier 2; return 0
@@ -1861,12 +1862,13 @@ exloom_review_tip() {
   rm -f "$idx"
 }
 
-# Setup files, the spec and the plan are not the work, so a branch holding only them has not started.
+# Setup files, the spec, the plan and a removed document they replaced are not the
+# work, so a branch holding only them has not started.
 _exloom_no_code_yet() {   # _exloom_no_code_yet <spec> <plan>
   local fork
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
-  [[ -z "$fork" || -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude' ':(exclude).gitignore' \
-       ":(exclude)$1" ${2:+":(exclude)$2"} 2>/dev/null)" ]]
+  [[ -z "$fork" || -z "$(git diff --name-status "$fork" HEAD -- . ':(exclude).claude' ':(exclude).gitignore' \
+       ":(exclude)$1" ${2:+":(exclude)$2"} 2>/dev/null | awk -F'\t' '!($1 == "D" && $2 ~ /\.md$/)')" ]]
 }
 
 # The one next step for /exloom: setup, branch, init, commit, report, review,
@@ -2277,6 +2279,18 @@ a skip on trust, so it cannot also be the lane that permits them."
         return 2
       fi
     fi
+  fi
+
+  # What gets built is a person's call, so a new feature's spec needs their approval on record.
+  local sa_wtype sa_spec
+  sa_wtype="$(printf '%s\n' "$content" | sed -n 's/^\*\*Work type:\*\*[[:space:]]*//p' | head -1 | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]]*$//')"
+  sa_spec="$(printf '%s\n' "$content" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
+  if [[ "$lane" != "sprint" && "$sa_wtype" == "new feature" && -n "$sa_spec" && "$sa_spec" != "none" ]] \
+     && ! printf '%s\n' "$content" | grep -qE '^- Spec approved — ".+"'; then
+    _exloom_block "$action" "The spec ${sa_spec} has no approval from a person.
+A person reads it and records, under ## Rulings:  - Spec approved — \"<their words>\"
+Run /exloom: it stops at spec-approval and asks. An agent never writes this line for them."
+    return 2
   fi
 
   # Final verdict signed. A generated report has no ticks: its receipts are checked below.
