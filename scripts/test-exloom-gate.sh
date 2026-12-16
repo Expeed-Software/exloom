@@ -3887,6 +3887,9 @@ cd "$FPBACK"
 printf '%s\n' "$RPSAVE" > "$RPC"
 sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** '"$RPSPECE"'/' "$RPC"; grep -q '^\*\*Spec:\*\*' "$RPC" || printf '**Spec:** %s\n' "$RPSPEC" >> "$RPC"
 sed -i '/^\*\*Work type:\*\*/d' "$RPC"; mv "$(exloom_verdict_dir "$RPC")/person-input.jsonl" "$REG/pi.keep"; git add -A >/dev/null 2>&1; git commit -qm blankwt >/dev/null 2>&1
+printf 'certified\n' > .claude/exloom-lane; git add .claude/exloom-lane >/dev/null 2>&1
+ok "a repository set to certified cannot be lowered by the checklist" "$(exloom_branch_lane "$RPC" HEAD 1 '**Lane:** standard')" "certified"
+git rm -q --cached .claude/exloom-lane >/dev/null 2>&1; rm -f .claude/exloom-lane
 ok "a sprint label no person chose does not make the lane sprint" \
    "$(exloom_branch_lane "$RPC" HEAD 1 '**Lane:** sprint')" "standard"
 ok "...and a work-type label no person chose does not skip approval" \
