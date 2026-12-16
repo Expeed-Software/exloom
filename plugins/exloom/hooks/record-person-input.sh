@@ -2,6 +2,7 @@
 # exloom — Pre/PostToolUse(AskUserQuestion) hook. Records a person's own answers to exloom's three
 # questions: "Approve spec <path>?" (with the spec's fingerprint, unchanged while the dialog was open),
 # "Pin test command `<the file's one line>` for branch <b>?" (with that file's fingerprint, likewise),
+# "Smoke result for branch <b> shows the expected result?" (with the last smoke run's fingerprint),
 # "Work type for branch <b>?", "Quick fix for branch <b>?", and "Start over on branch <b>?", whose
 # Yes is the only thing that sets a branch's mirrored receipts aside. Never blocks; always exits 0.
 set -u
@@ -25,7 +26,7 @@ if [[ -f "$tc" ]]; then
 fi
 mir="$(exloom_receipt_mirror "$b")"; qstart=""; [[ -d "$mir" && ! -L "$mir" ]] && qstart="Start over on branch ${b}?"
 qspec="${spec:+Approve spec ${spec}?}"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"
-v=".claude/reviews/$b.verdicts"
+v=".claude/reviews/$b.verdicts"; qsmoke=""; [[ -f "$v/smoke.json" ]] && qsmoke="Smoke result for branch ${b} shows the expected result?"
 py='import json,os,sys
 d=json.load(sys.stdin); qs=os.environ["EXLOOM_QS"].split("\n"); ti=d.get("tool_input") or {}
 asked=[x["question"] for x in ti.get("questions") or [] if x.get("question") in qs and not x.get("multiSelect")]
@@ -40,7 +41,7 @@ jqf='($qs|split("\n")) as $Q
 | if ($a|length)==0 then empty else
   (if .hook_event_name=="PreToolUse" and ((.tool_input.answers // {})|length>0) then "PrefilledByAgent" else .hook_event_name end),
   ($a[] as $q | $q + "\t" + ((.tool_response.answers[$q]? // "")|tostring)) end'
-qs="$(printf '%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qstart")"
+qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qstart" "$qsmoke")"
 if python3 -c '' >/dev/null 2>&1; then out="$(printf '%s' "$IN" | EXLOOM_QS="$qs" python3 -c "$py" 2>/dev/null)"
 else out="$(printf '%s' "$IN" | jq -r --arg qs "$qs" "$jqf" 2>/dev/null)"; fi
 [[ -n "$out" ]] || exit 0
@@ -52,6 +53,7 @@ case "$ev" in
     printf '%s\n' "$out" | sed 1d | cut -f1 | while IFS= read -r q; do
       if [[ "$q" == "$qspec" ]]; then printf 'spec\t%s\n' "$(exloom_spec_fingerprint "$spec")"
       elif [[ "$q" == "$qtest" ]]; then printf 'test\t%s\n' "$(exloom_spec_fingerprint "$tc")"
+      elif [[ "$q" == "$qsmoke" ]]; then printf 'smoke\t%s\n' "$(exloom_smoke_fingerprint "$v")"
       else printf 'ask\t%s\n' "$q"; fi
     done > "$v/person-input.pending" 2>/dev/null
     exit 0 ;;
@@ -70,6 +72,10 @@ printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
     h="$(exloom_spec_fingerprint "$tc")" || continue
     [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "test	$h" \
       && printf '{"check":"person-choice","key":"test-command","answer":"%s","branch":"%s","at":"%s"}\n' "$h" "$fk" "$now"
+  elif [[ -n "$qsmoke" && "$q" == "$qsmoke" ]]; then
+    h="$(exloom_smoke_fingerprint "$v")" || continue
+    [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "smoke	$h" \
+      && printf '{"check":"person-choice","key":"smoke","answer":"%s","branch":"%s","at":"%s"}\n' "$h" "$fk" "$now"
   elif [[ -n "$qstart" && "$q" == "$qstart" ]]; then
     [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "ask	$q" && mv "$mir" "${mir}.set-aside-$(date -u +%Y%m%dT%H%M%SZ)-$$" 2>/dev/null
   elif printf '%s\n' "$pend" | grep -qxF "ask	$q"; then
