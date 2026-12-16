@@ -1818,7 +1818,7 @@ exloom_work_type() {   # <checklist> <tip> <worktree 0|1>
 # "Yes" to the quick-fix question; otherwise standard.
 exloom_branch_lane() {   # <checklist> <tip> <worktree 0|1> <checklist content>
   local d; d="$(printf '%s\n' "$4" | exloom_declared_lane)"
-  if exloom_is_strict || [[ "$d" == certified || ( -z "$d" && "$(exloom_repo_lane)" == certified ) ]]; then printf 'certified'
+  if exloom_is_strict || [[ "$d" == certified || "$(exloom_repo_lane)" == certified ]]; then printf 'certified'
   elif [[ "$(_exloom_person_choice "$1" quick-fix "$2" "$3")" == Yes ]]; then printf 'sprint'
   else printf 'standard'; fi
 }
