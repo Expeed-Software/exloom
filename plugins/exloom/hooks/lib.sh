@@ -546,7 +546,7 @@ exloom_receipt_mirror() { local g; g="$(git rev-parse --git-dir 2>/dev/null)" ||
 _exloom_rewritable_receipt() { case "$1" in smoke.out|full-suite.out|*/smoke.out|*/full-suite.out) return 0 ;; esac; return 1; }
 _exloom_is_prefix() {   # <a> <b>: a is a prefix of b, line-end CRs ignored
   local x y n r; x="$(mktemp)" && y="$(mktemp)" || return 1
-  sed 's/\r$//' < "$1" > "$x" 2>/dev/null; sed 's/\r$//' < "$2" > "$y" 2>/dev/null
+  awk '{sub(/\r$/,"")}1' < "$1" > "$x" 2>/dev/null; awk '{sub(/\r$/,"")}1' < "$2" > "$y" 2>/dev/null
   n="$(wc -c < "$x")"; [[ $n -le $(wc -c < "$y") ]] && cmp -s -n "$n" "$x" "$y"; r=$?
   rm -f "$x" "$y"; return $r
 }
@@ -565,7 +565,7 @@ exloom_sync_receipts() {   # exloom_sync_receipts <branch>, run from the reposit
     w="$v/$f"; o="$s/$f"
     [[ -L "$w" || -L "$o" || ( -e "$w" && ! -f "$w" ) || ( -e "$o" && ! -f "$o" ) ]] && continue
     if [[ -f "$o" ]] && { [[ ! -f "$w" ]] || { _exloom_is_prefix "$w" "$o" && ! _exloom_is_prefix "$o" "$w"; }; }; then cp "$o" "$w"
-    elif [[ -f "$w" ]] && { [[ ! -f "$o" ]] || _exloom_rewritable_receipt "$f" || _exloom_is_prefix "$o" "$w"; }; then sed 's/\r$//' < "$w" > "$o"; fi
+    elif [[ -f "$w" ]] && { [[ ! -f "$o" ]] || _exloom_rewritable_receipt "$f" || _exloom_is_prefix "$o" "$w"; }; then awk '{sub(/\r$/,"")}1' < "$w" > "$o"; fi
   done
   return 0
 }
