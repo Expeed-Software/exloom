@@ -1855,21 +1855,20 @@ exloom_branch_lane() {   # <checklist> <tip> <worktree 0|1> <checklist content>
 }
 # EXLOOM_HEADLESS_APPROVE "1" in Claude Code's managed settings, which only an administrator can write, lets a
 # run with no one present stand in for the person's answers outside Certified and strict; each use is recorded.
-_exloom_managed_settings_path() {
-  case "$OSTYPE" in
-    darwin*) printf '%s' "/Library/Application Support/ClaudeCode/managed-settings.json" ;;
-    msys*|cygwin*|win*) printf '%s' "C:/Program Files/ClaudeCode/managed-settings.json" ;;
-    *) printf '%s' "/etc/claude-code/managed-settings.json" ;;
-  esac
+_exloom_managed_settings_path() {   # no environment variable or outside command decides this path
+  local r=/proc/registry/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows/CurrentVersion/ProgramFilesDir pf=""
+  if [[ -d /proc/registry/HKEY_LOCAL_MACHINE ]]; then
+    IFS= read -r -d '' pf < "$r" 2>/dev/null
+    [[ "$pf" =~ ^[A-Za-z]:\\ ]] || return 1
+    printf '%s' "${pf//\\//}/ClaudeCode/managed-settings.json"
+  elif [[ -d "/Library/Application Support" ]]; then printf '%s' "/Library/Application Support/ClaudeCode/managed-settings.json"
+  else printf '%s' "/etc/claude-code/managed-settings.json"; fi
 }
-_exloom_headless_ok() {   # <lane>
+_exloom_headless_ok() {   # <lane>: read in bash alone, so no program found on PATH can answer for it
   [[ "$1" != certified ]] || return 1
-  local f; f="$(_exloom_managed_settings_path)"; [[ -f "$f" ]] || return 1
-  if python3 -I -c '' >/dev/null 2>&1; then
-    python3 -I -c 'import json,sys; sys.exit(0 if str((json.load(open(sys.argv[1])).get("env") or {}).get("EXLOOM_HEADLESS_APPROVE"))=="1" else 1)' "$f" 2>/dev/null
-  else
-    [[ "$(jq -r '.env.EXLOOM_HEADLESS_APPROVE // empty | tostring' "$f" 2>/dev/null)" == 1 ]]
-  fi
+  local f c; f="$(_exloom_managed_settings_path)" && [[ -f "$f" ]] || return 1
+  c="$(<"$f")" || return 1
+  [[ "$c" =~ \"EXLOOM_HEADLESS_APPROVE\"[[:space:]]*:[[:space:]]*\"1\" ]]
 }
 _exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>
   local v line; v="$(exloom_verdict_dir "$1")"
