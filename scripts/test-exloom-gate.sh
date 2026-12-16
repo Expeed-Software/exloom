@@ -360,6 +360,10 @@ printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"
 git add -A; git commit -qm taskreceipt
 exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "one-task plan: the task's approval stands for the final review" "$?" "0"
+exloom_render_report feat/onetask >/dev/null 2>&1
+ok "the reviewers table names the task review as covering the branch" \
+   "$(grep -c '^| l1-reviewer | APPROVED | .*(task 1 review, covers the branch) |' "$OTC")" "1"
+git checkout -q -- "$OTC"
 printf 'more\n' >> src/one.go; git add -A; git commit -qm more
 exloom_check_verdicts "$OTC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "...but not once more code lands after it" "$?" "2"
@@ -1018,6 +1022,15 @@ git commit -qm fc >/dev/null 2>&1
 ok "a committed fast command is used" \
    "$(bash "$FC" 2>&1 | grep -c 'fast-check: false')" "1"
 
+subrepo fastnode
+FAKEBIN="$REG/fakenode"; rm -rf "$FAKEBIN"; mkdir -p "$FAKEBIN"
+printf '#!/bin/sh\necho "node $*" >> "%s/node.log"\n' "$FAKEBIN" > "$FAKEBIN/node"; chmod +x "$FAKEBIN/node"
+printf '{}\n' > package.json; mkdir -p src test; printf 'x\n' > src/a.js; printf 't\n' > test/a.test.js
+git add -A >/dev/null 2>&1; git commit -qm node >/dev/null 2>&1
+ok "a Node project's default fast check covers the files the task touched" \
+   "$(PATH="$FAKEBIN:$PATH" bash "$FC" >/dev/null 2>&1; sort "$FAKEBIN/node.log" 2>/dev/null | tr '\n' ' ')" \
+   "node --check src/a.js node --check test/a.test.js node --test test/a.test.js "
+
 
 section "exloom-ci: the full suite is owned by CI, or by the gate, never by nobody"
 
@@ -1229,7 +1242,7 @@ wtset() {   # wtset <work-type-line> [spec] [plan]
     [[ -n "${1:-}" ]] && printf '**Work type:** %s\n' "$1"
     [[ -n "${2:-}" ]] && printf '**Spec:** %s\n' "$2"
     [[ -n "${3:-}" ]] && printf '**Plan:** %s\n' "$3"
-    printf '\n## Spec review\n\n- READY\n'; } > "$WTCL"
+    printf '\n## Spec review\n\n- READY\n\n## Rulings\n\n- Spec approved — "ok"\n'; } > "$WTCL"
   git add -A >/dev/null 2>&1; git commit -qm wt >/dev/null 2>&1
 }
 
@@ -1251,6 +1264,17 @@ ok "the note counts as the spec"                "$(exloom_next_step "$(git rev-p
 ok "...and 'none' is an acceptable plan"        "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^plan$')" "0"
 wtset 'new feature' 'docs/change-note.md' 'none'
 ok "but a feature may not plead 'none'"         "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
+
+# What gets built is a person's call; an agent left to itself stops before planning.
+wtna() { wtset "$@"; sed -i '/^## Rulings/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm na >/dev/null 2>&1; }
+wtna 'new feature' 'docs/change-note.md' ''
+ok "a new feature's spec waits for a person's approval" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
+printf '\n## Rulings\n\n- Spec approved\n' >> "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+ok "...an approval without the person's words does not count" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
+wtset 'new feature' 'docs/change-note.md' ''
+ok "...and with them, planning follows" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
+wtna 'change to existing code' 'docs/change-note.md' 'none'
+ok "a change note does not wait on this step" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-approval$')" "0"
 
 # A brought-in spec is read before planning, but never sends back a branch under way.
 wtnr() { wtset "$@"; sed -i '/^## Spec review/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm nr >/dev/null 2>&1; }
@@ -1521,6 +1545,10 @@ ok "...and none tells the user to change their git config" \
 ok "the README answers the error the developer will actually see" "$(grep -c "command not found" "$RDM")" "1"
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review asks before building" "$(grep -c 'On NOT READY, ask once' "$XLM")" "1"
+ok "a converted spec does not leave a second, disagreeing original" \
+   "$(grep -c 'Superseded by <new path>' "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "1"
+ok "a broken test script is offered as the plan's first task" \
+   "$(grep -c "fix it as the plan's first task" "$SETUP")" "1"
 
 
 section "a narrowed command that does not run must not block the push"
