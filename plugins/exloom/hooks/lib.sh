@@ -427,7 +427,8 @@ _exloom_test_command_confirmed() {   # <base> <tip>
   local want p
   want="$(MSYS_NO_PATHCONV=1 git show "$2:.claude/exloom-test-command" 2>/dev/null | exloom_spec_fingerprint)" || return 1
   for p in $(git diff --name-only "$1" "$2" -- .claude/reviews 2>/dev/null | grep '\.verdicts/person-input\.jsonl$'); do
-    MSYS_NO_PATHCONV=1 git show "$2:$p" 2>/dev/null | tr -d '\r' | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\"" && return 0
+    MSYS_NO_PATHCONV=1 git show "$2:$p" 2>/dev/null | tr -d '\r' | grep -F "\"fork\":\"$1\"" \
+      | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\"" && return 0
   done
   return 1
 }
@@ -1800,12 +1801,15 @@ exloom_spec_fingerprint() {   # exloom_spec_fingerprint [file]
   [[ -n "$h" ]] && printf '%s\n' "$h"
 }
 # A person's last recorded answer to one of exloom's questions (record-person-input.sh).
+# Recorded answers given on this branch as it now stands: lines stamped with its current fork point.
+_exloom_person_log() {   # <checklist> <tip> <worktree 0|1>
+  local v fk; v="$(exloom_verdict_dir "$1")"; fk="$(exloom_fork_point "$2" 2>/dev/null)"
+  { if [[ "$3" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$2:$v/person-input.jsonl"; fi; } 2>/dev/null \
+    | tr -d '\r' | grep -F "\"fork\":\"$fk\""
+}
+# A person's last recorded answer to one of exloom's questions (record-person-input.sh).
 _exloom_person_choice() {   # <checklist> <work-type|quick-fix> <tip> <worktree 0|1>
-  local v fk n=0; v="$(exloom_verdict_dir "$1")"
-  fk="$(exloom_fork_point "$3" 2>/dev/null)"
-  [[ -n "$fk" ]] && n="$(MSYS_NO_PATHCONV=1 git show "$fk:$v/person-input.jsonl" 2>/dev/null | wc -l | tr -d ' ')"
-  { if [[ "$4" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$3:$v/person-input.jsonl"; fi; } 2>/dev/null \
-    | tail -n "+$((n + 1))" | tr -d '\r' | sed -n "s/.*\"check\":\"person-choice\",\"key\":\"$2\",\"answer\":\"\([^\"]*\)\".*/\1/p" | tail -1
+  _exloom_person_log "$1" "$3" "$4" | sed -n "s/.*\"check\":\"person-choice\",\"key\":\"$2\",\"answer\":\"\([^\"]*\)\".*/\1/p" | tail -1
 }
 # The work type a person chose; unanswered counts as the strictest, a new feature.
 exloom_work_type() {   # <checklist> <tip> <worktree 0|1>
@@ -1837,7 +1841,7 @@ _exloom_needs_spec_approval() {   # <lane> <work type>
 _exloom_spec_approved_on_disk() {   # <checklist> <spec>: a person approved the spec as it is in the working tree
   local want
   want="$(exloom_spec_fingerprint "$2")" || return 1
-  sed -n 's/.*"spec":"\([0-9a-f]\{40,64\}\)".*/\1/p' "$(exloom_verdict_dir "$1")/person-input.jsonl" 2>/dev/null | grep -qxF "$want"
+  _exloom_person_log "$1" HEAD 1 | sed -n 's/.*"spec":"\([0-9a-f]\{40,64\}\)".*/\1/p' | grep -qxF "$want"
 }
 # True when a person approved the spec, changed on this branch, exactly as it is at <tip>.
 _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> <worktree 0|1> <spec>
@@ -1847,8 +1851,7 @@ _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> 
   [[ -n "$fork" && -n "$(git log -1 --format=%H "$fork..$2" -- "$4" 2>/dev/null)" ]] || return 1
   MSYS_NO_PATHCONV=1 git cat-file -e "$2:$4" 2>/dev/null || return 1
   want="$(MSYS_NO_PATHCONV=1 git show "$2:$4" 2>/dev/null | exloom_spec_fingerprint)"
-  seen="$( { if [[ "$3" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$2:$v/person-input.jsonl"; fi; } 2>/dev/null \
-           | sed -n 's/.*"spec":"\([0-9a-f]\{40,64\}\)".*/\1/p')"
+  seen="$(_exloom_person_log "$1" "$2" "$3" | sed -n 's/.*"spec":"\([0-9a-f]\{40,64\}\)".*/\1/p')"
   [[ -n "$want" && -n "$seen" ]] && printf '%s\n' "$seen" | grep -qxF "$want"
 }
 
