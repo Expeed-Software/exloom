@@ -1795,19 +1795,39 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
   done < <(exloom_spec_criteria "$2")
 }
 
-# A spec's fingerprint: its text with line endings normalised; nothing in it is ignored.
-exloom_spec_fingerprint() {
-  local t
-  t="$(tr -d '\r')"
-  [[ -n "${t//[[:space:]]/}" ]] || return 1
-  printf '%s\n' "$t" | git hash-object --stdin 2>/dev/null
+# A spec's fingerprint: its raw bytes with CR removed, nothing else changed. Reads <file>, else stdin.
+exloom_spec_fingerprint() {   # exloom_spec_fingerprint [file]
+  local f="${1:-}" tmp="" h=""
+  if [[ -z "$f" ]]; then tmp="$(mktemp)" || return 1; cat > "$tmp"; f="$tmp"; fi
+  [[ "$(tr -d '[:space:]' < "$f" 2>/dev/null | head -c 1 | wc -c)" -gt 0 ]] && h="$(tr -d '\r' < "$f" | git hash-object --stdin 2>/dev/null)"
+  [[ -n "$tmp" ]] && rm -f "$tmp"
+  [[ -n "$h" ]] && printf '%s\n' "$h"
+}
+# A person's last recorded answer to one of exloom's questions (record-person-input.sh).
+_exloom_person_choice() {   # <checklist> <work-type|quick-fix> <tip> <worktree 0|1>
+  local v; v="$(exloom_verdict_dir "$1")"
+  { if [[ "$4" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$3:$v/person-input.jsonl"; fi; } 2>/dev/null \
+    | tr -d '\r' | sed -n "s/.*\"check\":\"person-choice\",\"key\":\"$2\",\"answer\":\"\([^\"]*\)\".*/\1/p" | tail -1
+}
+# The work type a person chose; unanswered counts as the strictest, a new feature.
+exloom_work_type() {   # <checklist> <tip> <worktree 0|1>
+  local a; a="$(_exloom_person_choice "$1" work-type "$2" "$3" | tr '[:upper:]' '[:lower:]')"
+  printf '%s' "${a:-new feature}"
+}
+# The lane: certified when the repo, the checklist or strict mode says so; sprint only on a person's
+# "Yes" to the quick-fix question; otherwise standard.
+exloom_branch_lane() {   # <checklist> <tip> <worktree 0|1> <checklist content>
+  local d; d="$(printf '%s\n' "$4" | exloom_declared_lane)"
+  if exloom_is_strict || [[ "$d" == certified || ( -z "$d" && "$(exloom_repo_lane)" == certified ) ]]; then printf 'certified'
+  elif [[ "$(_exloom_person_choice "$1" quick-fix "$2" "$3")" == Yes ]]; then printf 'sprint'
+  else printf 'standard'; fi
 }
 _exloom_needs_spec_approval() {   # <lane> <work type>
   [[ "$1" != "sprint" && "$2" != "bug fix" && "$2" != "change to existing code" ]]
 }
 _exloom_spec_approved_on_disk() {   # <checklist> <spec>: a person approved the spec as it is in the working tree
   local want
-  want="$(exloom_spec_fingerprint < "$2" 2>/dev/null)" || return 1
+  want="$(exloom_spec_fingerprint "$2")" || return 1
   sed -n 's/.*"spec":"\([0-9a-f]\{40,64\}\)".*/\1/p' "$(exloom_verdict_dir "$1")/person-input.jsonl" 2>/dev/null | grep -qxF "$want"
 }
 # True when a person approved the spec, changed on this branch, exactly as it is at <tip>.
@@ -1926,9 +1946,7 @@ exloom_next_step() {   # exloom_next_step <branch>
   [[ -f "$cl" ]] || { echo init; return 0; }
   git cat-file -e "HEAD:$cl" 2>/dev/null || { echo commit; return 0; }
   exloom_work_is_dirty && { echo commit-work; return 0; }
-  lane="$(tr -d '\r' < "$cl" | exloom_declared_lane)"
-  [[ -n "$lane" ]] || lane="$(exloom_repo_lane)"
-  exloom_is_strict && lane="certified"
+  lane="$(exloom_branch_lane "$cl" HEAD 1 "$(tr -d '\r' < "$cl")")"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$cl" | head -1 | tr -d '\r[:space:]')"
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$cl" | head -1 | tr -d '\r[:space:]')"
   # A bug fix has no spec to write: the behaviour was already agreed, and the
@@ -1936,8 +1954,7 @@ exloom_next_step() {   # exloom_next_step <branch>
   # code states itself in a change note standing where the spec would, and may
   # record `Plan: none` in place of a plan.
   local wtype
-  wtype="$(sed -n 's/^\*\*Work type:\*\*[[:space:]]*//p' "$cl" | head -1 | tr -d '\r' \
-    | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]]*$//')"
+  wtype="$(exloom_work_type "$cl" HEAD 1)"
   if [[ "$lane" != "sprint" && "$wtype" != "bug fix" ]]; then
     [[ -n "$spec" && "$spec" != "none" && -f "$spec" ]] || { echo spec; return 0; }
     # A spec brought from elsewhere gets the same read as one written here.
@@ -2284,9 +2301,7 @@ Add the base to ${checklist}, e.g. '**Base branch:** origin/production', and com
   # Which lane is this branch on? The checklist decides; the repo file is only a
   # default, because the lane is a property of the WORK, not of the repository.
   local lane eff_tier
-  lane="$(printf '%s\n' "$content" | exloom_declared_lane)"
-  [[ -n "$lane" ]] || lane="$(exloom_repo_lane)"
-  exloom_is_strict && lane="certified"
+  lane="$(exloom_branch_lane "$checklist" "$tip" "$worktree" "$content")"
 
   # Sprint is not available at Tier 3. Migrations, auth, tenancy, secrets and
   # crypto are exactly the stakes that earn rigour, and the tier is derived from
@@ -2335,15 +2350,13 @@ a skip on trust, so it cannot also be the lane that permits them."
 
   # What gets built is a person's call: a new feature's spec needs their Approve, recorded by record-person-input.sh.
   local sa_wtype sa_spec
-  sa_wtype="$(printf '%s\n' "$content" | sed -n 's/^\*\*Work type:\*\*[[:space:]]*//p' | head -1 | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]]*$//')"
+  sa_wtype="$(exloom_work_type "$checklist" "$tip" "$worktree")"
   sa_spec="$(printf '%s\n' "$content" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
   if _exloom_needs_spec_approval "$lane" "$sa_wtype"; then
     if [[ -z "$sa_spec" || "$sa_spec" == "none" ]]; then
-      if [[ -n "$sa_wtype" ]]; then
-        _exloom_block "$action" "Work type '${sa_wtype}' needs a spec a person approved, and **Spec:** names none.
-Run /exloom: it writes the spec and stops at spec-approval."
-        return 2
-      fi
+      _exloom_block "$action" "Work type '${sa_wtype}' needs a spec a person approved, and **Spec:** names none.
+A person sets the work type by answering /exloom's \"Work type for branch <branch>?\"; unanswered counts as a new feature."
+      return 2
     elif ! _exloom_person_spoke_after "$checklist" "$tip" "$worktree" "$sa_spec"; then
       _exloom_block "$action" "No person approved ${sa_spec} as it is now.
 Run /exloom in an interactive session: it asks \"Approve spec ${sa_spec}?\" and the person's Approve is recorded.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# exloom — Pre/PostToolUse(AskUserQuestion) hook. When a person answers "Approve" to exactly
-# "Approve spec <path>?" and the spec did not change while it was open, records its fingerprint.
-# The push gate accepts a spec approval only against such a record. Never blocks; always exits 0.
+# exloom — Pre/PostToolUse(AskUserQuestion) hook. Records a person's own answers to exloom's three
+# questions: "Approve spec <path>?" (with the spec's fingerprint, unchanged while the dialog was open),
+# "Work type for branch <b>?" and "Quick fix for branch <b>?". Never blocks; always exits 0.
 set -u
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) exit 0 ;; esac
 IN=""
@@ -16,34 +16,53 @@ cd "$top" 2>/dev/null || exit 0
 b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
 [[ -f ".claude/reviews/$b.md" ]] || exit 0
 spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' ".claude/reviews/$b.md" | head -1 | tr -d '\r[:space:]')"
-[[ -n "$spec" && "$spec" != none && -f "$spec" ]] || exit 0
-q="Approve spec ${spec}?"
+[[ -n "$spec" && "$spec" != none && -f "$spec" ]] || spec=""
+qspec="${spec:+Approve spec ${spec}?}"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"
 v=".claude/reviews/$b.verdicts"
 mkdir -p "$v" 2>/dev/null || exit 0
 py='import json,os,sys
-d=json.load(sys.stdin); q=os.environ["EXLOOM_Q"]; ti=d.get("tool_input") or {}
-asked=[o for x in ti.get("questions") or [] if x.get("question")==q and not x.get("multiSelect")
-       for o in x.get("options") or [] if o.get("label")=="Approve"]
+d=json.load(sys.stdin); qs=os.environ["EXLOOM_QS"].split("\n"); ti=d.get("tool_input") or {}
+asked=[x["question"] for x in ti.get("questions") or [] if x.get("question") in qs and not x.get("multiSelect")]
 if not asked: sys.exit(0)
 ev=d.get("hook_event_name","")
 if ev=="PreToolUse" and ti.get("answers"): ev="PrefilledByAgent"
-r=d.get("tool_response") or {}
-print(ev); print(r.get("answers",{}).get(q,"") if isinstance(r,dict) else "")'
-jqf='[.tool_input.questions[]? | select(.question==$q and ((.multiSelect // false)|not)) | .options[]? | select(.label=="Approve")] as $a
+r=d.get("tool_response"); r=r.get("answers") or {} if isinstance(r,dict) else {}
+print(ev)
+for q in asked: print(q+"\t"+str(r.get(q,"")))'
+jqf='($qs|split("\n")) as $Q
+| [.tool_input.questions[]? | select((.question as $x | $Q | index($x)) and ((.multiSelect // false) | not)) | .question] as $a
 | if ($a|length)==0 then empty else
   (if .hook_event_name=="PreToolUse" and ((.tool_input.answers // {})|length>0) then "PrefilledByAgent" else .hook_event_name end),
-  ((.tool_response.answers[$q]? // "")|tostring) end'
-field() {
-  if python3 -c '' >/dev/null 2>&1; then printf '%s' "$IN" | EXLOOM_Q="$q" python3 -c "$py" 2>/dev/null
-  else printf '%s' "$IN" | jq -r --arg q "$q" "$jqf" 2>/dev/null; fi
-}
-out="$(field meta)" || exit 0
-ev="$(printf '%s\n' "$out" | sed -n 1p | tr -d '\r')"; a="$(printf '%s\n' "$out" | sed -n 2p | tr -d '\r')"
-h="$(exloom_spec_fingerprint < "$spec")" || exit 0
-[[ "$ev" == PrefilledByAgent ]] && { rm -f "$v/person-input.pending"; exit 0; }
-if [[ "$ev" == PreToolUse ]]; then printf '%s\n' "$h" > "$v/person-input.pending" 2>/dev/null; exit 0; fi
-[[ "$ev" == PostToolUse ]] || exit 0
+  ($a[] as $q | $q + "\t" + ((.tool_response.answers[$q]? // "")|tostring)) end'
+qs="$(printf '%s\n%s\n%s' "$qspec" "$qwork" "$qquick")"
+if python3 -c '' >/dev/null 2>&1; then out="$(printf '%s' "$IN" | EXLOOM_QS="$qs" python3 -c "$py" 2>/dev/null)"
+else out="$(printf '%s' "$IN" | jq -r --arg qs "$qs" "$jqf" 2>/dev/null)"; fi
+[[ -n "$out" ]] || exit 0
+ev="$(printf '%s\n' "$out" | sed -n 1p | tr -d '\r')"
+case "$ev" in
+  PrefilledByAgent) rm -f "$v/person-input.pending"; exit 0 ;;
+  PreToolUse)
+    printf '%s\n' "$out" | sed 1d | cut -f1 | while IFS= read -r q; do
+      if [[ "$q" == "$qspec" ]]; then printf 'spec\t%s\n' "$(exloom_spec_fingerprint "$spec")"; else printf 'ask\t%s\n' "$q"; fi
+    done > "$v/person-input.pending" 2>/dev/null
+    exit 0 ;;
+  PostToolUse) ;;
+  *) exit 0 ;;
+esac
 pend="$(tr -d '\r' < "$v/person-input.pending" 2>/dev/null)"; rm -f "$v/person-input.pending"
-[[ "$a" == Approve && "$pend" == "$h" ]] || exit 0
-printf '{"check":"person-input","spec":"%s","at":"%s"}\n' "$h" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$v/person-input.jsonl" 2>/dev/null
+now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
+  if [[ -n "$qspec" && "$q" == "$qspec" ]]; then
+    h="$(exloom_spec_fingerprint "$spec")" || continue
+    [[ "$a" == Approve ]] && printf '%s\n' "$pend" | grep -qxF "spec	$h" \
+      && printf '{"check":"person-input","spec":"%s","at":"%s"}\n' "$h" "$now"
+  elif printf '%s\n' "$pend" | grep -qxF "ask	$q"; then
+    case "$q|$a" in
+      "$qwork|New feature"|"$qwork|Bug fix"|"$qwork|Change to existing code")
+        printf '{"check":"person-choice","key":"work-type","answer":"%s","at":"%s"}\n' "$a" "$now" ;;
+      "$qquick|Yes"|"$qquick|No")
+        printf '{"check":"person-choice","key":"quick-fix","answer":"%s","at":"%s"}\n' "$a" "$now" ;;
+    esac
+  fi
+done >> "$v/person-input.jsonl" 2>/dev/null
 exit 0
