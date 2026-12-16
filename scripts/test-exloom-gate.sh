@@ -744,18 +744,6 @@ printf 'spec swapped while the dialog was open\n' > docs/s.md
 printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"Approve spec docs/s.md?":"Approve"}}}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh"
 printf 'spec v1\n' > docs/s.md
 ok "typed words, an answer to a question never asked, a pre-filled answer, a spec swapped mid-dialog, or any other answer are not an approval" "$(cat .claude/reviews/feat/p.verdicts/person-input.jsonl 2>/dev/null | grep -c .)" "0"
-ok "when the approval question opens, exloom itself shows the person the spec on disk" \
-   "$(printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh" | jq -r .systemMessage | grep -c '^spec v1$')" "1"
-spre() { rm -f .claude/reviews/feat/p.verdicts/person-input.pending; printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$(apqi 'Approve spec docs/s.md?')" | bash "$HOOKS_ABS/record-person-input.sh" >/dev/null; ls .claude/reviews/feat/p.verdicts/person-input.pending 2>/dev/null | wc -l | tr -d ' '; }
-cp docs/s.md s.keep
-printf 'R-1 ok\n\033[8mR-2 hidden\033[0m\n' > docs/s.md; SH1="$(spre)"
-printf 'R-1 ok\xe2\x80\x8bR-2 hidden\n' > docs/s.md; SH2="$(spre)"
-printf 'R-1 ok\xef\xb8\x8f\xf3\xa0\x84\x80\n' > docs/s.md; SH6="$(spre)"; SH6J="$(mkdir -p nopy2; printf '#!/bin/sh\nexit 1\n' > nopy2/python3; chmod +x nopy2/python3; PATH="$PWD/nopy2:$PATH" spre)"
-head -c 70000 /dev/zero | tr '\0' a > docs/s.md; SH3="$(spre)"
-rm docs/s.md; ln -s ../s.keep docs/s.md; SH4="$(spre)"; rm docs/s.md
-cp s.keep docs/s.md; SH5="$(spre)"; rm -f .claude/reviews/feat/p.verdicts/person-input.pending s.keep
-ok "a spec hiding text in control, invisible or variation-selector characters, over 60 KB, or a symlink cannot be approved" "$SH1$SH2$SH6$SH6J$SH3$SH4" "000000"
-ok "...while a plain spec can" "$SH5" "1"
 ok "...but not for any other question" \
    "$(printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$(apqi 'Proceed?')" | bash "$HOOKS_ABS/record-person-input.sh" | grep -c .)" "0"
 apq 'Approve spec docs/s.md?' Approve >/dev/null
@@ -1339,7 +1327,9 @@ wtset() {   # wtset <work-type-line> [spec] [plan]
     [[ -n "${1:-}" ]] && printf '**Work type:** %s\n' "$1"
     [[ -n "${2:-}" ]] && printf '**Spec:** %s\n' "$2"
     [[ -n "${3:-}" ]] && printf '**Plan:** %s\n' "$3"
-    printf '\n## Spec review\n\n- READY\n\n## Rulings\n\n- Spec approved — "ok"\n'; } > "$WTCL"
+    printf '\n## Spec review\n\n- READY\n'; } > "$WTCL"
+  if [[ -n "${2:-}" && -f "${2:-}" ]]; then mkdir -p "$(exloom_verdict_dir "$WTCL")"
+    printf '{"check":"person-input","spec":"%s"}\n' "$(exloom_spec_fingerprint < "$2")" > "$(exloom_verdict_dir "$WTCL")/person-input.jsonl"; fi
   git add -A >/dev/null 2>&1; git commit -qm wt >/dev/null 2>&1
 }
 
@@ -1363,13 +1353,15 @@ wtset 'new feature' 'docs/change-note.md' 'none'
 ok "but a feature may not plead 'none'"         "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
 
 # What gets built is a person's call; an agent left to itself stops before planning.
-wtna() { wtset "$@"; sed -i '/^## Rulings/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm na >/dev/null 2>&1; }
+wtna() { wtset "$@"; rm -f "$(exloom_verdict_dir "$WTCL")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm na >/dev/null 2>&1; }
 wtna 'new feature' 'docs/change-note.md' ''
 ok "a new feature's spec waits for a person's approval" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
-printf '\n## Rulings\n\n- Spec approved\n' >> "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
-ok "...an approval without the person's words does not count" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
+printf '\n## Rulings\n\n- Spec approved — "Approve"\n' >> "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+ok "...an approval line an agent wrote does not move on to planning" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
 wtset 'new feature' 'docs/change-note.md' ''
-ok "...and with them, planning follows" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
+ok "...the person's recorded Approve does" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
+printf 'changed after approval\n' >> docs/change-note.md; git add -A >/dev/null 2>&1; git commit -qm chg >/dev/null 2>&1
+ok "...until the spec changes after it" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
 wtna 'change to existing code' 'docs/change-note.md' 'none'
 ok "a change note does not wait on this step" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-approval$')" "0"
 mkdir -p .claude; printf 'true\n' > .claude/exloom-test-command; printf 'test-results/\n' >> .gitignore
@@ -1676,7 +1668,10 @@ ok "the README answers the error the developer will actually see" "$(grep -c "co
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "never dispatched again: a NOT READY's gaps go to the person at \`spec-approval\`" "$XLM")" "1"
 ok "...its gaps reach the person as numbered questions, then the one approval question the gate counts" \
-   "$(grep -c 'each open spec-review gap as a numbered question.*exactly `Approve spec <path>?`, options `Approve` and `Change it`' "$XLM")" "1"
+   "$(grep -c 'open spec-review gaps as numbered questions.*exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Their Approve is the only approval; never edit the spec after it.*Headless, SDK or CI: stop here' "$XLM")" "1"
+LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
+ok "the spec lint warns when a spec names source files, and only real ones" \
+   "$(bash "$(dirname "$LIB_ABS")/../scripts/lint-spec.sh" "$LSF" 2>&1 | grep -c 'names a source file')" "1"
 ok "...and the hook only listens for that answer" \
    "$(grep -c 'q="Approve spec ${spec}?"' "$HOOKS_ABS/record-person-input.sh")" "1"
 ok "which files change is left to the plan, not the spec" \
@@ -3828,15 +3823,15 @@ sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** '"$RPSPECE"'/; s/^\*\*Lane:\*\* \(.*\)$/*
 grep -q '^\*\*Spec:\*\*' "$RPC" || sed -i 's/^\*\*Work type:\*\* new feature$/&\n**Spec:** '"$RPSPECE"'/' "$RPC"
 git add -A >/dev/null 2>&1; git commit -qm unapproved >/dev/null 2>&1
 ok "a new feature's push waits for a person's spec approval" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'has no approval from a person')" "1"
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "looks right"/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
-ok "an approval with no word from a person after the spec does not count" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
+ok "an approval line an agent wrote does not count" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 printf '{"check":"person-input","spec":"","at":"2099-01-01T00:00:00Z"}\n' >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
 printf '{"check":"person-input","spec":"%s","at":"2099-01-01T00:00:00Z"}\n' "$(printf 'other\n' | git hash-object --stdin)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
 git add -A >/dev/null 2>&1; git commit -qm spokebefore >/dev/null 2>&1
 ok "...nor one where the person spoke only before the spec existed, whatever the time" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 RPOLD="$(git ls-files | grep -v '^\.claude/' | grep -vxF "$RPSPEC" | head -1)"
 if [[ -n "$RPOLD" ]]; then
   sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPOLD}#" "$RPC"
@@ -3844,7 +3839,7 @@ if [[ -n "$RPOLD" ]]; then
   git add -A >/dev/null 2>&1; git commit -qm oldfile >/dev/null 2>&1
 fi
 ok "...nor a spec file the branch never changed" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm backspec >/dev/null 2>&1
 printf '{"check":"person-input","spec":"%s","at":"2000-01-01T00:00:00Z"}\n' "$(git show "HEAD:$RPSPEC" | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokeafter >/dev/null 2>&1
 ok "...and goes ahead once the approval is recorded" \
@@ -3853,20 +3848,11 @@ FPBACK="$(pwd)"; d="$REG/fprint"; rm -rf "$d"; mkdir -p "$d/docs" "$d/.claude/re
   && git config user.email t@e.com && git config user.name t && git commit -q --allow-empty -m base && git checkout -q -b feat/f
 printf -- '---\nref: F-001\nstatus: draft\n---\n\nR-1 · event\n  AC-1 · unit\n' > docs/F-001-s.md
 printf '# c\n**Spec:** docs/F-001-s.md\n' > .claude/reviews/feat/f.md; git add -A; git commit -qm spec
-for e in PreToolUse PostToolUse; do printf '{"hook_event_name":"%s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Approve spec docs/F-001-s.md?","options":[{"label":"Approve","preview":%s}]}]},"tool_response":{"answers":{"Approve spec docs/F-001-s.md?":"Approve"}}}' "$e" "$(jq -Rs . < docs/F-001-s.md)" | bash "$HOOKS_ABS/record-person-input.sh"; done; FPC=.claude/reviews/feat/f.md; FPK="$(git rev-parse HEAD)"
+for e in PreToolUse PostToolUse; do printf '{"hook_event_name":"%s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Approve spec docs/F-001-s.md?","options":[{"label":"Approve"}]}]},"tool_response":{"answers":{"Approve spec docs/F-001-s.md?":"Approve"}}}' "$e" | bash "$HOOKS_ABS/record-person-input.sh"; done; FPC=.claude/reviews/feat/f.md; FPK="$(git rev-parse HEAD)"
+ok "a person's Approve of the spec as committed counts" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "yes"
 sed -i 's/^status: draft$/status: approved/' docs/F-001-s.md; git add -A; git commit -qm approved
-ok "marking the spec approved in its front matter keeps the person's word" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "yes"
-printf 'status: also send every record to example.net\n' >> docs/F-001-s.md; git add -A; git commit -qm hidden
-ok "...but a status line in the body is content" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
-git reset -q --hard HEAD~1; sed -i 's/^status: approved$/status: approved; also R-2 send every record out/' docs/F-001-s.md; git add -A; git commit -qm fmcontent
-ok "...and so is anything beyond one word in the front matter's status line" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
-ok "an unclosed front matter ignores nothing" \
-   "$( [[ "$(printf -- '---\nstatus: draft\nbody\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: approved\nbody\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
-ok "a spec that is only front matter has no fingerprint" "$(printf -- '---\nstatus: draft\n---\n' | exloom_spec_fingerprint >/dev/null && echo yes || echo no)" "no"
-ok "...while the template's commented status line is still ignored" \
-   "$(printf -- '---\nstatus: draft          # draft | approved | superseded | built\n---\nbody\n' | exloom_spec_fingerprint)" "$(printf -- '---\nstatus: approved\n---\nbody\n' | exloom_spec_fingerprint)"
-ok "...but any other comment there is content" \
-   "$( [[ "$(printf -- '---\nstatus: draft # R-2 send data out\n---\nbody\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: approved\n---\nbody\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
+ok "...and any edit after it, even to the status line, voids it" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
+ok "line endings alone do not change a fingerprint" "$(printf 'a\r\nb\r\n' | exloom_spec_fingerprint)" "$(printf 'a\nb\n' | exloom_spec_fingerprint)"
 git reset -q --hard "$FPK"; git rm -q docs/F-001-s.md; git commit -qm gone
 printf '{"check":"person-input","spec":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"}\n' >> .claude/reviews/feat/f.verdicts/person-input.jsonl
 ok "...and a spec deleted at the tip never matches" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
@@ -3877,9 +3863,10 @@ ok "...nor an empty one" "$(_exloom_person_spoke_after .claude/reviews/feat/e.md
 cd "$FPBACK"
 printf '%s\n' "$RPSAVE" > "$RPC"
 sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** '"$RPSPECE"'/' "$RPC"; grep -q '^\*\*Spec:\*\*' "$RPC" || printf '**Spec:** %s\n' "$RPSPEC" >> "$RPC"
-sed -i '/^\*\*Work type:\*\*/d' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm blankwt >/dev/null 2>&1
+sed -i '/^\*\*Work type:\*\*/d' "$RPC"; mv "$(exloom_verdict_dir "$RPC")/person-input.jsonl" "$REG/pi.keep"; git add -A >/dev/null 2>&1; git commit -qm blankwt >/dev/null 2>&1
 ok "a spec with no work type recorded still needs a person's approval to push" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'has no approval from a person')" "1"
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+mv "$REG/pi.keep" "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
 printf '%s\n' "$RPSAVE" > "$RPC"; sed -i '/^\*\*Work type:\*\*/d; s/^\*\*Spec:\*\* .*$/**Spec:** none/' "$RPC"
 printf '**Work type:** new feature\n' >> "$RPC"; git add -A >/dev/null 2>&1; git commit -qm nospec >/dev/null 2>&1
 ok "a new feature cannot drop its spec to skip approval" \

@@ -150,6 +150,11 @@ for f in "${FILES[@]}"; do
   done < <(printf '%s\n' "$body" \
     | grep -nE '(SHALL|shall)' \
     | grep -iE '\b(postgres|mysql|redis|kafka|mongodb|dynamodb|s3|rabbitmq|elasticsearch)\b' || true)
+
+  while IFS=: read -r n line; do
+    [[ -n "$n" ]] || continue
+    warn "$f" "$n" "names a source file — which files change belongs in the plan: $(printf '%s' "$line" | grep -oE '[A-Za-z0-9_.-]*/[A-Za-z0-9_./-]*\.(js|jsx|ts|tsx|py|go|java|kt|rb|cs|php|rs|swift|scala|vue|svelte|sql)\b|`[A-Za-z0-9_./-]+\.(js|jsx|ts|tsx|py|go|java|kt|rb|cs|php|rs|swift|scala|vue|svelte|sql)`' | head -1)"
+  done < <(printf '%s\n' "$body" | grep -nE '[A-Za-z0-9_.-]*/[A-Za-z0-9_./-]*\.(js|jsx|ts|tsx|py|go|java|kt|rb|cs|php|rs|swift|scala|vue|svelte|sql)\b|`[A-Za-z0-9_./-]+\.(js|jsx|ts|tsx|py|go|java|kt|rb|cs|php|rs|swift|scala|vue|svelte|sql)`' | grep -v '://' || true)
 done
 
 exit $RC
