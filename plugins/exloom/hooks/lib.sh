@@ -1856,9 +1856,9 @@ exloom_branch_lane() {   # <checklist> <tip> <worktree 0|1> <checklist content>
 # EXLOOM_HEADLESS_APPROVE "1" in Claude Code's managed settings, which only an administrator can write, lets a
 # run with no one present stand in for the person's answers outside Certified and strict; each use is recorded.
 _exloom_managed_settings_path() {
-  case "$(uname -s 2>/dev/null)" in
-    Darwin) printf '%s' "/Library/Application Support/ClaudeCode/managed-settings.json" ;;
-    MINGW*|MSYS*|CYGWIN*) printf '%s' "${PROGRAMFILES:-C:/Program Files}/ClaudeCode/managed-settings.json" ;;
+  case "$OSTYPE" in
+    darwin*) printf '%s' "/Library/Application Support/ClaudeCode/managed-settings.json" ;;
+    msys*|cygwin*|win*) printf '%s' "C:/Program Files/ClaudeCode/managed-settings.json" ;;
     *) printf '%s' "/etc/claude-code/managed-settings.json" ;;
   esac
 }
