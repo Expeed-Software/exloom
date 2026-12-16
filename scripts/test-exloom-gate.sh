@@ -4247,6 +4247,12 @@ ok "a json.py planted in the repository does not take over the hooks' parsing" \
    "$(grep -c '"key":"quick-fix","answer":"No"' .claude/reviews/feat/plan.verdicts/person-input.jsonl 2>/dev/null)" "1"
 rm -f json.py
 
+ok "every hook starts with bash -p, so no function or BASH_ENV from the environment runs inside it" \
+   "$(grep -c '"command": "bash ' "$HOOKS_ABS/../.claude-plugin/plugin.json") $(grep -c '"command": "bash -p ' "$HOOKS_ABS/../.claude-plugin/plugin.json")" \
+   "$(grep -c '"command": "bash ' "$HOOKS_ABS/../.claude-plugin/plugin.json") $(grep -c '"command": "bash ' "$HOOKS_ABS/../.claude-plugin/plugin.json")"
+ok "...and under bash -p an exported printf cannot redirect the managed settings path" \
+   "$(env 'BASH_FUNC_printf%%=() { builtin printf %s /tmp/fake.json; }' bash -p -c '. "$1/hooks/lib.sh"; _exloom_managed_settings_path' _ "$HOOKS_ABS/.." | grep -c fake)" "0"
+
 section "after a fix the reviewer verifies; the user rules only on what is still open"
 
 subrepo rulingflow
