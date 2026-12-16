@@ -726,9 +726,16 @@ printf '{"prompt":"go"}' | bash "$HOOKS_ABS/record-person-input.sh"
 ok "with no checklist, a person's input is not logged" "$(ls .claude/reviews/feat | grep -c verdicts)" "0"
 printf '# c\n' > .claude/reviews/feat/p.md
 printf '{"prompt":"go"}' | bash "$HOOKS_ABS/record-person-input.sh"
-ok "with one, its time is logged and nothing of what was said" \
-   "$(grep -cE '^\{"check":"person-input","at":"[0-9T:Z-]+"\}$' .claude/reviews/feat/p.verdicts/person-input.jsonl; grep -c go .claude/reviews/feat/p.verdicts/person-input.jsonl)" "1
+ok "with one, the moment is logged and nothing of what was said" \
+   "$(grep -cE '^\{"check":"person-input","spec":"","at":"[0-9T:Z-]+"\}$' .claude/reviews/feat/p.verdicts/person-input.jsonl; grep -c go .claude/reviews/feat/p.verdicts/person-input.jsonl)" "1
 0"
+mkdir -p docs; printf 'spec v1\n' > docs/s.md; printf '# c\n**Spec:** docs/s.md\n' > .claude/reviews/feat/p.md
+printf '{"prompt":"yes"}' | bash "$HOOKS_ABS/record-person-input.sh"
+ok "...with the version of the spec on disk at that moment" \
+   "$(tail -1 .claude/reviews/feat/p.verdicts/person-input.jsonl | grep -c "\"spec\":\"$(git hash-object docs/s.md)\"")" "1"
+PIN="$(wc -l < .claude/reviews/feat/p.verdicts/person-input.jsonl)"
+printf '{"prompt":"ok"}' | CLAUDE_CODE_ENTRYPOINT=sdk-cli bash "$HOOKS_ABS/record-person-input.sh"
+ok "a headless or SDK session is not a person speaking" "$(wc -l < .claude/reviews/feat/p.verdicts/person-input.jsonl)" "$PIN"
 cd "$PIBACK"
 ok "Write to the checklist -> allowed" \
   "$(deny '{"tool_name":"Write","tool_input":{"file_path":".claude/reviews/feat/x.md"}}')" "0"
@@ -3791,10 +3798,21 @@ ok "a new feature's push waits for a person's spec approval" \
 sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "looks right"/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
 ok "an approval with no word from a person after the spec does not count" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
-printf '{"check":"person-input","at":"2000-01-01T00:00:00Z"}\n' >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokebefore >/dev/null 2>&1
-ok "...nor one where the person spoke only before the spec existed" \
+printf '{"check":"person-input","spec":"","at":"2099-01-01T00:00:00Z"}\n' >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
+printf '{"check":"person-input","spec":"%s","at":"2099-01-01T00:00:00Z"}\n' "$(printf 'other\n' | git hash-object --stdin)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
+git add -A >/dev/null 2>&1; git commit -qm spokebefore >/dev/null 2>&1
+ok "...nor one where the person spoke only before the spec existed, whatever the time" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
-printf '{"check":"person-input","at":"2099-01-01T00:00:00Z"}\n' >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokeafter >/dev/null 2>&1
+RPOLD="$(git ls-files | grep -v '^\.claude/' | grep -vxF "$RPSPEC" | head -1)"
+if [[ -n "$RPOLD" ]]; then
+  sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPOLD}#" "$RPC"
+  printf '{"check":"person-input","spec":"%s","at":"n"}\n' "$(git rev-parse "HEAD:$RPOLD")" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
+  git add -A >/dev/null 2>&1; git commit -qm oldfile >/dev/null 2>&1
+fi
+ok "...nor a spec file the branch never changed" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
+sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm backspec >/dev/null 2>&1
+printf '{"check":"person-input","spec":"%s","at":"2000-01-01T00:00:00Z"}\n' "$(git rev-parse "HEAD:$RPSPEC")" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokeafter >/dev/null 2>&1
 ok "...and goes ahead once the approval is recorded" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 printf '%s\n' "$RPSAVE" > "$RPC"
@@ -3841,7 +3859,7 @@ ok "...and a heading that only starts the same does not end it" "$(exloom_next_s
 printf '\n## Spec review\n\n- READY\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm specreview >/dev/null 2>&1
 ok "a read spec nobody approved -> spec-approval" "$(exloom_next_step feat/plan)" "spec-approval"
 sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "go"/' "$NSC"; mkdir -p "$(exloom_verdict_dir "$NSC")"
-printf '{"check":"person-input","at":"2099-01-01T00:00:00Z"}\n' >> "$(exloom_verdict_dir "$NSC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
+printf '{"check":"person-input","spec":"%s","at":"n"}\n' "$(git rev-parse HEAD:docs/specs/F-001-x.md)" >> "$(exloom_verdict_dir "$NSC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
 ok "spec but no plan -> plan" "$(exloom_next_step feat/plan)" "plan"
 printf '### Task 1 — a\n### Task 2 — b\n' > docs/plans/p.md
 sed -i 's/^\*\*Plan:\*\* none$/**Plan:** docs\/plans\/p.md/' "$NSC"
