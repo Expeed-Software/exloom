@@ -1795,18 +1795,22 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
   done < <(exloom_spec_criteria "$2")
 }
 
-# True when record-person-input.sh logged a person speaking while the spec, changed on this branch, read
-# exactly as it ships. Only the front matter's status line and line endings are ignored.
+# A spec's fingerprint: its text with line endings normalised; nothing in it is ignored.
 exloom_spec_fingerprint() {
   local t
-  t="$(tr -d '\r' | awk '{l[NR]=$0} NR>1 && l[1]=="---" && !e && $0=="---" {e=NR}
-    END { for (i=1; i<=NR; i++) {
-            if (e && !d && i>1 && i<e && l[i] ~ /^status:[[:space:]]*(draft|approved|superseded|built)[[:space:]]*(# draft \| approved \| superseded \| built)?[[:space:]]*$/) { d=1; continue }
-            print l[i] } }')"
-  [[ -n "$(printf '%s\n' "$t" | awk '{l[NR]=$0} NR>1 && l[1]=="---" && !e && $0=="---" {e=NR}
-         END { for (i = e ? e+1 : 1; i<=NR; i++) print l[i] }' | tr -d '[:space:]')" ]] || return 1
+  t="$(tr -d '\r')"
+  [[ -n "${t//[[:space:]]/}" ]] || return 1
   printf '%s\n' "$t" | git hash-object --stdin 2>/dev/null
 }
+_exloom_needs_spec_approval() {   # <lane> <work type>
+  [[ "$1" != "sprint" && "$2" != "bug fix" && "$2" != "change to existing code" ]]
+}
+_exloom_spec_approved_on_disk() {   # <checklist> <spec>: a person approved the spec as it is in the working tree
+  local want
+  want="$(exloom_spec_fingerprint < "$2" 2>/dev/null)" || return 1
+  sed -n 's/.*"spec":"\([0-9a-f]\{40,64\}\)".*/\1/p' "$(exloom_verdict_dir "$1")/person-input.jsonl" 2>/dev/null | grep -qxF "$want"
+}
+# True when a person approved the spec, changed on this branch, exactly as it is at <tip>.
 _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> <worktree 0|1> <spec>
   local v fork want seen
   v="$(exloom_verdict_dir "$1")"
@@ -1844,7 +1848,7 @@ exloom_render_report() {   # exloom_render_report <branch>
     if [[ $drc -eq 1 ]]; then printf '**Derived tier:** unknown — no base branch; set **Base branch:** above\n'
     else printf '**Derived tier:** %s\n' "$tier"; fi
     [[ -n "$reasons" ]] && printf '%s\n' "$reasons"
-    printf 'Reviewed code commit: %s\n**Summary:** %s\n\n### Criteria\n\n' "$tip" "$(exloom_branch_summary "$branch")"
+    printf 'Reviewed code commit: %s\n\n### Criteria\n\n' "$tip"
     _exloom_matrix_table "$(grep -F '"result":"PROVED"' "${vdir}/proof.json" 2>/dev/null | tail -1 \
       | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p')" "$spec"
     printf '\n### Reviewers\n\n| Reviewer | Verdict | Commit | Mode | Model |\n|---|---|---|---|---|\n'
@@ -1941,8 +1945,7 @@ exloom_next_step() {   # exloom_next_step <branch>
       echo spec-review; return 0
     fi
     # A person approves what gets built; an agent with no one to ask stops here.
-    if [[ "$wtype" != "change to existing code" ]] && ! tr -d '\r' < "$cl" | grep -qE '^- Spec approved — ".+"' \
-       && _exloom_no_code_yet "$spec" "$plan"; then
+    if _exloom_needs_spec_approval "$lane" "$wtype" && ! _exloom_spec_approved_on_disk "$cl" "$spec"; then
       echo spec-approval; return 0
     fi
     if [[ "$wtype" != "change to existing code" || "$plan" != "none" ]]; then
@@ -2330,30 +2333,23 @@ a skip on trust, so it cannot also be the lane that permits them."
     fi
   fi
 
-  # What gets built is a person's call, so a new feature's spec needs their approval on record.
+  # What gets built is a person's call: a new feature's spec needs their Approve, recorded by record-person-input.sh.
   local sa_wtype sa_spec
   sa_wtype="$(printf '%s\n' "$content" | sed -n 's/^\*\*Work type:\*\*[[:space:]]*//p' | head -1 | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]]*$//')"
   sa_spec="$(printf '%s\n' "$content" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
-  if [[ "$lane" != "sprint" && "$sa_wtype" != "bug fix" && "$sa_wtype" != "change to existing code" \
-        && -n "$sa_spec" && "$sa_spec" != "none" ]] \
-     && ! printf '%s\n' "$content" | grep -qE '^- Spec approved — ".+"'; then
-    _exloom_block "$action" "The spec ${sa_spec} has no approval from a person.
-A person reads it and records, under ## Rulings:  - Spec approved — \"<their words>\"
-Run /exloom: it stops at spec-approval and asks. An agent never writes this line for them."
-    return 2
-  fi
-  if [[ "$lane" != "sprint" && "$sa_wtype" != "bug fix" && "$sa_wtype" != "change to existing code" \
-        && -n "$sa_spec" && "$sa_spec" != "none" ]] && ! _exloom_person_spoke_after "$checklist" "$tip" "$worktree" "$sa_spec"; then
-    _exloom_block "$action" "The approval of ${sa_spec} was recorded with no word from a person after the spec last changed.
-An instruction given before the spec existed, such as \"take your recommended option\", is not approval.
-Ask the person with AskUserQuestion, exactly \"Approve spec ${sa_spec}?\", options Approve and Change it."
-    return 2
-  fi
-  if [[ "$lane" != "sprint" && -n "$sa_wtype" && "$sa_wtype" != "bug fix" && "$sa_wtype" != "change to existing code" \
-        && ( -z "$sa_spec" || "$sa_spec" == "none" ) ]]; then
-    _exloom_block "$action" "Work type '${sa_wtype}' needs a spec a person approved, and **Spec:** names none.
+  if _exloom_needs_spec_approval "$lane" "$sa_wtype"; then
+    if [[ -z "$sa_spec" || "$sa_spec" == "none" ]]; then
+      if [[ -n "$sa_wtype" ]]; then
+        _exloom_block "$action" "Work type '${sa_wtype}' needs a spec a person approved, and **Spec:** names none.
 Run /exloom: it writes the spec and stops at spec-approval."
-    return 2
+        return 2
+      fi
+    elif ! _exloom_person_spoke_after "$checklist" "$tip" "$worktree" "$sa_spec"; then
+      _exloom_block "$action" "No person approved ${sa_spec} as it is now.
+Run /exloom in an interactive session: it asks \"Approve spec ${sa_spec}?\" and the person's Approve is recorded.
+A headless or SDK session cannot approve a spec."
+      return 2
+    fi
   fi
 
   # Final verdict signed. A generated report has no ticks: its receipts are checked below.
