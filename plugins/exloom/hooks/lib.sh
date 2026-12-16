@@ -1164,35 +1164,15 @@ _exloom_single_task_plan() {   # _exloom_single_task_plan <checklist> <tip>  -> 
   printf '%s' "$tasks"
 }
 
-# The task whose review stands in for the branch's L1 review, if any. One task: its review is
-# the branch review. Several: every task's last review approved, in plan order on this history,
-# and an adversarial review approved the shipped code itself.
-_exloom_task_reviews_cover() {   # _exloom_task_reviews_cover <checklist> <tip> <with-adversarial 0|1> [reviewed]
-  local plan tasks t last receipts h prev="" adv reviewed="${4:-$2}"
-  receipts="$(MSYS_NO_PATHCONV=1 git show "${2}:$(exloom_verdict_dir "$1")/l1-reviewer.tasks.json" 2>/dev/null)"
-  if t="$(_exloom_single_task_plan "$1" "$2")"; then
-    [[ "$(printf '%s\n' "$receipts" | sed -n 's/.*"task":"\([^"]*\)".*/\1/p' | sort -u | wc -l | tr -d ' ')" -le 1 ]] || return 1
-    printf '%s' "$t"; return 0
-  fi
-  [[ "$3" == 1 ]] || return 1
-  plan="$(MSYS_NO_PATHCONV=1 git show "${2}:${1}" 2>/dev/null | sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' | head -1 | tr -d '\r[:space:]')"
-  [[ -n "$plan" && "$plan" != none ]] || return 1
-  tasks="$(MSYS_NO_PATHCONV=1 git show "${2}:${plan}" 2>/dev/null | sed -n 's/^### Task \([0-9][0-9]*\).*/\1/p')"
-  [[ -n "$tasks" ]] || return 1
-  for t in $tasks; do
-    last="$(printf '%s\n' "$receipts" | grep -F '"verdict":' | grep -F "\"task\":\"${t}\"" | tail -1)"
-    [[ "$last" == *'"verdict":"APPROVED"'* && "$last" == *'"round_needed":"NO"'* ]] || return 1
-    [[ "$last" != *'"subagent_type"'* || "$last" == *'"subagent_type":"exloom:l1-reviewer"'* ]] || return 1
-    h="$(printf '%s' "$last" | sed -n 's/.*"head":"\([0-9a-f]\{7,40\}\)".*/\1/p')"
-    git rev-parse --verify -q "${h}^{commit}" >/dev/null && git merge-base --is-ancestor "$h" "$reviewed" 2>/dev/null || return 1
-    [[ -z "$prev" ]] || git merge-base --is-ancestor "$prev" "$h" 2>/dev/null || return 1
-    prev="$h"
-  done
-  adv="$(MSYS_NO_PATHCONV=1 git show "${2}:$(exloom_verdict_dir "$1")/adversarial-reviewer.json" 2>/dev/null | grep -F '"verdict":' | tail -1)"
-  [[ "$adv" == *'"verdict":"APPROVED"'* && "$adv" == *'"round_needed":"NO"'* ]] || return 1
-  h="$(printf '%s' "$adv" | sed -n 's/.*"head":"\([0-9a-f]\{7,40\}\)".*/\1/p')"
-  git rev-parse --verify -q "${h}^{commit}" >/dev/null \
-    && [[ -z "$(git diff --name-only "$h" "$reviewed" -- . ':(exclude).claude/reviews' 2>/dev/null)" ]] || return 1
+# The task whose review stands in for the branch's L1 review: only with a one-task plan, and only
+# while no branch-level L1 verdict exists, since a recorded one decides.
+_exloom_task_reviews_cover() {   # _exloom_task_reviews_cover <checklist> <tip>
+  local t vdir
+  vdir="$(exloom_verdict_dir "$1")"
+  MSYS_NO_PATHCONV=1 git show "${2}:${vdir}/l1-reviewer.json" 2>/dev/null | grep -qF '"verdict":' && return 1
+  t="$(_exloom_single_task_plan "$1" "$2")" || return 1
+  [[ "$(MSYS_NO_PATHCONV=1 git show "${2}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null \
+        | sed -n 's/.*"task":"\([^"]*\)".*/\1/p' | sort -u | wc -l | tr -d ' ')" -le 1 ]] || return 1
   printf '%s' "$t"
 }
 
@@ -1232,8 +1212,7 @@ exloom_check_verdicts() {
     file="${vdir}/${agent}.json"
     # MSYS_NO_PATHCONV: Git Bash on Windows mangles the `ref:path` argument.
     content="$(MSYS_NO_PATHCONV=1 git show "${tip}:${file}" 2>/dev/null || true)"
-    if [[ "$agent" == "l1-reviewer" ]] && onetask="$(_exloom_task_reviews_cover "$checklist" "$tip" \
-         "$([[ " $(exloom_required_reviewers "$tier" "$sec_extra") " == *" adversarial-reviewer "* ]] && echo 1 || echo 0)" "$reviewed")"; then
+    if [[ "$agent" == "l1-reviewer" ]] && onetask="$(_exloom_task_reviews_cover "$checklist" "$tip")"; then
       content="$( { printf '%s\n' "$content" | grep -v '^$' | sed 's/^/0\t/'
                    MSYS_NO_PATHCONV=1 git show "${tip}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null \
                      | grep -F "\"task\":\"${onetask}\"" | sed 's/^/1\t/'; } \
@@ -1847,11 +1826,9 @@ exloom_render_report() {   # exloom_render_report <branch>
     printf '\n### Reviewers\n\n| Reviewer | Verdict | Commit | Mode | Model |\n|---|---|---|---|---|\n'
     for a in $(exloom_required_reviewers "${tier:-1}"); do
       line="$(grep -F '"verdict":' "${vdir}/${a}.json" 2>/dev/null | tail -1)"; covered=""
-      if [[ -z "$line" && "$a" == l1-reviewer ]] && t="$(_exloom_task_reviews_cover "$file" "$tip" \
-           "$([[ " $(exloom_required_reviewers "${tier:-1}") " == *" adversarial-reviewer "* ]] && echo 1 || echo 0)")"; then
+      if [[ -z "$line" && "$a" == l1-reviewer ]] && t="$(_exloom_single_task_plan "$file" "$tip")"; then
         line="$(grep -F '"verdict":' "${vdir}/l1-reviewer.tasks.json" 2>/dev/null | grep -F "\"task\":\"$t\"" | tail -1)"
-        if _exloom_single_task_plan "$file" "$tip" >/dev/null; then covered=" (task $t review, covers the branch)"
-        else covered=" (every task review approved; the adversarial review covers how they fit)"; fi
+        [[ -n "$line" ]] && covered=" (task $t review, covers the branch)"
       fi
       if [[ -z "$line" ]]; then printf '| %s | not run | — | — | — |\n' "$a"; continue; fi
       v="$(printf '%s' "$line" | sed -n 's/.*"verdict":"\([A-Z]*\)".*/\1/p')"
@@ -2333,7 +2310,8 @@ a skip on trust, so it cannot also be the lane that permits them."
   local sa_wtype sa_spec
   sa_wtype="$(printf '%s\n' "$content" | sed -n 's/^\*\*Work type:\*\*[[:space:]]*//p' | head -1 | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]]*$//')"
   sa_spec="$(printf '%s\n' "$content" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
-  if [[ "$lane" != "sprint" && "$sa_wtype" == "new feature" && -n "$sa_spec" && "$sa_spec" != "none" ]] \
+  if [[ "$lane" != "sprint" && "$sa_wtype" != "bug fix" && "$sa_wtype" != "change to existing code" \
+        && -n "$sa_spec" && "$sa_spec" != "none" ]] \
      && ! printf '%s\n' "$content" | grep -qE '^- Spec approved — ".+"'; then
     _exloom_block "$action" "The spec ${sa_spec} has no approval from a person.
 A person reads it and records, under ## Rulings:  - Spec approved — \"<their words>\"
