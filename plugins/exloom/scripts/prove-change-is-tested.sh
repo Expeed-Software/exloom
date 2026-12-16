@@ -969,6 +969,11 @@ if [[ $rc -ne 0 ]]; then
     echo "name is a claim; this is the check on it."
     printf '  %s\n' $CRITERIA_UNPROVED
   fi
+  if [[ -z "$CRITERIA_RAN$CRITERIA_UNPROVED" ]] && grep -rqsE 'F-?[0-9]+[/_]R-?[0-9]+[/_]AC-?[0-9]+' "$WT" --exclude-dir=.git --exclude-dir=docs --exclude-dir=.claude; then
+    echo
+    echo "criteria: tests name criterion refs, but the run wrote no JUnit report, so none could be"
+    echo "counted. Pin a test command that writes one; /exloom-setup lists them."
+  fi
   exit 0
 fi
 _receipt NOT_PROVED
