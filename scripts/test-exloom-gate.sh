@@ -390,6 +390,28 @@ printf '# c\n**Plan:** docs/plan.md\n' > "$OTC"
 printf '# Plan\n\n### Task 1: a\n### Task 2: b\n' > docs/plan.md; git add -A; git commit -qm twotask
 exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "a two-task plan still needs the final review" "$?" "2"
+{ printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-01T00:00:00Z"}\n' "$OTH"
+  printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"2","at":"2026-01-01T00:01:00Z"}\n' "$OTH"; } > "$OTD/l1-reviewer.tasks.json"
+printf '{"agent":"adversarial-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","at":"2026-01-01T00:02:00Z"}\n' "$OTH" > "$OTD/adversarial-reviewer.json"
+git add -A; git commit -qm bothtasks
+exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+ok "...at Tier 1, even with every task approved" "$?" "2"
+exloom_check_verdicts "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
+ok "at Tier 2, every task approved plus the adversarial review stand for the branch L1" "$?" "0"
+OTTIP="$(git rev-parse HEAD)"; mkdir -p src/api; printf 'r\n' > src/api/routes.go; git add -A; git commit -qm apisurface
+ok "the API file makes the fixture Tier 2" "$(exloom_derive_tier HEAD)" "2"
+exloom_render_report feat/onetask >/dev/null 2>&1
+ok "...and the reviewers table says the task reviews cover L1" \
+   "$(grep -c '^| l1-reviewer | APPROVED | .*every task review approved' "$OTC")" "1"
+git checkout -q -- "$OTC"; git reset -q --hard "$OTTIP"
+printf '{"agent":"l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES","task":"1","at":"2026-01-01T00:03:00Z"}\n' "$OTH" >> "$OTD/l1-reviewer.tasks.json"
+git add -A; git commit -qm task1rej
+exloom_check_verdicts "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
+ok "...but not when a task's last review rejected it" "$?" "2"
+printf '# Plan\n\n### Task 1: a\n### Task 2: b\n### Task 3: c\n' > docs/plan.md
+head -2 "$OTD/l1-reviewer.tasks.json" > "$OTD/l1.tmp"; mv "$OTD/l1.tmp" "$OTD/l1-reviewer.tasks.json"; git add -A; git commit -qm threetask
+exloom_check_verdicts "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
+ok "...nor when a task has no review" "$?" "2"
 git checkout -q feat/x
 
 # Receipts are read from the ref, so an uncommitted one does not exist.
@@ -1300,6 +1322,16 @@ ok "specs, plans and .gitignore do not count toward the five-file blast radius" 
 mkdir -p .claude/agents && printf 'a\n' > .claude/agents/helper.md && printf '{}\n' > .claude/settings.json && git add -A && git commit -qm agentfiles
 ok "...but agent files under .claude/ do" "$(exloom_derive_tier HEAD)" "2"
 cd "$NCBACK"
+EXBACK="$(pwd)"; d="$REG/existing"; rm -rf "$d"; mkdir -p "$d/docs" "$d/.claude/reviews/feat/c.verdicts" && cd "$d" && git init -q -b main . \
+  && git config user.email t@e.com && git config user.name t
+printf '# F-001\n\nR-1 · event\n  AC-1 · unit\n  AC-2 · integration · existing\n' > docs/F-001-x.md
+printf '# c\n**Spec:** docs/F-001-x.md\n' > .claude/reviews/feat/c.md
+printf '{"result":"PROVED","matrix":"F-001/R-1/AC-1=t1=yes;F-001/R-1/AC-2=t2=no"}\n' > .claude/reviews/feat/c.verdicts/proof.json
+git add -A && git commit -qm base
+ok "a criterion marked existing is listed apart" "$(exloom_spec_existing docs/F-001-x.md)" "F-001/R-1/AC-2"
+ok "...and counted as kept, not as an unproved criterion" \
+   "$(exloom_branch_summary feat/c | grep -c '1/1 criteria proved · 1/1 existing kept')" "1"
+cd "$EXBACK"
 
 # A brought-in spec is read before planning, but never sends back a branch under way.
 wtnr() { wtset "$@"; sed -i '/^## Spec review/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm nr >/dev/null 2>&1; }
@@ -1569,7 +1601,11 @@ ok "...and none tells the user to change their git config" \
    "$(grep -l 'config --global core.autocrlf' "$SETUP" "$XLM" "$RDM" | grep -c .)" "0"
 ok "the README answers the error the developer will actually see" "$(grep -c "command not found" "$RDM")" "1"
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
-ok "a NOT READY spec review asks before building" "$(grep -c 'On NOT READY, ask once' "$XLM")" "1"
+ok "a NOT READY spec review is not dispatched again" "$(grep -c "never dispatched again: a NOT READY's gaps go to the person at \`spec-approval\`" "$XLM")" "1"
+ok "...and its gaps reach the person as numbered questions, settled in one commit" \
+   "$(grep -c 'each open spec-review gap as a numbered question.*in one commit' "$XLM")" "1"
+ok "which files change is left to the plan, not the spec" \
+   "$(grep -c "which files change is the plan's job" "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "1"
 ok "a converted spec does not leave a second, disagreeing original" \
    "$(grep -c 'Superseded by <new path>' "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "1"
 ok "a broken test script is offered as the plan's first task" \
