@@ -12,7 +12,7 @@ XL_ROOT='${CLAUDE_PLUGIN_ROOT}';XL_FILE="$XL_ROOT/hooks/lib.sh";[[ $XL_ROOT =~ ^
 B="$(git rev-parse --abbrev-ref HEAD)"
 ```
 
-If `exloom_hooks_are_crlf` is true, say so and stop: the hooks have Windows line endings, so `bash` outside Git Bash fails at the first `\r`. Tell the user to run `git config --global core.autocrlf input` and reinstall.
+If `exloom_hooks_are_crlf` is true, the hooks have Windows line endings: stop and tell the user to run `claude plugin update exloom@exloom`, never to change their git config.
 
 **`/exloom status`:** run `exloom_status_line "$B"`, print it, and stop.
 
@@ -23,8 +23,8 @@ Otherwise run `exloom_next_step "$B"`, do what it says, and run it again. Stop a
 | `branch` | Protected branch: run `exloom:isolating-execution`. |
 | `init` | Unless `exloom_gate_active` is already true, ask once: "Use exloom on this branch?" On no, write nothing and stop. On yes, the committed checklist records it. Then follow `/review-init`. Ask once, "Quick fix?" — yes means `**Lane:** sprint`, never at derived tier 3. Then ask once: **a new feature**, **a bug fix**, or **a change to existing code**? Record `**Work type:** new feature` / `bug fix` / `change to existing code`, spelled exactly so. A bug fix runs `exloom:fixing-bugs`, never the spec or plan step. A change to existing code runs `exloom:brainstorming` in its change-note mode: the note goes in `**Spec:**`, and a single task records `**Plan:** none`. With neither `.claude/exloom-test-command` nor `.claude/exloom-proof.disabled` committed, pin a command as `/exloom-setup` step 2 does, without test-select; commit it alone. |
 | `commit` | Commit the new checklist on its own. Later review files stay uncommitted until `push`. |
-| `commit-work` | Commit the changes outside `.claude/reviews/` first. Run `exloom_scratch_skipped`; name any untracked scratch folders it lists and suggest `.gitignore`, never adding them yourself. |
-| `spec` | Run `exloom:brainstorming`; put its path in `**Spec:**`. A change to existing code writes a change note there instead. Then, on the Standard and Certified lanes only, dispatch `exloom:spec-reviewer` once with that path: show its findings and append them under `## Spec review`. It never blocks, is not a review round and is never resumed; a materially changed spec gets a fresh dispatch. |
+| `commit-work` | Commit the changes outside `.claude/reviews/` first. Name any untracked scratch folders `exloom_scratch_skipped` lists and suggest `.gitignore`; never add them yourself. |
+| `spec` | Run `exloom:brainstorming`; put its path in `**Spec:**`. A change to existing code writes a change note there instead. Then, on the Standard and Certified lanes only, dispatch `exloom:spec-reviewer` once with that path: append its findings under `## Spec review`. On NOT READY, ask once: settle the gaps in the spec first (recommended), or build as is. It is not a review round and is never resumed; a materially changed spec gets a fresh dispatch. |
 | `spec-review` | An unread spec. For a new feature: if `exloom_spec_criteria <spec>` prints nothing, convert it as `exloom:brainstorming` says; run `${CLAUDE_PLUGIN_ROOT}/scripts/lint-spec.sh <spec>`; then the `spec` step's spec-reviewer dispatch, lint errors included. |
 | `plan` | Run `exloom:planning-for-handoff`; put its path in `**Plan:**`. |
 | `build` | With a plan, run `exloom:executing-handoff-plans`, one reviewed task at a time, until every task is approved. Without one, make the change and commit. A change to a screen, where the project has an end-to-end runner, includes an end-to-end test of the user action. After each task run `${CLAUDE_PLUGIN_ROOT}/scripts/fast-check.sh`; it is advisory — report a warning and carry on. |
