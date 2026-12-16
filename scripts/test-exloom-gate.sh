@@ -1275,6 +1275,14 @@ wtset 'new feature' 'docs/change-note.md' ''
 ok "...and with them, planning follows" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "plan"
 wtna 'change to existing code' 'docs/change-note.md' 'none'
 ok "a change note does not wait on this step" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-approval$')" "0"
+mkdir -p .claude; printf 'true\n' > .claude/exloom-test-command; printf 'test-results/\n' >> .gitignore
+git add -A >/dev/null 2>&1; git commit -qm setupfiles >/dev/null 2>&1
+wtna 'new feature' 'docs/change-note.md' ''
+ok "setup files from the first run are not work, so the spec still waits" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
+wtset 'new feature' 'docs/change-note.md' ''; sed -i '/^## Spec review/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm nr2 >/dev/null 2>&1
+ok "...and an unread spec is still read first" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-review"
+wtna '' 'docs/change-note.md' ''
+ok "a spec with no work type recorded yet waits too" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
 
 # A brought-in spec is read before planning, but never sends back a branch under way.
 wtnr() { wtset "$@"; sed -i '/^## Spec review/,$d' "$WTCL"; git add -A >/dev/null 2>&1; git commit -qm nr >/dev/null 2>&1; }
@@ -3712,6 +3720,8 @@ ok "a spec nobody has read -> spec-review" "$(exloom_next_step feat/plan)" "spec
 printf '\n## Spec reviewer notes\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm lookalike >/dev/null 2>&1
 ok "...and a heading that only starts the same does not end it" "$(exloom_next_step feat/plan)" "spec-review"
 printf '\n## Spec review\n\n- READY\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm specreview >/dev/null 2>&1
+ok "a read spec nobody approved -> spec-approval" "$(exloom_next_step feat/plan)" "spec-approval"
+sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "go"/' "$NSC"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
 ok "spec but no plan -> plan" "$(exloom_next_step feat/plan)" "plan"
 printf '### Task 1 — a\n### Task 2 — b\n' > docs/plans/p.md
 sed -i 's/^\*\*Plan:\*\* none$/**Plan:** docs\/plans\/p.md/' "$NSC"
@@ -3748,7 +3758,7 @@ exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git 
 ok "everything in place -> push" "$(exloom_next_step feat/plan)" "push"
 ok "the status is one line" "$(exloom_status_line feat/plan | grep -c .)" "1"
 ok "...naming tier, proof and the next step" \
-   "$(exloom_status_line feat/plan | grep -cE '^Tier 1 · task 2/2 · round [0-9]+/3 · proof ✓ · 0 rulings · next: push$')" "1"
+   "$(exloom_status_line feat/plan | grep -cE '^Tier 1 · task 2/2 · round [0-9]+/3 · proof ✓ · 1 rulings · next: push$')" "1"
 mkdir -p docs/plans; printf '### Task 1 — a\n### Task 2 — b\n### Task 3 — c\n' > docs/plans/p.md
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","mode":"task","task":"1"}\n' "$NSH" > "$NSV/l1-reviewer.tasks.json"
 sed -i 's/^\*\*Lane:\*\* standard$/**Lane:** standard\n**Plan:** docs\/plans\/p.md/' .claude/reviews/feat/plan.md
@@ -3757,7 +3767,7 @@ ok "with a plan, the status shows tasks reviewed and approved" \
 printf '{"agent":"l1-reviewer","key":"final","kind":"review","tool_use_id":"t","dispatch_head":"%s","prompt_hash":"x","extra":false,"at":"2026-01-01T10:00:00Z"}\n' "$NSH" > "$NSV/dispatches.jsonl"
 sed -i 's/^none$/- src\/a.go:1 — PARKED: fine/' .claude/reviews/feat/plan.md
 ok "the branch summary line has duration, rounds, criteria and rulings" \
-   "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -cE '^42 min · [0-9]+ review rounds? · no countable criteria \(needs an F-nnn spec with R-n/AC-n lines\) · 1 ruling$')" "1"
+   "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -cE '^42 min · [0-9]+ review rounds? · no countable criteria \(needs an F-nnn spec with R-n/AC-n lines\) · 2 rulings$')" "1"
 SUMBACK="$(pwd)"; d="$REG/sumtime"; rm -rf "$d"; mkdir -p "$d/.claude/reviews/feat" "$d/.claude/reviews/feat/t.verdicts" && cd "$d" && git init -q -b main . \
   && git config user.email t@e.com && git config user.name t && printf '# c\n' > .claude/reviews/feat/t.md && git add -A \
   && GIT_COMMITTER_DATE=2026-01-01T09:00:00Z GIT_AUTHOR_DATE=2026-01-01T09:00:00Z git commit -qm init \
