@@ -718,6 +718,18 @@ ok "shell redirect into a receipt -> denied" \
   "$(deny '{"tool_name":"Bash","tool_input":{"command":"echo {} > .claude/reviews/feat/x.verdicts/adversarial-reviewer.json"}}')" "2"
 ok "rm of a receipt -> denied" \
   "$(deny '{"tool_name":"Bash","tool_input":{"command":"rm .claude/reviews/feat/x.verdicts/l1-reviewer.json"}}')" "2"
+ok "an agent cannot write the person-input log" \
+  "$(deny '{"tool_name":"Bash","tool_input":{"command":"echo {} >> .claude/reviews/feat/x.verdicts/person-input.jsonl"}}')" "2"
+PIBACK="$(pwd)"; d="$REG/pinput"; rm -rf "$d"; mkdir -p "$d/.claude/reviews/feat" && cd "$d" && git init -q -b feat/p . \
+  && git config user.email t@e.com && git config user.name t && git commit -q --allow-empty -m base
+printf '{"prompt":"go"}' | bash "$HOOKS_ABS/record-person-input.sh"
+ok "with no checklist, a person's input is not logged" "$(ls .claude/reviews/feat | grep -c verdicts)" "0"
+printf '# c\n' > .claude/reviews/feat/p.md
+printf '{"prompt":"go"}' | bash "$HOOKS_ABS/record-person-input.sh"
+ok "with one, its time is logged and nothing of what was said" \
+   "$(grep -cE '^\{"check":"person-input","at":"[0-9T:Z-]+"\}$' .claude/reviews/feat/p.verdicts/person-input.jsonl; grep -c go .claude/reviews/feat/p.verdicts/person-input.jsonl)" "1
+0"
+cd "$PIBACK"
 ok "Write to the checklist -> allowed" \
   "$(deny '{"tool_name":"Write","tool_input":{"file_path":".claude/reviews/feat/x.md"}}')" "0"
 ok "git add of receipts -> allowed" \
@@ -1628,6 +1640,10 @@ ok "...and its gaps reach the person as numbered questions, settled in one commi
    "$(grep -c 'each open spec-review gap as a numbered question.*in one commit' "$XLM")" "1"
 ok "which files change is left to the plan, not the spec" \
    "$(grep -c "which files change is the plan's job" "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "1"
+ok "...and the design step no longer asks for every file" \
+   "$(grep -c "components (every file" "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "0"
+ok "the spec reviewer flags unmarked existing behaviour and file lists" \
+   "$(grep -c 'must be marked `· existing`; a list of files to change belongs in the plan' "$HOOKS_ABS/../agents/spec-reviewer.md")" "1"
 ok "a converted spec does not leave a second, disagreeing original" \
    "$(grep -c 'Superseded by <new path>' "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "1"
 ok "a broken test script is offered as the plan's first task" \
@@ -3766,17 +3782,23 @@ ok "a re-render keeps the rulings and replaces only the block" \
 git add -A >/dev/null 2>&1; git commit -qm report >/dev/null 2>&1
 ok "the gate accepts a generated report with its receipts" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
-RPSAVE="$(cat "$RPC")"
-sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** docs\/F-001-x.md/; s/^\*\*Lane:\*\* \(.*\)$/**Lane:** \1\n**Work type:** new feature/' "$RPC"
-grep -q '^\*\*Spec:\*\*' "$RPC" || sed -i 's/^\*\*Work type:\*\* new feature$/&\n**Spec:** docs\/F-001-x.md/' "$RPC"
+RPSAVE="$(cat "$RPC")"; RPSPEC="$(git ls-files | grep -v '^\.claude/' | head -1)"; RPSPECE="$(printf '%s' "$RPSPEC" | sed 's#/#\\/#g')"
+sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** '"$RPSPECE"'/; s/^\*\*Lane:\*\* \(.*\)$/**Lane:** \1\n**Work type:** new feature/' "$RPC"
+grep -q '^\*\*Spec:\*\*' "$RPC" || sed -i 's/^\*\*Work type:\*\* new feature$/&\n**Spec:** '"$RPSPECE"'/' "$RPC"
 git add -A >/dev/null 2>&1; git commit -qm unapproved >/dev/null 2>&1
 ok "a new feature's push waits for a person's spec approval" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'has no approval from a person')" "1"
 sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "looks right"/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
+ok "an approval with no word from a person after the spec does not count" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
+printf '{"check":"person-input","at":"2000-01-01T00:00:00Z"}\n' >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokebefore >/dev/null 2>&1
+ok "...nor one where the person spoke only before the spec existed" \
+   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'no word from a person after the spec last changed')" "1"
+printf '{"check":"person-input","at":"2099-01-01T00:00:00Z"}\n' >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokeafter >/dev/null 2>&1
 ok "...and goes ahead once the approval is recorded" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 printf '%s\n' "$RPSAVE" > "$RPC"
-sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** docs\/F-001-x.md/' "$RPC"; grep -q '^\*\*Spec:\*\*' "$RPC" || printf '**Spec:** docs/F-001-x.md\n' >> "$RPC"
+sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** '"$RPSPECE"'/' "$RPC"; grep -q '^\*\*Spec:\*\*' "$RPC" || printf '**Spec:** %s\n' "$RPSPEC" >> "$RPC"
 sed -i '/^\*\*Work type:\*\*/d' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm blankwt >/dev/null 2>&1
 ok "a spec with no work type recorded still needs a person's approval to push" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'has no approval from a person')" "1"
@@ -3818,7 +3840,8 @@ printf '\n## Spec reviewer notes\n' >> "$NSC"; git add -A >/dev/null 2>&1; git c
 ok "...and a heading that only starts the same does not end it" "$(exloom_next_step feat/plan)" "spec-review"
 printf '\n## Spec review\n\n- READY\n' >> "$NSC"; git add -A >/dev/null 2>&1; git commit -qm specreview >/dev/null 2>&1
 ok "a read spec nobody approved -> spec-approval" "$(exloom_next_step feat/plan)" "spec-approval"
-sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "go"/' "$NSC"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
+sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "go"/' "$NSC"; mkdir -p "$(exloom_verdict_dir "$NSC")"
+printf '{"check":"person-input","at":"2099-01-01T00:00:00Z"}\n' >> "$(exloom_verdict_dir "$NSC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
 ok "spec but no plan -> plan" "$(exloom_next_step feat/plan)" "plan"
 printf '### Task 1 — a\n### Task 2 — b\n' > docs/plans/p.md
 sed -i 's/^\*\*Plan:\*\* none$/**Plan:** docs\/plans\/p.md/' "$NSC"

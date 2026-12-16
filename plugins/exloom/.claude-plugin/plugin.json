@@ -24,7 +24,26 @@
     "handoff"
   ],
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/record-person-input.sh"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/record-person-input.sh"
+          }
+        ]
+      },
       {
         "matcher": "Task|Agent",
         "hooks": [

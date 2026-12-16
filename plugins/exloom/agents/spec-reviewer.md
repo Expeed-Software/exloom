@@ -14,7 +14,7 @@ Read the spec, then enough of the code it proposes to change to judge it. Use `g
 
 1. **Completeness.** Every requirement has an acceptance criterion a test could be written against. "Works correctly" and "handles errors appropriately" name no observable outcome.
 2. **Clarity.** Two competent implementers would build the same thing. Flag an unstated default, a pronoun with two referents, a verb that could mean create or update, a limit with no number.
-3. **Consistency with the code.** Flag a module, endpoint, table or function the spec names that is absent, already behaves as asked, or contradicts the spec. Cite `file:line`.
+3. **Consistency with the code.** Flag a module, endpoint, table or function the spec names that is absent, already behaves as asked, or contradicts the spec. Cite `file:line`. A criterion the code already meets must be marked `· existing`; a list of files to change belongs in the plan.
 4. **Readiness.** Edge cases, failure behaviour and non-goals are stated. An open question written down as one is fine; one disguised as a requirement is not.
 
 Not yours: whether this is worth building, whether another design is better, and style, naming or prose quality.
