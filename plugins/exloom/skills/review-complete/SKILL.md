@@ -41,7 +41,7 @@ A section is missing if it is empty or still holds a template placeholder such a
 
 Print `Cannot mark complete. Missing or placeholder sections:` with one line per gap. A missing or stale reviewer receipt: dispatch that reviewer now, without asking, with `model` set to `exloom_reviewer_model <agent>`. Smoke test: the smoke step of `/exloom`. Runbook: ask the user for the path. Do not accept "I'll do that later".
 
-**Order.** `l1-reviewer` alone, first, once over the whole branch; with a one-task plan, its approved task review of the same code already counts, until a branch-level L1 verdict exists. Then `adversarial-reviewer` and `security-auditor` in parallel, once, with the L1 findings.
+**Order.** `l1-reviewer` alone, first, once over the whole branch. Then `adversarial-reviewer` and `security-auditor` in parallel, once, with the L1 findings.
 
 **The dispatch prompt — send exactly this:**
 

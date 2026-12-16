@@ -1155,27 +1155,6 @@ _exloom_unruled_findings() {   # <checklist> <tip> <agent> <sha> <need_quote>
   return 1
 }
 
-_exloom_single_task_plan() {   # _exloom_single_task_plan <checklist> <tip>  -> the task number
-  local plan tasks
-  plan="$(MSYS_NO_PATHCONV=1 git show "${2}:${1}" 2>/dev/null | sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' | head -1 | tr -d '\r[:space:]')"
-  [[ -n "$plan" && "$plan" != none ]] || return 1
-  tasks="$(MSYS_NO_PATHCONV=1 git show "${2}:${plan}" 2>/dev/null | sed -n 's/^### Task \([0-9][0-9]*\).*/\1/p')"
-  [[ -n "$tasks" && "$(printf '%s\n' "$tasks" | wc -l | tr -d ' ')" == 1 ]] || return 1
-  printf '%s' "$tasks"
-}
-
-# The task whose review stands in for the branch's L1 review: only with a one-task plan, and only
-# while no branch-level L1 verdict exists, since a recorded one decides.
-_exloom_task_reviews_cover() {   # _exloom_task_reviews_cover <checklist> <tip>
-  local t vdir
-  vdir="$(exloom_verdict_dir "$1")"
-  MSYS_NO_PATHCONV=1 git show "${2}:${vdir}/l1-reviewer.json" 2>/dev/null | grep -qF '"verdict":' && return 1
-  t="$(_exloom_single_task_plan "$1" "$2")" || return 1
-  [[ "$(MSYS_NO_PATHCONV=1 git show "${2}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null \
-        | sed -n 's/.*"task":"\([^"]*\)".*/\1/p' | sort -u | wc -l | tr -d ' ')" -le 1 ]] || return 1
-  printf '%s' "$t"
-}
-
 # exloom_check_verdicts <checklist> <tier> <tip> <reviewed-sha> <action>
 #
 # Only the L1 reviewer's approval must cover the shipped commit. The others must
@@ -1190,7 +1169,7 @@ _exloom_task_reviews_cover() {   # _exloom_task_reviews_cover <checklist> <tip>
 # their findings were addressed.
 exloom_check_verdicts() {
   local checklist="$1" tier="$2" tip="$3" reviewed="$4" action="$5" lane="${6:-standard}"
-  local vdir agent file content sha ok approved_at behind seen_verdict dispatch_only onetask
+  local vdir agent file content sha ok approved_at behind seen_verdict dispatch_only
   local last_kind last_sha last_mode rejected_shas unruled own ruling_notes="" ruled=0 need_quote=0
   local -a missing=() stale=() unapproved=() launched=()
   vdir="$(exloom_verdict_dir "$checklist")"
@@ -1212,13 +1191,6 @@ exloom_check_verdicts() {
     file="${vdir}/${agent}.json"
     # MSYS_NO_PATHCONV: Git Bash on Windows mangles the `ref:path` argument.
     content="$(MSYS_NO_PATHCONV=1 git show "${tip}:${file}" 2>/dev/null || true)"
-    if [[ "$agent" == "l1-reviewer" ]] && onetask="$(_exloom_task_reviews_cover "$checklist" "$tip")"; then
-      content="$( { printf '%s\n' "$content" | grep -v '^$' | sed 's/^/0\t/'
-                   MSYS_NO_PATHCONV=1 git show "${tip}:${vdir}/l1-reviewer.tasks.json" 2>/dev/null \
-                     | grep -F "\"task\":\"${onetask}\"" | sed 's/^/1\t/'; } \
-        | awk -F'\t' '{t=$2; sub(/.*"at":"/, "", t); sub(/".*/, "", t); if (t == $2) t=""; print t "\t" $1 "\t" $2}' \
-        | sort -s -t "$(printf '\t')" -k1,1 -k2,2 | cut -f3-)"
-    fi
     if [[ -z "$content" ]]; then missing+=( "$agent" ); continue; fi
     ok=0; rejected=0; approved_at=""; seen_verdict=0; dispatch_only=""; last_kind=""; last_sha=""; last_mode=""; rejected_shas=""
 
@@ -1847,7 +1819,7 @@ _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> 
 # is created once and kept; the block between the report markers is rebuilt
 # from receipts on every call, from the working tree so it can be committed.
 exloom_render_report() {   # exloom_render_report <branch>
-  local branch="$1" file human tier drc reasons tip fork vdir spec a line v h m mode models="" t covered
+  local branch="$1" file human tier drc reasons tip fork vdir spec a line v h m mode models=""
   file=".claude/reviews/${branch}.md"; vdir="$(exloom_verdict_dir "$file")"
   mkdir -p "$(dirname "$file")" || return 1
   if [[ -f "$file" ]]; then
@@ -1873,17 +1845,13 @@ exloom_render_report() {   # exloom_render_report <branch>
       | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p')" "$spec"
     printf '\n### Reviewers\n\n| Reviewer | Verdict | Commit | Mode | Model |\n|---|---|---|---|---|\n'
     for a in $(exloom_required_reviewers "${tier:-1}"); do
-      line="$(grep -F '"verdict":' "${vdir}/${a}.json" 2>/dev/null | tail -1)"; covered=""
-      if [[ -z "$line" && "$a" == l1-reviewer ]] && t="$(_exloom_single_task_plan "$file" "$tip")"; then
-        line="$(grep -F '"verdict":' "${vdir}/l1-reviewer.tasks.json" 2>/dev/null | grep -F "\"task\":\"$t\"" | tail -1)"
-        [[ -n "$line" ]] && covered=" (task $t review, covers the branch)"
-      fi
+      line="$(grep -F '"verdict":' "${vdir}/${a}.json" 2>/dev/null | tail -1)"
       if [[ -z "$line" ]]; then printf '| %s | not run | — | — | — |\n' "$a"; continue; fi
       v="$(printf '%s' "$line" | sed -n 's/.*"verdict":"\([A-Z]*\)".*/\1/p')"
       h="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]*\)".*/\1/p')"
       mode="$(printf '%s' "$line" | sed -n 's/.*"mode":"\([a-z]*\)".*/\1/p')"
       m="$(printf '%s' "$line" | sed -n 's/.*"model":"\([^"]*\)".*/\1/p')"
-      printf '| %s | %s | %s | %s | %s |\n' "$a" "$v" "${h:0:12}" "${mode:-full}${covered}" "${m:-—}"
+      printf '| %s | %s | %s | %s | %s |\n' "$a" "$v" "${h:0:12}" "${mode:-full}" "${m:-—}"
       [[ -n "$m" && " $models " != *" $m "* ]] && models="${models:+$models }$m"
     done
     printf '\n### Smoke test\n\n'
