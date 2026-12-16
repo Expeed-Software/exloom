@@ -1801,11 +1801,11 @@ exloom_spec_fingerprint() {   # exloom_spec_fingerprint [file]
   [[ -n "$h" ]] && printf '%s\n' "$h"
 }
 # A person's last recorded answer to one of exloom's questions (record-person-input.sh).
-# A branch's identity: its first commit after the fork point. A branch recreated under the same name,
+# A branch's identity: its first commit after the fork point, on its own first-parent line. A branch recreated under the same name,
 # even from the same base, gets a new one. Empty before the first commit or with no fork point.
 exloom_branch_identity() {   # <tip>
   local fk; fk="$(exloom_fork_point "$1" 2>/dev/null)"; [[ -n "$fk" ]] || return 1
-  git rev-list --reverse "$fk..$1" 2>/dev/null | head -1
+  git rev-list --first-parent --topo-order --reverse "$fk..$1" 2>/dev/null | head -1
 }
 # Recorded answers given on this branch as it now stands: lines stamped with its identity.
 _exloom_person_log() {   # <checklist> <tip> <worktree 0|1>

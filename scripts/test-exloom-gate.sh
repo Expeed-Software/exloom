@@ -5452,6 +5452,10 @@ ok "...but it does not count: the new branch is standard" "$(exloom_branch_lane 
 git checkout -q main; git branch -q -D qf; git checkout -q -b qf "$(git rev-parse main~1)"
 printf '# c\n' > "$QFC"; exloom_sync_receipts qf; git add -A >/dev/null 2>&1; git commit -qm again >/dev/null 2>&1
 ok "...nor when it is recreated from the old branch's own fork point" "$(exloom_branch_lane "$QFC" HEAD 1 '')" "standard"
+git checkout -q -b oldside "$(git rev-parse main~1)"; printf 'typo\n' > src/typo.txt; git add -A >/dev/null 2>&1; git commit -qm typo >/dev/null 2>&1
+QFOLD="$(git rev-parse HEAD)"; git checkout -q qf; QFID="$(exloom_branch_identity HEAD)"
+git merge -q --no-edit "$QFOLD" >/dev/null 2>&1
+ok "merging an older commit in does not change the branch's identity" "$(exloom_branch_identity HEAD)" "$QFID"
 
 cd "$WORK" || exit 1
 
