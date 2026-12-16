@@ -195,13 +195,14 @@ Two more, because they are what stops a checklist being self-written:
 
 ## Troubleshooting
 
-**`$'\r': command not found`, or the hooks print shell errors instead of evidence.** exloom's installed scripts have Windows line endings, and `bash` outside Git Bash — WSL, Docker, CI — stops at the first `\r`. Nothing is unsafe: a broken hook errors rather than approves, so pushes are blocked rather than let through. Fix it once:
+**`$'\r': command not found`, or the hooks print shell errors instead of evidence.** exloom's installed scripts have Windows line endings, and `bash` outside Git Bash — WSL, Docker, CI — stops at the first `\r`. Nothing is unsafe: a broken hook errors rather than approves, so pushes are blocked rather than let through. From 6.0.23 the scripts are checked out with Unix line endings whatever your git settings, so update the plugin:
 
 ```bash
-git config --global core.autocrlf input
+claude plugin marketplace update exloom
+claude plugin update exloom@exloom
 ```
 
-Then reinstall the plugin with `claude plugin install` so the files are checked out again. `/exloom` and `/exloom-setup` both check for this and say the same thing.
+If that leaves the old files in place, remove the marketplace and add it again. `/exloom` and `/exloom-setup` both check for this and say the same thing.
 
 ## When the review will not converge
 
