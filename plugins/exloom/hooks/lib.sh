@@ -1795,6 +1795,30 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
   done < <(exloom_spec_criteria "$2")
 }
 
+# True when record-person-input.sh logged a person speaking while the spec, changed on this branch, read
+# exactly as it ships. Only the front matter's status line and line endings are ignored.
+exloom_spec_fingerprint() {
+  local t
+  t="$(tr -d '\r' | awk '{l[NR]=$0} NR>1 && l[1]=="---" && !e && $0=="---" {e=NR}
+    END { for (i=1; i<=NR; i++) {
+            if (e && !d && i>1 && i<e && l[i] ~ /^status:[[:space:]]*(draft|approved|superseded|built)[[:space:]]*(# draft \| approved \| superseded \| built)?[[:space:]]*$/) { d=1; continue }
+            print l[i] } }')"
+  [[ -n "$(printf '%s\n' "$t" | awk '{l[NR]=$0} NR>1 && l[1]=="---" && !e && $0=="---" {e=NR}
+         END { for (i = e ? e+1 : 1; i<=NR; i++) print l[i] }' | tr -d '[:space:]')" ]] || return 1
+  printf '%s\n' "$t" | git hash-object --stdin 2>/dev/null
+}
+_exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> <worktree 0|1> <spec>
+  local v fork want seen
+  v="$(exloom_verdict_dir "$1")"
+  fork="$(exloom_fork_point "$2" 2>/dev/null)" || return 1
+  [[ -n "$fork" && -n "$(git log -1 --format=%H "$fork..$2" -- "$4" 2>/dev/null)" ]] || return 1
+  MSYS_NO_PATHCONV=1 git cat-file -e "$2:$4" 2>/dev/null || return 1
+  want="$(MSYS_NO_PATHCONV=1 git show "$2:$4" 2>/dev/null | exloom_spec_fingerprint)"
+  seen="$( { if [[ "$3" == 1 ]]; then cat "$v/person-input.jsonl"; else MSYS_NO_PATHCONV=1 git show "$2:$v/person-input.jsonl"; fi; } 2>/dev/null \
+           | sed -n 's/.*"spec":"\([0-9a-f]\{40,64\}\)".*/\1/p')"
+  [[ -n "$want" && -n "$seen" ]] && printf '%s\n' "$seen" | grep -qxF "$want"
+}
+
 # Writes .claude/reviews/<branch>.md: the human part (Base branch, Lane, Rulings)
 # is created once and kept; the block between the report markers is rebuilt
 # from receipts on every call, from the working tree so it can be committed.
@@ -2316,6 +2340,13 @@ a skip on trust, so it cannot also be the lane that permits them."
     _exloom_block "$action" "The spec ${sa_spec} has no approval from a person.
 A person reads it and records, under ## Rulings:  - Spec approved — \"<their words>\"
 Run /exloom: it stops at spec-approval and asks. An agent never writes this line for them."
+    return 2
+  fi
+  if [[ "$lane" != "sprint" && "$sa_wtype" != "bug fix" && "$sa_wtype" != "change to existing code" \
+        && -n "$sa_spec" && "$sa_spec" != "none" ]] && ! _exloom_person_spoke_after "$checklist" "$tip" "$worktree" "$sa_spec"; then
+    _exloom_block "$action" "The approval of ${sa_spec} was recorded with no word from a person after the spec last changed.
+An instruction given before the spec existed, such as \"take your recommended option\", is not approval.
+Show the person the spec now and record their answer."
     return 2
   fi
   if [[ "$lane" != "sprint" && -n "$sa_wtype" && "$sa_wtype" != "bug fix" && "$sa_wtype" != "change to existing code" \
