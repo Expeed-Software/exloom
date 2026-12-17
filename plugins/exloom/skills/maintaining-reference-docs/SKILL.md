@@ -38,7 +38,7 @@ No reference docs at all: do nothing and say nothing. Some exist: maintain only 
 1. List the branch's changed files against its base.
 2. For each existing doc directory, decide whether its sources changed: a migration for `docs/db/`, an endpoint or the OpenAPI file for `docs/api/`, an entity for `docs/data-model/`.
 3. Update the doc by reading the code. Edit the affected section in place, matching its headings, tone and level of detail; never reorganise or rewrite a page.
-4. If the doc needs nothing, record `- Doc impact: none — <reason>` under `## Rulings`. Use it only when the doc would not change.
+4. If the doc needs nothing, note `- Doc impact: none — <reason>` in the checklist. Use it only when the doc would not change.
 5. Commit. A commit touching only document files in the reference-doc directories keeps an earlier L1 approval; an OpenAPI or SQL file there needs review.
 
 The push gate warns when code for an existing doc changed without the doc or a `Doc impact` line. It never blocks.

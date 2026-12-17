@@ -10,40 +10,32 @@ You are on `dev`. You run `/exloom`. Everything below is what it does, in the or
 
 `dev` is protected, so `exloom:isolating-execution` creates `fix/1042-negative-discount` off it. The hooks skip protected branches, so work left on `dev` or `main` is never gated at all.
 
-## `init`
+## `init`, `commit`
 
-`/review-init` (used by /exloom) writes `.claude/reviews/fix/1042-negative-discount.md` and asks once:
+`/review-init` writes and commits `.claude/reviews/fix/1042-negative-discount.md`. Then one dialog, three questions, each with a recommended option marked:
 
-> Quick fix? — **yes** means the Sprint lane.
+> Quick fix for branch fix/1042-negative-discount? — **No (Recommended)**
+> Work type for branch fix/1042-negative-discount? — **New feature**
+> Review each task on branch fix/1042-negative-discount? — **No (Recommended)**
 
-You say no: small, but it changes the API's behaviour. `**Lane:** standard`. No diff yet, so the tier is pending; the hook derives it from the real diff at push.
+You click. It changes the API's behaviour, so not a quick fix; had you picked `Bug fix`, the spec and the plan would be skipped and `exloom:fixing-bugs` would run instead.
 
-## `commit`
+## `spec`, `spec-review`, `spec-approval`
 
-The checklist is committed on its own: `chore(review): initialize review report for fix/1042-negative-discount`.
-
-## `spec`
-
-Standard lane, `**Spec:** none` — so `exloom:brainstorming`. For a stated bug it is short: current behaviour, chosen approach, one rejected approach (clamp to zero — hides the bad input), one criterion:
+`exloom:brainstorming` writes a short spec: current behaviour, chosen approach, one rejected approach (clamp to zero — hides the bad input), one criterion:
 
 > F-1042 / R-1 / AC-1 — a discount larger than the gross returns 400 with `InvalidDiscount`, not a clamped total.
 
-The spec path goes into `**Spec:**` and is committed.
+`spec-reviewer` reads it once. Then you see a synopsis and one dialog:
 
-## `plan`
+> Approve spec docs/exloom/specs/F-1042-negative-discount.md? — **Approve**
+> Pin test command `./gradlew test` for branch fix/1042-negative-discount? — **Yes**
 
-`**Plan:** none` — so `exloom:planning-for-handoff`. Two tasks, exact files, each citing AC-1:
+That click is guarantee 1. Nothing the session writes can stand in for it, and editing the spec afterwards asks again.
 
-```
-### Task 1 — OrderTotal.java: throw InvalidDiscountException when discount > gross
-### Task 2 — OrderController.java: map it to 400; OrderTotalTest covers both
-```
+## `plan`, `build`
 
-The plan path goes into `**Plan:**` and is committed.
-
-## `build`
-
-`exloom:executing-handoff-plans`, one task at a time. Task 1:
+`exloom:planning-for-handoff` writes two tasks, each citing AC-1. `exloom:executing-handoff-plans` builds them, one commit each:
 
 ```java
 // OrderTotal.java
@@ -52,15 +44,32 @@ if (discount > gross) throw new InvalidDiscountException(gross, discount);
 return gross - discount;
 ```
 
-Commit. The task review dispatches `l1-reviewer` on that commit; it approves. Task 2 the same way. Nothing else: no `DiscountPolicy` interface, no refactor of the caller. If the fix genuinely needs one, **stop and ask** — that is a scope decision.
+Nothing else: no `DiscountPolicy` interface, no refactor of the caller. If the fix genuinely needs one, **stop and ask** — that is a scope decision.
 
-`/exloom status` while this runs: `Tier 1 · task 1/2 · round 0/3 · proof ✗ · 0 rulings · next: build`.
+`/exloom status` while this runs: `normal · task 1/2 · review 0/3 · G1 met, G2 not met, G3 not met · next: build`.
 
-When both tasks' reviews have approved, `build` is finished. An edit left uncommitted sends you to `commit-work` first.
+## `tests`
 
-## `report`, then `review`
+Three things, once, before any reviewer reads the code:
 
-The evidence block is regenerated and committed. Then the whole-branch review runs once — `l1-reviewer`, plus `adversarial-reviewer` at Tier 2 and `security-auditor` at Tier 3 or on a security surface. Here: Tier 1, L1 only. It comes back:
+```
+$ bash record-tests.sh                 # the pinned command on the committed code
+exit 0                                 # guarantee 3
+
+run 1/3: base source + base tests      PASS
+run 2/3: base source + YOUR tests      FAIL  ← the point
+run 3/3: your change + your tests      PASS
+1 of 1 criteria proved
+
+$ bash record-smoke.sh -- curl -s -XPOST localhost:8080/orders/quote -d '{"unitPrice":1,"qty":1,"discount":99}'
+{"error":"InvalidDiscount","gross":1,"discount":99}
+```
+
+The proof and the smoke test are reports. Nothing is committed for them, so they cannot reopen a review. If run 2 had **passed**, the test does not test the change; the report would say `0 of 1 proved` and you would see that before the push, not a green tick.
+
+## `review`
+
+The whole-branch review runs once. This change is `normal`, so L1 only; a risky change adds `adversarial-reviewer`, a security-sensitive one `security-auditor`. It comes back:
 
 > **Critical** — `OrderTotal.java:12` — the exception carries `gross` and `discount` but the controller's 400 body omits both, so the client cannot tell which line was rejected.
 >
@@ -68,65 +77,29 @@ The evidence block is regenerated and committed. Then the whole-branch review ru
 
 ## `fix`
 
-`exloom:fixer` gets that finding verbatim and makes the smallest fix: the two numbers in the response body. Commit. Then `l1-reviewer` runs again in **verify** mode over the fix range only.
+`exloom:fixer` gets that finding verbatim and makes the smallest fix. Commit, `record-tests.sh` again, then `l1-reviewer` in **verify** mode over the fix range only:
 
 > ## Previous findings
 > - OrderTotal.java:12 — NOT ADDRESSED: the body names the numbers but not the line id, which is what the client keys on.
 
-Adversarial and security would not re-run here; a fix does not expire their approval.
+A second fix round runs. Still open.
 
-## `rulings`
+## `accept`
 
-What is still open after a verify is yours. /exloom asks, with the reviewer's reason:
+The fix rounds are used, so the finding is yours:
 
-- Fix again
-- Not a real problem, ignore (PARKED)
-- Fix later, with a ticket (DEFERRED)
+> Finding OrderTotal.java:12 on branch fix/1042-negative-discount?
+> — Fix again · Accept: not a real problem · **Accept: fix later, with a ticket**
 
-The ticket is about the amount, not the line id: DEFERRED. Written under `## Rulings`:
-
-```
-- OrderTotal.java:12 — DEFERRED ORD-1050: line id in the error body is a separate change
-```
-
-Nothing is recorded that you did not say. At the round cap exloom refuses another dispatch and asks for rulings on what is left.
-
-## `proof`
-
-```
-run 1/3: base source + base tests (control)     PASS
-run 2/3: base source + YOUR tests               FAIL  ← the point
-run 3/3: your change + your tests               PASS
-PROVED — without the source change, the tests fail.
-```
-
-If run 2 had **passed**, the test does not test the change — usually it asserts something true either way. The fix is a better test, not another run.
-
-## `smoke`
-
-`/smoke-test` (used by /exloom) — not the unit test, the real thing:
-
-```
-$ ./gradlew :orders:bootRun
-$ curl -s -XPOST localhost:8080/orders/quote -d '{"unitPrice":1,"qty":1,"discount":99}'
-{"error":"InvalidDiscount","gross":1,"discount":99}
-```
-
-For a CLI or API change `record-smoke.sh` records the receipt; a UI change needs the result pasted under `## Smoke test`. **A library still has a smoke test** — call the public entry point an adopter would call. `N/A — library` is not an answer.
+The ticket is about the amount, not the line id, so you accept it with ORD-1050. Guarantee 2 now reads `accepted`, not `met`, and the report says by which click.
 
 ## `push`
 
 ```
-12 min · 2 review rounds · 1/1 criteria proved · 1 ruling
+14 min (11 min working, 3 min waiting for a person) · 3 review pass(es) · G1 met, G2 accepted, G3 met · 1 of 1 proved
 ```
 
-The gate checks: checklist bound to the reviewed commit, tier not under the derived one, `proof.json` PROVED, L1 approved the shipped commit, a ruling per open finding. All true — `git push -u origin fix/1042-negative-discount` goes.
-
----
-
-## The same ticket on the Sprint lane
-
-Answer **yes** to "Quick fix?" at `init`. `spec` and `plan` never appear; `build` is "make the change, commit". Reviewers are capped at L1; proof, smoke and the derived tier are unchanged. If it turns out to matter, `/harden` moves the branch to Standard.
+The report and the records are committed once, and `git push -u origin fix/1042-negative-discount` goes.
 
 ---
 
@@ -134,8 +107,8 @@ Answer **yes** to "Quick fix?" at `init`. `spec` and `plan` never appear; `build
 
 | Symptom | Step | What is actually happening |
 |---|---|---|
-| Review round 4, 5, 6… | `fix` | Findings are being treated as design briefs. Fix what is cited; a fix needing new architecture is a ticket, not this branch. |
-| `PROOF VOID` | `proof` | The suite did not pass at the base commit. Either the throwaway worktree lacks gitignored deps, or the pinned test command names test classes that do not exist at the base. Pin one valid at any base. |
-| Push blocked on a branch you thought was done | `push` | Run `/exloom`; it names the missing step. `EXLOOM_VERBOSE=1` prints the full reason. |
+| The same finding keeps coming back | `fix` | It is being treated as a design brief. Fix what is cited; a fix needing new architecture is a ticket: accept it with one. |
+| `PROOF VOID` | `tests` | The suite did not pass at the base commit. Either the throwaway worktree lacks gitignored deps, or the pinned test command names test classes that do not exist at the base. |
+| Push blocked on a branch you thought was done | `push` | Run `/exloom`; it names the guarantee that is not met and the step that meets it. |
 | Nothing blocks at all | — | The gate is opt-in: on where the checklist is committed, else only with `.claude/exloom-gate.enabled`. |
-| Gate demands a reviewer that already ran | `review` | Its receipt covers an older commit. Only L1 must cover the commit you ship; /exloom re-dispatches that one. |
+| A reviewer that already ran is asked again | `review` | Its verdict covers older code. Only L1 must cover the code you push. |

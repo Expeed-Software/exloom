@@ -238,6 +238,16 @@ ok "the branch can be pushed" "$(next)" "push"
 repo normalproof; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED; proof NOT_PROVED
 ok "on a normal change an unproved result does not block" "$(next)" "push"
 
+section "documents are not code, and code is not a document because of its name"
+doc() { git checkout -q -B d/$RANDOM main; mkdir -p "$(dirname "$1")"; printf 'x\n' > "$1"; commit p; exloom_risk HEAD; }
+repo docs
+ok "a policy doc under an auth folder is normal" "$(doc src/auth/README.md)" "normal"
+ok "a diagram under docs/ is normal" "$(doc docs/auth/flow.svg)" "normal"
+ok "code named like a README is still read by the risk rule" "$(doc src/README_auth_tokens.java)" "risky security"
+ok "code under docs/ is still read by the risk rule" "$(doc docs/auth/login.js)" "risky security"
+ok "an exloom setting is never a document" "$(doc .claude/exloom-notes.md)" "risky security"
+git checkout -q $B
+
 section "answers belong to the branch they were given on"
 repo ident; choose quick-fix Yes; code src/a.txt
 ok "the quick-fix answer counts on the branch it was given on" "$(exloom_quick_fix "$CL" HEAD && echo yes || echo no)" "yes"

@@ -78,7 +78,7 @@ fi
 # Bare `.verdicts/` rather than the full `.claude/reviews/` prefix: an absolute
 # Windows path uses backslashes. `exloom-gate.enabled` is included because
 # deleting it disables every other hook.
-VERDICT_RE='\.verdicts([^A-Za-z0-9_-]|$)|\.git[/\\]+exloom|\.claude[/\\]reviews[/\\].*\.state([^A-Za-z0-9]|$)|\.claude[/\\]exloom-gate\.enabled'
+VERDICT_RE='\.verdicts([^A-Za-z0-9_-]|$)|\.git[/\\]+((worktrees|modules)[/\\]+[^[:space:]]*[/\\]+)?exloom([^A-Za-z0-9_.-]|$)|\.claude[/\\]reviews[/\\].*\.state([^A-Za-z0-9]|$)|\.claude[/\\]exloom-gate\.enabled'
 
 # A patch names its targets inside the file, not on the command line.
 _patch_writes_receipts() {

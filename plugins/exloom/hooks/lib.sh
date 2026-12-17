@@ -734,7 +734,8 @@ exloom_risk() {   # <tip>
   base="$(exloom_fork_point "$tip" 2>/dev/null)"; [[ -n "$base" ]] || return 1
   files="$(git diff --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null || files="$(printf '%s\n' "$files" | grep -vxF '.claude/exloom-test-command')"
-  printf '%s\n' "$files" | grep -qvE '^$|\.md$|^docs/|(^|/)README' || { _EXLOOM_RISK_REASONS=""; printf normal; return 0; }
+  printf '%s\n' "$files" | grep -v '^\.claude/' | grep -qviE '^$|\.md$|(^|/)README(\.(md|txt|rst|adoc))?$|^docs/.*\.(mmd|txt|adoc|rst|png|jpe?g|svg|pdf|drawio)$' \
+    || printf '%s\n' "$files" | grep -q '^\.claude/' || { _EXLOOM_RISK_REASONS=""; printf normal; return 0; }
   _hit() { printf '%s\n' "$files" | grep -Eim1 -- "$1"; }
   exloom_policy_tier "$files" >/dev/null 2>&1 || true
   pol="${_EXLOOM_POL_TIER:-0}"

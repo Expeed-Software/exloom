@@ -16,16 +16,14 @@ hostile pass aimed specifically at cross-layer contracts. Reviews that grade the
 author's own spec against the author's own code tend to rubber-stamp; per-layer
 contract checks are blind to the seam between layers.
 
-Hence the shape: every change needs an L1 review and a real smoke test — booted
-system, executed user action, observed result. Anything user-facing or
-cross-module also needs a cross-layer contract grep and a hostile pass. Anything
-touching migration, flags, or production needs a runbook and a statement of what
-reverting does not fix.
+Hence the shape: every change gets an L1 review and a real smoke test — booted
+system, executed user action, observed result — run before the review, so what it
+finds is fixed before a reviewer reads the code. Anything risky also gets a
+hostile pass with a cross-layer contract grep.
 
 ## Four rules people expect that do not exist
 
-Sessions impose these on themselves, and each one multiplies rounds. The table
-in SKILL.md states them; this is why each is wrong.
+Sessions impose these on themselves, and each one multiplies rounds.
 
 **Every required reviewer must approve the same commit.** Only `l1-reviewer`
 must cover the commit you ship. Requiring simultaneity means N reviewers chase a
@@ -55,58 +53,32 @@ If you find yourself enforcing something the gate does not ask for, stop.
 Self-imposed process is the most common cause of a branch that will not
 converge, and it is invisible in the checklist afterwards.
 
-## Why the lane is chosen and the tier is derived
+## Why the work type is asked and the risk is derived
 
-Tiers scale *review depth*, and depth should follow the blast radius of the
-diff — which is a property of the diff, so it is derived and not negotiable.
-Ceremony is different: a spec, a plan and a fidelity audit are worth their cost
-on a feature and are pure overhead on a one-line fix, and no amount of reading
-the diff tells you which one you are in. That is a decision, so it is declared.
+Review depth should follow the blast radius of the diff, which is a property of
+the diff: so the risk is derived and cannot be lowered. Ceremony is different. A
+spec and a plan are worth their cost on a feature and are overhead on a one-line
+fix, and reading the diff does not tell you which one you are in. That is a
+decision, so the person is asked, and only their click counts.
 
-Collapsing the two axes is what makes a review protocol get abandoned. Scale
-ceremony with blast radius and every small change pays for a spec; scale depth
-with the declaration and a migration can be labelled a spike.
-
-The guard rails follow from that. Sprint is refused at Tier 3 because
-migrations, auth, tenancy, secrets and crypto are exactly the stakes that earn
-rigour — "earned by stakes" has to cut both ways or it is a bypass with a
-friendlier name. And a lane may never weaken the proof receipt, the smoke test,
-the derived tier, or receipt forgery-resistance: a lane changes how much happens
-before the code, never whether the evidence is real.
+Mixing the two is what gets a review protocol abandoned. Scale ceremony with
+blast radius and every small change pays for a spec; scale depth with the
+answer and a migration can be labelled a quick fix.
 
 ## Why /harden rather than a rewrite
 
-A Sprint branch that turns out to matter recovers its spec from the diff that
-now exists, flips the lane, and names what the higher bar requires. Nothing is
-regenerated and no ref changes.
+A quick fix that turns out to matter recovers its spec from the diff that now
+exists, and the person approves it. Nothing is regenerated and no ref changes.
 
 A spec written before the code is a guess. One recovered from code that runs and
 passes its tests describes something real — which makes it the better review of
 the two, not a salvage operation.
 
-## Provenance attestation
+## Why only recorded events count
 
-When the gate is on, `/review-complete` records a Provenance block — whether AI
-assisted, the model id, the human who directed the work, the base commit, the
-date, and the fingerprint of the repository policy in force — and the hooks
-refuse to ship without it. Bound to the reviewed commit, it is a committed audit
-trail of *how* the change was produced. That is the evidence ISO 42001 and SOC 2
-auditors and cyber-insurers ask for; position it there and not on the EU AI Act,
-which governs synthetic media rather than source code.
-
-The policy fingerprint is what lets a later reader tell that a change was
-reviewed under a policy the repo has since changed — the code commit alone
-cannot say that.
-
-- **v1 (default).** The record is committed and commit-bound. Tamper-evident
-  through git history; the model id is self-reported, which is cooperating-team
-  trust rather than verification.
-- **v2 (opt-in).** Create `.claude/exloom-provenance-signed.enabled` and the
-  attestation commit must be a signed git commit — `/review-complete` uses
-  `git commit -S` and the hooks `git verify-commit` it, giving verified-identity
-  non-repudiation with an existing GPG or SSH key. No sigstore, cosign or
-  in-toto. Verification needs the signer's key trusted wherever the hook runs,
-  which is a documented setup step and fail-closed by design.
-
-It is evidence, not compliance certification, and a branch-level declaration
-rather than per-line attribution.
+Earlier versions read the checklist: a line under a heading could close a
+finding, waive a check or approve a spec, and the session that wanted the push
+could write that line. Now each guarantee is met by an event the session cannot
+produce by writing text: a person's click, a reviewer's own verdict, a test run.
+The report says `met`, `accepted` or `not met` for each, so a reader sees what a
+person accepted instead of a branch that merely looks finished.

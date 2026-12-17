@@ -335,17 +335,6 @@ _report_blob() {   # _report_blob <adapter> <stdout-file>
   [[ -s "$blob" ]] && printf '%s' "$blob" || printf ''
 }
 
-# Certified says a narrow proof is not enough, and strict mode puts every branch
-# on Certified. Both are honoured only when committed.
-_wide_lane() {
-  local v=""
-  if [[ -f .claude/exloom-strict ]] && git ls-files --error-unmatch .claude/exloom-strict >/dev/null 2>&1; then return 0; fi
-  if [[ -f .claude/exloom-lane ]] && git ls-files --error-unmatch .claude/exloom-lane >/dev/null 2>&1; then
-    v="$(head -1 .claude/exloom-lane 2>/dev/null | tr -d '\r' | tr '[:upper:]' '[:lower:]')"
-  fi
-  [[ "$v" == certified ]]
-}
-
 # Styles, assets, lockfiles, dependency manifests and config: nothing a test can notice.
 not_testable() {
   case "${1##*/}" in
@@ -463,7 +452,7 @@ echo "command: $TESTCMD"
 ADAPTER="$(_adapter)"
 SELECTION=""; SELECTION_SOURCE="fallback"; CLASSIFICATION="fallback"; RUN1_STATE="pass"
 CMD_BASE="$TESTCMD"; CMD_HEAD="$TESTCMD"
-if ! _wide_lane; then
+{
   _sel_head="$(_selected_tests head)"; _sel_base="$(_selected_tests base)"
   _named=0
   if [[ -z "$TST" ]]; then
@@ -494,7 +483,7 @@ if ! _wide_lane; then
   [[ $_named -eq 1 && "$SELECTION_SOURCE" != fallback ]] && SELECTION_SOURCE="name"
   [[ "$SELECTION_SOURCE" != fallback && -z "$CMD_BASE" ]] && RUN1_STATE="n/a"
   [[ "$SELECTION_SOURCE" != fallback ]] && echo "selection: ${SELECTION:-none} (${SELECTION_SOURCE})"
-fi
+}
 
 # ---------- write the receipt ----------
 # Into the SAME protected directory as reviewer receipts, for the same reason:
@@ -664,8 +653,7 @@ if [[ -z "$TST" ]]; then
   elif [[ $tip_rc -eq 0 ]]; then
     _receipt NO_TEST_CHANGED "$_how"
     echo "NO_TEST_CHANGED — no test changed, and the suite passes at the tip."
-    echo "It passes the gate only as a refactor: ask the user, and record their reason under"
-    echo "'## Rulings' as  - Proof: refactor — <reason>. Otherwise add a test that fails without the change."
+    echo "Nothing shows a test catches this change. If it is not a refactor, add a test that fails without it."
     exit 0
   fi
   _receipt NOT_PROVED "$_how"
