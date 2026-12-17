@@ -3910,8 +3910,9 @@ ok "...and the report shows a reader who approved it" "$(grep -c '^- Spec `docs/
 ok "...with the branch summary" "$(grep -c '^### Summary' "$FPC")" "1"
 git checkout -q -- "$FPC" 2>/dev/null || printf '# c\n**Spec:** docs/F-001-s.md\n' > "$FPC"
 ok "the person's Approve marks the spec approved" "$(grep -c '^status: approved' docs/F-001-s.md)" "1"
+ok "...and keeps its file mode" "$(stat -c %a docs/F-001-s.md)" "644"
 ok "...and the recorded answer holds the time it was asked" "$(grep -c '"asked":"' .claude/reviews/feat/f.verdicts/person-input.jsonl)" "1"
-sed -i 's/^status: .*/status: built/' docs/F-001-s.md; git add -A; git commit -qm approved
+sed -i 's/^status: .*/status: draft/' docs/F-001-s.md; git add -A; git commit -qm approved
 ok "...and a change to that status line does not void the approval" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "yes"
 printf 'R-9 · event: WHEN x THE SYSTEM SHALL y\n' >> docs/F-001-s.md; git add -A; git commit -qm edited
 ok "...but any other edit after it voids it" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
@@ -3920,7 +3921,9 @@ ok "in front matter that never closes, the status line is part of the fingerprin
 ok "only the first status line of the front matter is left out" \
    "$( [[ "$(printf -- '---\nstatus: a\nstatus: x\n---\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: b\nstatus: y\n---\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
 ok "...and a change to it alone keeps the fingerprint" \
-   "$( [[ "$(printf -- '---\nstatus: a\n---\nR-1\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: b\n---\nR-1\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "same"
+   "$( [[ "$(printf -- '---\nstatus: draft\n---\nR-1\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: approved\n---\nR-1\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "same"
+ok "...but any other status value is part of it" \
+   "$( [[ "$(printf -- '---\nstatus: draft\n---\nR-1\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: built\n---\nR-1\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
 ok "a status line carrying anything but a status value is part of the fingerprint" \
    "$( [[ "$(printf -- '---\nstatus: draft # R-9 x\n---\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: draft\n---\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
 ok "...while the template's own line is left out" \
