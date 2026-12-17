@@ -3909,8 +3909,14 @@ exloom_render_report feat/f >/dev/null 2>&1
 ok "...and the report shows a reader who approved it" "$(grep -c '^- Spec `docs/F-001-s.md`: approved by a person at ' "$FPC")" "1"
 ok "...with the branch summary" "$(grep -c '^### Summary' "$FPC")" "1"
 git checkout -q -- "$FPC" 2>/dev/null || printf '# c\n**Spec:** docs/F-001-s.md\n' > "$FPC"
-sed -i 's/^status: draft$/status: approved/' docs/F-001-s.md; git add -A; git commit -qm approved
-ok "...and any edit after it, even to the status line, voids it" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
+ok "the person's Approve marks the spec approved" "$(grep -c '^status: approved' docs/F-001-s.md)" "1"
+ok "...and the recorded answer holds the time it was asked" "$(grep -c '"asked":"' .claude/reviews/feat/f.verdicts/person-input.jsonl)" "1"
+git add -A; git commit -qm approved
+ok "...and that status change does not void the approval" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "yes"
+printf 'R-9 · event: WHEN x THE SYSTEM SHALL y\n' >> docs/F-001-s.md; git add -A; git commit -qm edited
+ok "...but any other edit after it voids it" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
+ok "a status line outside the front matter is part of the fingerprint" \
+   "$( [[ "$(printf 'a\nstatus: x\n' | exloom_spec_fingerprint)" == "$(printf 'a\nstatus: y\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
 ok "line endings alone do not change a fingerprint" "$(printf 'a\r\nb\r\n' | exloom_spec_fingerprint)" "$(printf 'a\nb\n' | exloom_spec_fingerprint)"
 ok "NUL bytes are part of the fingerprint" "$( [[ "$(printf 'a\000b\n' | exloom_spec_fingerprint)" == "$(printf 'ab\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
 git reset -q --hard "$FPK"; git rm -q docs/F-001-s.md; git commit -qm gone
@@ -4044,6 +4050,11 @@ sed -i 's/^\*\*Spec:\*\* .*/**Spec:** docs\/specs\/gone.md/' .claude/reviews/fea
 ok "...naming a spec path with no file behind it" "$(exloom_branch_summary feat/plan | grep -c ' · spec docs/specs/gone.md not found · ')" "1"
 sed -i 's/^\*\*Spec:\*\* .*/**Spec:** none/' .claude/reviews/feat/plan.md
 ok "...and saying so when there is no spec"   "$(exloom_branch_summary feat/plan | grep -c ' · no spec · ')" "1"
+mkdir -p .claude/reviews/feat/plan.verdicts; cp .claude/reviews/feat/plan.verdicts/person-input.jsonl "$REG/pij.bak" 2>/dev/null
+printf '{"check":"person-input","spec":"x","branch":"y","asked":"2026-01-01T10:05:00Z","at":"2026-01-01T10:35:00Z"}\n' >> .claude/reviews/feat/plan.verdicts/person-input.jsonl
+ok "the summary separates working time from time spent waiting for a person" \
+   "$(exloom_branch_summary feat/plan "2026-01-01T10:42:00Z" | grep -c '^42 min (12 min working, 30 min waiting for a person) · ')" "1"
+if [[ -f "$REG/pij.bak" ]]; then cp "$REG/pij.bak" .claude/reviews/feat/plan.verdicts/person-input.jsonl; else rm -f .claude/reviews/feat/plan.verdicts/person-input.jsonl; fi
 git checkout -q -- .claude/reviews/feat/plan.md
 rm -f .claude/exloom-gate.enabled
 ok "with the gate switch gone the step is never setup" "$(exloom_next_step feat/plan | grep -c '^setup$')" "0"
