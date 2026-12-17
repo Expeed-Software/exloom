@@ -3921,6 +3921,10 @@ ok "only the first status line of the front matter is left out" \
    "$( [[ "$(printf -- '---\nstatus: a\nstatus: x\n---\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: b\nstatus: y\n---\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
 ok "...and a change to it alone keeps the fingerprint" \
    "$( [[ "$(printf -- '---\nstatus: a\n---\nR-1\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: b\n---\nR-1\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "same"
+ok "a status line carrying anything but a status value is part of the fingerprint" \
+   "$( [[ "$(printf -- '---\nstatus: draft # R-9 x\n---\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: draft\n---\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
+ok "...while the template's own line is left out" \
+   "$( [[ "$(printf -- '---\nstatus: draft          # draft | approved | superseded | built\n---\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: approved          # draft | approved | superseded | built\n---\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "same"
 ok "a status line outside the front matter is part of the fingerprint" \
    "$( [[ "$(printf 'a\nstatus: x\n' | exloom_spec_fingerprint)" == "$(printf 'a\nstatus: y\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
 ok "line endings alone do not change a fingerprint" "$(printf 'a\r\nb\r\n' | exloom_spec_fingerprint)" "$(printf 'a\nb\n' | exloom_spec_fingerprint)"
