@@ -59,8 +59,8 @@ _is_record_verdict_call() {
   [[ "$c" == *$'\n'* ]] && return 1
   printf '%s' "$c" | grep -qE '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:-]*record-verdict[.]sh"?([[:space:]]+--[a-z-]+[[:space:]]+"?[A-Za-z0-9._/:-]+"?)*[[:space:]]*$'
 }
-_runs_record_verdict() {   # any mention that is not plainly a read, a stage or a commit
-  local c; c="$(exloom_strip_heredocs "$1" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g; s/(-m|--message=?)[[:space:]]*\"[^\"]*\"//g")"
+_runs_record_verdict() {   # the raw command: any mention that is not one plain read, stage or commit
+  local c="$1"
   [[ "$c" == *record-verdict* ]] || return 1
   [[ "$c" == *$'\n'* || "$c" == *$'\r'* ]] && return 0
   ! printf '%s' "$c" | grep -qE '^[[:space:]]*(cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit))([[:space:]][^;&|`$<>]*)?$'
