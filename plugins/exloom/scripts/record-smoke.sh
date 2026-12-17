@@ -41,6 +41,16 @@ HEAD_SHA="$(git rev-parse HEAD)"
 VDIR=".claude/reviews/${BRANCH}.verdicts"
 mkdir -p "$VDIR" || exit 2
 
+# A script outside the repository leaves the pull request with a check no one else can run again.
+for a in "$@"; do
+  case "${a,,}" in *.sh|*.bash|*.js|*.mjs|*.cjs|*.ts|*.py|*.rb|*.ps1|*.bat|*.cmd) ;; *) continue ;; esac
+  [[ -f "$a" ]] || continue
+  d="$(cd "$(dirname "$a")" 2>/dev/null && pwd -P)"
+  case "$d/" in "$(pwd -P)/"*) ;; *)
+    echo "record-smoke.sh: $a is outside the repository; put the check in the repository and commit it, or run it inline" >&2
+    exit 2 ;; esac
+done
+
 OUT="$(mktemp)"; trap 'rm -f "$OUT"' EXIT
 if [[ -n "$OBSERVED" ]]; then
   head -60 "$OBSERVED" | tr -d '\r' > "$VDIR/smoke.out"; rc=0
