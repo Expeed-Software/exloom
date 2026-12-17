@@ -6,7 +6,7 @@ A static HTML mock, approved by the user, so the screen is agreed before code ex
 
 Only when the spec adds a new screen, or changes a layout or a user flow significantly — a new page, route, dialog or wizard step, or moving where the user does something.
 
-- **Lane:** Standard and Certified only. Read the repo default from the committed `.claude/exloom-lane` (`.claude/exloom-strict` means Certified); with neither, it is Standard. Never on Sprint.
+- **Never** on a quick fix or a bug fix.
 - **Never** for small tweaks: copy, colours, spacing, one field added to an existing form, a validation message.
 - **Ask once** when it applies: "This adds a screen. Mock it first?" Recommend yes. On no, record nothing and continue.
 

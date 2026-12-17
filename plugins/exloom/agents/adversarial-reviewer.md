@@ -1,6 +1,6 @@
 ---
 name: adversarial-reviewer
-description: "Pre-push hostile reviewer for Tier 2+ changes. Used by /exloom once, after L1 passes; do not start it directly. Assumes earlier reviews missed something and hunts integration gaps a per-file review cannot see."
+description: "Pre-push hostile reviewer for risky changes. Used by /exloom once, after L1 passes; do not start it directly. Assumes earlier reviews missed something and hunts integration gaps a per-file review cannot see."
 model: opus
 effort: medium
 tools: Read, Grep, Glob, Bash

@@ -1,6 +1,6 @@
 ---
 name: security-auditor
-description: Security reviewer for changes touching user input, auth, tenancy, secrets, deserialization, external calls, cryptography or dependencies, and every Tier 3 change. Runs real scanners and reports tool-backed findings. Used by /exloom; do not start it directly. A first pass, not a guarantee.
+description: Security reviewer for changes touching user input, auth, tenancy, secrets, deserialization, external calls, cryptography, dependencies or migrations. Runs real scanners and reports tool-backed findings. Used by /exloom; do not start it directly. A first pass, not a guarantee.
 model: opus
 effort: medium
 tools: Read, Grep, Glob, Bash

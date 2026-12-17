@@ -6,7 +6,7 @@ a gate whose limits are unwritten gets trusted for things it never did.
 ## Catches
 
 - **A persisted-but-unread field.** The UI wrote a new field to a saved record;
-  no backend code read it. The Tier 2 cross-layer contract check greps the
+  no backend code read it. The cross-layer contract check greps the
   backend for readers and flags zero; the adversarial review requires that check.
 - **A silent parser or import regression.** A refactor quietly broke file import.
   The smoke test — importing a real file through the UI — fails immediately.
@@ -77,6 +77,5 @@ A receipt proves a reviewer **ran** and states what it **concluded**. It says
 nothing about whether the review was any good: a dispatched `l1-reviewer` that
 returns "looks fine" writes a valid APPROVED receipt.
 
-Most of the checklist is likewise self-attested — the findings, the smoke-test
-output, the dispositions. The gate checks those are present and not placeholder
-text. It cannot check they are true, and no additional field changes that.
+The smoke output and the proof are reported, not judged: the gate shows what
+ran and what it printed. It cannot check that the right thing was exercised.

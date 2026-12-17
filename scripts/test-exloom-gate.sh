@@ -1321,9 +1321,9 @@ ok "...and none tells the user to change their git config" \
    "$(grep -l 'config --global core.autocrlf' "$SETUP" "$XLM" "$RDM" | grep -c .)" "0"
 ok "the README answers the error the developer will actually see" "$(grep -c "command not found" "$RDM")" "1"
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
-ok "a NOT READY spec review is not dispatched again" "$(grep -c "Never dispatch it again; its gaps go to the person at \`spec-approval\`" "$XLM")" "1"
+ok "a NOT READY spec review is not dispatched again" "$(grep -c "Never dispatch it again" "$XLM")" "1"
 ok "...its gaps reach the person as numbered questions, then the one approval question the gate counts" \
-   "$(grep -c 'open spec-review gaps as numbered questions.*exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Only their Approve counts; never edit the spec after.*Headless, stop' "$XLM")" "1"
+   "$(grep -c 'open spec-review gaps as numbered questions.*Ask `Approve spec <path>?` (`Approve`, `Change it`).*never edit the spec after an Approve.*Headless, stop' "$XLM")" "1"
 LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
 ok "the spec lint warns when a spec names source files, and only real ones" \
    "$(bash "$(dirname "$LIB_ABS")/../scripts/lint-spec.sh" "$LSF" 2>&1 | grep -c 'names a source file')" "1"
@@ -1452,12 +1452,6 @@ bash "$PROVE" --base "$NMB" >/dev/null 2>&1
 ok "a narrowed run that fails is retried on the whole suite" \
    "$(nmf result; nmf selection_source)" "NO_TEST_CHANGED
 fallback"
-
-nmrepo nm-certified 'bash {tests}'
-printf 'certified\n' > .claude/exloom-lane; git add -A >/dev/null 2>&1; git commit -qm lane >/dev/null 2>&1
-bash "$PROVE" --base "$NMB" >/dev/null 2>&1
-ok "the Certified lane keeps the whole suite" \
-   "$([[ -f "$REG/nm-certified.other" ]] && echo ran || echo skipped)" "ran"
 
 section "the proof narrows on Maven, Go and Cargo"
 
@@ -2097,7 +2091,7 @@ printf 'R-1 · event\nAC-1 · unit\n' > "$REG/criteria/slugify/plain.md"
 ok "...and one with neither a numbered name nor a ref is not read" \
    "$(exloom_spec_criteria "$REG/criteria/slugify/plain.md"; echo "rc=$?")" "rc=1"
 ok "the spec-review step converts a spec exloom cannot read" \
-   "$(grep -c 'exloom_spec_criteria <spec>` prints nothing, convert it' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
+   "$(grep -c 'exloom_spec_criteria <spec>` prints nothing, convert the spec' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
 ok "...keeping the original and every criterion" \
    "$(grep -c 'Leave the original file untouched\|Never add or drop a behaviour' "$HOOKS_ABS/../skills/brainstorming/SKILL.md")" "2"
 MX="$(exloom_criteria_matrix .claude/reviews/feat/plan.md HEAD "$SPECF")"
@@ -2975,6 +2969,9 @@ ok "...and linking one into the mirror" "$(ocpv 'ln -s /tmp/x .git/exloom/a/.cla
 ok "running the recording hook by hand is refused" "$(ocpv 'printf x | bash hooks/record-person-input.sh')" "2"
 ok "writing into the .git/exloom mirror is refused like the receipts themselves" \
    "$(ocpv 'echo x >> .git/exloom/.claude/reviews/feat/plan.verdicts/l1-reviewer.json')" "2"
+ok "removing the mirror of a worktree is refused" "$(ocpv 'rm -rf ../.git/worktrees/wt1/exloom')" "2"
+ok "...and of a submodule" "$(ocpv 'rm -rf .git/modules/lib/core/exloom')" "2"
+ok "...while a folder that only starts with the name is not the mirror" "$(ocpv 'rm -rf .git/exloom-notes')" "0"
 ok "...and so is the Write tool" "$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":".git/exloom/.claude/reviews/feat/plan.verdicts/l1-reviewer.json","content":"x"}}' | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1; echo $?)" "2"
 ok "...but a soft reset is allowed"             "$(ocpv 'git reset --soft HEAD~1')" "0"
 ok "...but stash list is allowed"              "$(ocpv 'git stash list')" "0"
@@ -3460,7 +3457,7 @@ for f in "$EXLOOM_DIR"/agents/*.md "$EXLOOM_DIR"/skills/*/SKILL.md; do
     r="$(runblk "$blk" "$EMPTY")"; [[ "$r" == "1 - - said" ]] || BAD+=" $n:missing=[$r]"
   done < <(blocks "$f")
 done
-ok "every block that runs an exloom file names it through \${CLAUDE_PLUGIN_ROOT}" "$NBLK" "9"
+ok "every block that runs an exloom file names it through \${CLAUDE_PLUGIN_ROOT}" "$NBLK" "8"
 ok "...uses exloom's own file while a decoy that sorts higher sits in the plugins folder, and stops with a message when the path is literal or the file is missing" "$BAD" ""
 
 REPO_ROOT="$(cd "$EXLOOM_DIR/../.." && pwd)"
@@ -3718,7 +3715,7 @@ ok "...and /exloom no longer has a setup row"   "$(grep -c '^| `setup`' "$HOOKS_
 ok "the init step asks whether to use exloom on this branch" \
    "$(grep -ciE 'use exloom on this branch' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
 ok "...and asks it only when the shared check says the gate is off" \
-   "$(grep -cE 'Unless .exloom_gate_active. is already true' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
+   "$(grep -cE 'Unless .exloom_gate_active., ask once' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
 ok "a protected branch still goes to branch"    "$(exloom_next_step main)" "branch"
 
 ok "/exloom-setup offers an optional and a mandatory mode" \
@@ -4120,7 +4117,7 @@ pchoose "$RWC" quick-fix Yes; git add -A >/dev/null 2>&1; git commit -qm yes >/d
 pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
 git checkout -q HEAD~1 -- .claude; git commit -qm tidy >/dev/null 2>&1
 ok "rewinding a recorded answer in a commit is caught" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
-git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"; pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
+git checkout -q -B feat/rw main; rm -rf "$(git rev-parse --git-dir)/exloom"; printf '# c\n' > "$RWC"; pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 pchoose "$RWC" work-type "Bug fix"; git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
 git checkout -q -B feat/rw main; printf '# c\n' > "$RWC"; git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
 pchoose "$RWC" quick-fix Yes; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm yes >/dev/null 2>&1
@@ -4136,11 +4133,11 @@ git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
 ok "...and a CRLF copy of the same answers is not a rewind" "$(_exloom_receipts_rewound "$RWC" HEAD || echo none)" "none"
 git checkout -q HEAD~1 -- .claude; git commit -q --amend --allow-empty -m amended >/dev/null 2>&1
 ok "...while amending the No away is still caught" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
-git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"
+git checkout -q -B feat/rw main; rm -rf "$(git rev-parse --git-dir)/exloom"; printf '# c\n' > "$RWC"
 pchoose "$RWC" quick-fix No; git add -A >/dev/null 2>&1; git commit -qm no >/dev/null 2>&1
 sed -i 's/"No"/"N\ro"/' "$(exloom_verdict_dir "$RWC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm cr >/dev/null 2>&1
 ok "a CR slipped inside a line is a change, not a line ending" "$(_exloom_receipts_rewound "$RWC" HEAD)" ".claude/reviews/feat/rw.verdicts/person-input.jsonl"
-git checkout -q -B feat/rw main; rm -rf "$(exloom_receipt_mirror feat/rw)"; printf '# c\n' > "$RWC"
+git checkout -q -B feat/rw main; rm -rf "$(git rev-parse --git-dir)/exloom"; printf '# c\n' > "$RWC"
 pchoose "$RWC" quick-fix No; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 pchoose "$RWC" work-type "Bug fix"; exloom_sync_receipts feat/rw; git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
 git rm -q --cached "$RWC"; rm -f "$RWC"; exloom_next_step feat/rw >/dev/null
@@ -4150,8 +4147,6 @@ ok "...while answers that only grow are not" "$(_exloom_receipts_rewound "$RWC" 
 git checkout -q main; git merge -q --no-ff feat/rw -m m >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/rw main
 ok "a reused branch name does not inherit the answers merged from the old one" "$(exloom_work_type "$RWC" HEAD 1)" "new feature"
-printf 'certified\n' > .claude/exloom-lane; git add -A >/dev/null 2>&1; git commit -qm cert >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
-git checkout -q -B feat/rw2 HEAD; printf 'standard\n' > .claude/exloom-lane; git add -A >/dev/null 2>&1; git commit -qm lower >/dev/null 2>&1
 
 echo
 echo "PASS=$PASS FAIL=$FAIL"

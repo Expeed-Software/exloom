@@ -64,9 +64,7 @@ If the docs live somewhere other than `docs/db/`, `docs/api/`, `docs/data-model/
 
 ## 5. Only when it applies
 
-- **No CI.** If the repository has neither `.github/workflows/` nor `azure-pipelines.yml`, ask once whether it runs CI on pull requests. On no, write `none` to `.claude/exloom-ci`: the gate then requires a `record-full-suite.sh` receipt before every push. With CI, write nothing and say that branch protection must require the CI check, which exloom cannot enforce.
-- **Strict mode**, only when the user raises it: `.claude/exloom-strict` puts every branch on the Certified lane.
-- **A minimum tier**, only when the user raises it: `.claude/exloom-min-tier`, capped at 2, on its own branch. Say that below it exloom asks for no review and no proof.
+- **Tests run in CI, not here.** Only when the suite cannot run on a developer machine: write `github` or `azure` to `.claude/exloom-ci`. The gate then takes the tests from CI, and branch protection must require the CI check, which exloom cannot enforce. Otherwise write nothing: every push needs the pinned command to have passed on the pushed code.
 
 ## 6. Show the configuration
 
@@ -74,7 +72,7 @@ If the docs live somewhere other than `docs/db/`, `docs/api/`, `docs/data-model/
 exloom_policy_load; echo "rc=$?"; exloom_policy_error; exloom_policy_fingerprint
 ```
 
-A non-zero rc means `.exloom.yml` is invalid and the gate blocks every push: print the error and stop. Otherwise print the gate mode (per branch or repo-wide), the test command or that the proof is off, the max rounds (default 3), each reviewer's model from `exloom_reviewer_model`, the policy fingerprint, and the reviewers each tier requires: Tier 0–1 `l1-reviewer`; Tier 2 adds `adversarial-reviewer`; Tier 3 adds `security-auditor`. With a diff on the branch, add `exloom_derive_tier HEAD; exloom_tier_reasons`.
+A non-zero rc means `.exloom.yml` is invalid and the gate blocks every push: print the error and stop. Otherwise print the gate mode (per branch or repo-wide), the test command or that tests are off, the review passes (default 3), each reviewer's model from `exloom_reviewer_model`, the policy fingerprint, and the reviewers by risk: normal `l1-reviewer`; risky adds `adversarial-reviewer`; risky security adds `security-auditor`. With a diff on the branch, add `exloom_risk HEAD`.
 
 ## 7. Commit after the user confirms
 

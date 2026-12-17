@@ -5,11 +5,13 @@ description: Use when starting or continuing any work on a feature branch. Runs 
 
 # /exloom
 
+A branch may be pushed when three things are recorded: a person approved the spec, the final code was reviewed, the tests pass. Each is a recorded event, never text you write.
+
 Load the library:
 
 ```bash
 XL_ROOT='${CLAUDE_PLUGIN_ROOT}';XL_FILE="$XL_ROOT/hooks/lib.sh";[[ $XL_ROOT =~ ^(/|[A-Za-z]:/) && -f $XL_FILE ]]||{ echo "exloom: $XL_FILE missing; reinstall exloom or update Claude Code">&2;exit 1;};. "$XL_FILE"
-B="$(git rev-parse --abbrev-ref HEAD)"
+B="$(git rev-parse --abbrev-ref HEAD)"; CL=".claude/reviews/$B.md"
 ```
 
 If `exloom_hooks_are_crlf`, stop: tell the user to run `claude plugin update exloom@exloom`, never to change their git config.
@@ -18,30 +20,32 @@ If `exloom_hooks_are_crlf`, stop: tell the user to run `claude plugin update exl
 
 Otherwise run `exloom_next_step "$B"`, do what it says, and run it again. Stop at `push`, at a question only the user can answer, or when a step repeats unchanged. Then print `exloom_status_line "$B"`.
 
+Every question below is asked with AskUserQuestion, worded exactly as written, with your recommended option first and marked `(Recommended)`. Only the person's click counts; never answer one yourself.
+
 | Step | Do |
 |---|---|
 | `branch` | Run `exloom:isolating-execution`. |
-| `init` | Unless `exloom_gate_active` is already true, ask once: "Use exloom on this branch?" On no, write nothing and stop. If `exloom_receipt_mirror "$B"` is a folder, ask exactly `Start over on branch <branch>?` (`Yes`, `No`). Then follow `/review-init`. With AskUserQuestion ask exactly `Quick fix for branch <branch>?` (`Yes`, `No`; yes means `**Lane:** sprint`, never at tier 3), then `Work type for branch <branch>?` (`New feature`, `Bug fix`, `Change to existing code`); record them as `**Lane:**` and `**Work type:**`. Only the person's answers count; unanswered means standard lane, new feature. A bug fix runs `exloom:fixing-bugs`. A change to existing code gets a change note in `**Spec:**` (`exloom:brainstorming`'s change-note mode); one task records `**Plan:** none`. With neither `.claude/exloom-test-command` nor `.claude/exloom-proof.disabled` committed, pin a command as `/exloom-setup` step 2 does, without test-select or its question; `commit` commits it. |
-| `commit` | Commit the new checklist with any test command `init` pinned. Later review files stay uncommitted until `push`. |
-| `commit-work` | Commit changes outside `.claude/reviews/` first; suggest `.gitignore` for folders `exloom_scratch_skipped` lists. |
-| `spec` | Run `exloom:brainstorming`; put its path in `**Spec:**`. On Standard and Certified, dispatch `exloom:spec-reviewer` once with that path: append its findings under `## Spec review`. Never dispatch it again; its gaps go to the person at `spec-approval`. |
-| `spec-review` | An unread spec. For a new feature: if `exloom_spec_criteria <spec>` prints nothing, convert it as `exloom:brainstorming` says; run `${CLAUDE_PLUGIN_ROOT}/scripts/lint-spec.sh <spec>`; then the `spec` step's spec-reviewer dispatch, lint errors included. |
-| `spec-approval` | List open spec-review gaps as numbered questions with your recommended answers, and apply the person's answers. Show a synopsis: one line per requirement and criterion. Then ask with AskUserQuestion exactly `Approve spec <path>?` (they read that file itself), options `Approve` and `Change it`. Only their Approve counts; never edit the spec after. On a change, edit and ask again. If `exloom_test_command_unconfirmed ".claude/reviews/$B.md" HEAD 1 disk`, ask in the same call ``Pin test command `<its line>` for branch <branch>?`` (`Yes`, `No`). Ask only what is open. Headless, stop, unless managed settings set `EXLOOM_HEADLESS_APPROVE=1`; never set it. |
+| `init` | Unless `exloom_gate_active`, ask once "Use exloom on this branch?"; on no, write nothing and stop. Follow `/review-init`, which commits the checklist. Then ask in one call: `Quick fix for branch <branch>?` (`Yes`, `No`), `Work type for branch <branch>?` (`New feature`, `Bug fix`, `Change to existing code`), `Review each task on branch <branch>?` (`Yes`, `No`; recommend `No`). Unanswered means a new feature with one whole-branch review. A quick fix or bug fix needs no spec; a bug fix runs `exloom:fixing-bugs`. A change to existing code gets a change note in `**Spec:**` (`exloom:brainstorming`'s change-note mode); one task records `**Plan:** none`. With neither `.claude/exloom-test-command` nor `.claude/exloom-proof.disabled` committed, pin a command as `/exloom-setup` step 2 does, without test-select or its question. |
+| `commit` | Commit the checklist with any test command `init` pinned. |
+| `commit-work` | Commit changes outside `.claude/reviews/`; suggest `.gitignore` for folders `exloom_scratch_skipped` lists. |
+| `spec` | Run `exloom:brainstorming`; put its path in `**Spec:**`. |
+| `spec-review` | For a new feature: if `exloom_spec_criteria <spec>` prints nothing, convert the spec as `exloom:brainstorming` says; run `${CLAUDE_PLUGIN_ROOT}/scripts/lint-spec.sh <spec>`. Dispatch `exloom:spec-reviewer` once with the path and append its findings, lint errors included, under `## Spec review`. Never dispatch it again. |
+| `spec-approval` | List open spec-review gaps as numbered questions with your recommended answers and apply the person's answers. Show a synopsis: one line per requirement and criterion. Ask `Approve spec <path>?` (`Approve`, `Change it`); on a change, edit and ask again; never edit the spec after an Approve. If `exloom_test_command_unconfirmed "$CL" HEAD 1 disk`, ask in the same call ``Pin test command `<its line>` for branch <branch>?`` (`Yes`, `No`). Headless, stop, unless managed settings set `EXLOOM_HEADLESS_APPROVE=1`; never set it. |
 | `plan` | Run `exloom:planning-for-handoff`; put its path in `**Plan:**`. |
-| `build` | With a plan, run `exloom:executing-handoff-plans`, one reviewed task at a time. Without one, make the change and commit. A screen change includes an end-to-end test when a runner exists. After each task run `${CLAUDE_PLUGIN_ROOT}/scripts/fast-check.sh`; report warnings and carry on. |
-| `report` | Run `exloom_render_report "$B"`. |
+| `build` | With a plan, run `exloom:executing-handoff-plans`. Without one, make the change and commit. A screen change includes an end-to-end test when a runner exists. After each task run `${CLAUDE_PLUGIN_ROOT}/scripts/fast-check.sh`; report warnings and carry on. |
+| `tests` | Run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/record-tests.sh`. If it fails, fix the cause, commit, run it again. Then, once per branch: run the proof block below (a report, whatever it prints) and follow `/smoke-test`. Neither commits code. |
 | `review` | Dispatch the reviewers `/review-complete` names: the whole-branch review once, verify mode after a fix. |
-| `fix` | Dispatch `exloom:fixer` with the findings verbatim (prompt in `/review-complete`), then the reviewer in verify mode. |
-| `rulings` | Per finding left NOT ADDRESSED, one AskUserQuestion with the reviewer's reason: "Fix again" (go to `fix`), "Not a real problem, ignore (PARKED)" (`PARKED: <why>`), "Fix later, with a ticket (DEFERRED)" (`DEFERRED <ticket>: <why>`). For a proof ruling, ask whether the change is a refactor; record `- Proof: refactor — <their reason>`. Write it under the section the message names (`## Rulings` by default); never one they did not give. |
-| `proof` | Run the block below. NOT PROVED needs a test that fails without the change. NO_TEST_CHANGED goes to `rulings`. |
-| `smoke` | Follow `/smoke-test`. If the user cannot run it, ask once: "Proceed without a smoke result?" On yes, write `- Smoke test waived: <their reason> — <git user.name> at <short sha>` under `## Escape hatches used` and carry on. Never ask under Certified or in strict mode. |
-| `push` | When committed `.claude/exloom-ci` says `none`, run `${CLAUDE_PLUGIN_ROOT}/scripts/record-full-suite.sh` once. Run `exloom_render_report "$B"` and commit `.claude/reviews/` once (`/review-complete` step 6); on failure, stop and show why. Then print `exloom_branch_summary "$B"`; the branch is ready. Never push unasked. |
-| `blocked` | Show the verbose line below and ask. |
+| `fix` | Dispatch `exloom:fixer` with the open findings verbatim (prompt in `/review-complete`), commit, run `record-tests.sh`, then the reviewer in verify mode. |
+| `accept` | The fix rounds are used. For each line of `exloom_open_findings "$CL" "$(exloom_review_tip)"` show the reviewer's reason and ask `Finding <cite> on branch <branch>?` (`Fix again`, `Accept: not a real problem`, `Accept: fix later, with a ticket`), up to four findings a call. On a ticket answer, add the ticket id to the ledger. |
+| `proof` | Run the proof block below. |
+| `accept-unproved` | A risky change with no test proved to catch it. Say what the proof printed, then ask `Ship branch <branch> with no test proved to catch the change?` (`Yes`, `No`). On no, add a test that fails without the change and go back to `tests`. |
+| `push` | Run `exloom_render_report "$B"` and commit `.claude/reviews/` once (`/review-complete` step 5). Print `exloom_branch_summary "$B"`; the branch is ready. Never push unasked. |
+| `blocked` | Show the reason below and ask. |
 
 ```bash
 XL_ROOT='${CLAUDE_PLUGIN_ROOT}';XL_FILE="$XL_ROOT/scripts/prove-change-is-tested.sh";[[ $XL_ROOT =~ ^(/|[A-Za-z]:/) && -f $XL_FILE ]]||{ echo "exloom: $XL_FILE missing; reinstall exloom or update Claude Code">&2;exit 1;};bash "$XL_FILE"
 ```
 
-The full reason behind any step: `EXLOOM_VERBOSE=1 exloom_validate_checklist ".claude/reviews/$B.md" "$(exloom_review_tip)" 0 check`.
+The reason behind any step: `exloom_guarantees "$CL" "$(exloom_review_tip)"` prints each guarantee as met, accepted or not met, with why.
 
-This session coordinates: it neither fixes findings nor invents steps.
+This session coordinates: it neither fixes findings nor invents steps, nor writes a decision that is the person's.

@@ -1,6 +1,6 @@
 ---
 name: spec-reviewer
-description: Reads a finished spec against the code it proposes to change and reports whether it is ready to build. Used by /exloom once after the spec step on the Standard and Certified lanes; do not start it directly. Never blocks, and never counts as a review round.
+description: Reads a finished spec against the code it proposes to change and reports whether it is ready to build. Used by /exloom once after the spec step; do not start it directly. Never blocks, and never counts as a review round.
 model: opus
 effort: low
 tools: Read, Grep, Glob, Bash
