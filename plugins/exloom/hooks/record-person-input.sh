@@ -24,7 +24,7 @@ if [[ -f "$tc" ]]; then
   cmd="$(tr -d '\r' < "$tc"; printf x)"; cmd="${cmd%x}"; cmd="${cmd%$'\n'}"
   [[ -n "$cmd" && "$cmd" != *$'\n'* && "$cmd" != *'`'* ]] && qtest="Pin test command \`${cmd}\` for branch ${b}?"
 fi
-qspec="${spec:+Approve spec ${spec}?}"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"
+qspec="${spec:+Approve spec ${spec}?}"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"; qtask="Review each task on branch ${b}?"
 v=".claude/reviews/$b.verdicts"; qproof="Ship branch ${b} with no test proved to catch the change?"
 open=""; [[ "$IN" == *"Finding "* ]] && open="$(exloom_open_findings ".claude/reviews/$b.md" "$(exloom_review_tip)" 2>/dev/null)"
 qfind="$(printf '%s\n' "$open" | awk -F'\t' -v b="$b" '$2!="" && !s[$2]++ {print "Finding " $2 " on branch " b "?"}')"
@@ -42,7 +42,7 @@ jqf='($qs|split("\n")) as $Q
 | if ($a|length)==0 then empty else
   (if .hook_event_name=="PreToolUse" and ((.tool_input.answers // {})|length>0) then "PrefilledByAgent" else .hook_event_name end),
   ($a[] as $q | $q + "\t" + ((.tool_response.answers[$q]? // "")|tostring)) end'
-qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qproof" "$qfind")"
+qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qproof" "$qtask" "$qfind")"
 if python3 -I -c '' >/dev/null 2>&1; then out="$(printf '%s' "$IN" | EXLOOM_QS="$qs" python3 -I -c "$py" 2>/dev/null)"
 else out="$(printf '%s' "$IN" | jq -r --arg qs "$qs" "$jqf" 2>/dev/null)"; fi
 [[ -n "$out" ]] || exit 0
@@ -78,6 +78,7 @@ pend="$(tr -d '\r' < "$v/person-input.pending" 2>/dev/null)"; rm -f "$v/person-i
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fk="$(exloom_branch_identity HEAD)"
 asked="$(printf '%s\n' "$pend" | sed -n 's/^asked\t\([0-9T:Z-]*\)$/\1/p' | head -1)"; asked="${asked:-$now}"
 printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
+  a="${a% (Recommended)}"
   if [[ -n "$qspec" && "$q" == "$qspec" ]]; then
     h="$(exloom_spec_fingerprint "$spec")" || continue
     [[ "$a" == Approve ]] && printf '%s\n' "$pend" | grep -qxF "spec	$h" || continue
@@ -103,6 +104,8 @@ printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
         printf '{"check":"person-choice","key":"work-type","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
       "$qquick|Yes"|"$qquick|No")
         printf '{"check":"person-choice","key":"quick-fix","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
+      "$qtask|Yes"|"$qtask|No")
+        printf '{"check":"person-choice","key":"task-review","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
     esac
   fi
 done >> "$v/person-input.jsonl" 2>/dev/null

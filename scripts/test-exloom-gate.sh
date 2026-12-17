@@ -221,6 +221,10 @@ git checkout -q -b feat/x
 . "$LIB_ABS"
 
 section() { echo "== $1 =="; }
+g2chk() {   # g2chk <checklist> <unused> <tip> [...]: 0 when the review guarantee is met or accepted at <tip>
+  local o; o="$(_exloom_g2 "$1" "$3")" && return 0; printf '%s\n' "$o" >&2; return 2
+}
+gatechk() { exloom_gate "$1" "$2" "${4:-check}"; }   # gatechk <checklist> <tip> <unused> <action>
 PRVS="$(cd "$(dirname "$LIB_ABS")/../scripts" && pwd)/prove-change-is-tested.sh"
 istest() {   # istest <path> -> test|source, using the script's own function
   bash -c 'set -u; '"$(sed -n '/^is_test() {/,/^}/p' "$PRVS")"'
@@ -327,7 +331,7 @@ ok "tier 2 reviewer set" "$(exloom_required_reviewers 2)" \
    "l1-reviewer adversarial-reviewer"
 
 REVIEWED="$(git rev-parse HEAD)"
-exloom_check_verdicts "$CHECK" 1 HEAD "$REVIEWED" "test" 2>/dev/null
+g2chk "$CHECK" 1 HEAD "$REVIEWED" "test" 2>/dev/null
 ok "no receipt -> blocked" "$?" "2"
 
 mkdir -p "$VD"
@@ -335,25 +339,25 @@ mkdir -p "$VD"
 # what it concluded, and "we do not know what it concluded" is not approval.
 printf '{"agent":"l1-reviewer","head":"%s","at":"now","session":"s"}\n' "$REVIEWED" > "$VD/l1-reviewer.json"
 git add -A; git commit -qm receipt
-exloom_check_verdicts "$CHECK" 1 HEAD "$REVIEWED" "test" 2>/dev/null
+g2chk "$CHECK" 1 HEAD "$REVIEWED" "test" 2>/dev/null
 ok "a receipt with no verdict -> blocked" "$?" "2"
 
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","at":"now","session":"s"}\n' "$REVIEWED" > "$VD/l1-reviewer.json"
 git add -A; git commit -qm verdict
-exloom_check_verdicts "$CHECK" 1 HEAD "$REVIEWED" "test" 2>/dev/null
+g2chk "$CHECK" 1 HEAD "$REVIEWED" "test" 2>/dev/null
 ok "receipt with a verdict covering the reviewed commit -> allowed" "$?" "0"
 
-exloom_check_verdicts "$CHECK" 2 HEAD "$REVIEWED" "test" 2>/dev/null
+g2chk "$CHECK" 2 HEAD "$REVIEWED" "test" 2>/dev/null
 ok "tier 2 with only the L1 receipt -> blocked" "$?" "2"
 
 # A checklist-only commit must not invalidate a real review...
 printf 'note\n' >> "$CHECK"; git add -A; git commit -qm checklist-only-commit
-exloom_check_verdicts "$CHECK" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
+g2chk "$CHECK" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "checklist-only commit after review -> still allowed" "$?" "0"
 
 # ...but a code commit must.
 printf 'changed\n' > src/one.go; git add -A; git commit -qm codechange
-exloom_check_verdicts "$CHECK" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
+g2chk "$CHECK" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "code commit after review -> blocked" "$?" "2"
 
 # A task review never stands in for the branch's own L1 review.
@@ -365,45 +369,45 @@ printf 'one task\n' > src/one.go; git add -A; git commit -qm onetask
 OTH="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-01T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm taskreceipt
-exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+g2chk "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "a one-task plan's task review does not stand for the branch review" "$?" "2"
 printf 'more\n' >> src/one.go; git add -A; git commit -qm more
-exloom_check_verdicts "$OTC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
+g2chk "$OTC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "...but not once more code lands after it" "$?" "2"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES","at":"2026-01-02T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.json"
 git add -A; git commit -qm finalrej
-exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+g2chk "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "...nor over a later final rejection" "$?" "2"
 printf '\nnote\n' >> "$OTC"; git add -A; git commit -qm checklistonly; OTN="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-03T00:00:00Z"}\n' "$OTN" >> "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm laterTaskApproval
-exloom_check_verdicts "$OTC" 1 HEAD "$OTN" "test" 2>/dev/null
+g2chk "$OTC" 1 HEAD "$OTN" "test" 2>/dev/null
 ok "...nor when a task review approved after the branch review rejected" "$?" "2"
 head -1 "$OTD/l1-reviewer.tasks.json" > "$OTD/t.tmp"; mv "$OTD/t.tmp" "$OTD/l1-reviewer.tasks.json"; sed -i '/^note$/d' "$OTC"
 : > "$OTD/l1-reviewer.json"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"2","at":"2026-01-01T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm othertask
-exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+g2chk "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "...nor a receipt for a task the plan no longer has" "$?" "2"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-01T00:00:00Z"}\n' "$OTH" >> "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm cutplan
-exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+g2chk "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "...nor receipts from a plan that had more tasks" "$?" "2"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-01T00:00:00Z"}\n' "$OTH" > "$OTD/l1-reviewer.tasks.json"
 printf '# c\n**Plan:** none\n' > "$OTC"; git add -A; git commit -qm noplan
-exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+g2chk "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "without a plan, the task receipt does not count" "$?" "2"
 printf '# c\n**Plan:** docs/plan.md\n' > "$OTC"
 printf '# Plan\n\n### Task 1: a\n### Task 2: b\n' > docs/plan.md; git add -A; git commit -qm twotask
-exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+g2chk "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "a two-task plan still needs the final review" "$?" "2"
 { printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"1","at":"2026-01-01T00:00:00Z"}\n' "$OTH"
   printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"2","at":"2026-01-01T00:01:00Z"}\n' "$OTH"; } > "$OTD/l1-reviewer.tasks.json"
 printf '{"agent":"adversarial-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","at":"2026-01-01T00:02:00Z"}\n' "$OTH" > "$OTD/adversarial-reviewer.json"
 git add -A; git commit -qm bothtasks
-exloom_check_verdicts "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
+g2chk "$OTC" 1 HEAD "$OTH" "test" 2>/dev/null
 ok "...at Tier 1, even with every task approved" "$?" "2"
-exloom_check_verdicts "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
+g2chk "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
 ok "...nor at Tier 2 with every task and the adversarial review approved" "$?" "2"
 OTTIP="$(git rev-parse HEAD)"; mkdir -p src/api; printf 'r\n' > src/api/routes.go; git add -A; git commit -qm apisurface
 ok "the API file makes the fixture Tier 2" "$(exloom_derive_tier HEAD)" "2"
@@ -416,24 +420,24 @@ git checkout -q -- "$OTC"; git reset -q --hard "$OTTIP"
 printf 'later\n' > src/later.go; git add -A; git commit -qm latercode; OTL="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","task":"2","at":"2026-01-01T00:06:00Z"}\n' "$OTL" >> "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm task2later
-exloom_check_verdicts "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
+g2chk "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
 ok "...not when the adversarial review approved code older than what ships" "$?" "2"
 printf '{"agent":"adversarial-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","at":"2026-01-01T00:07:00Z"}\n' "$OTL" > "$OTD/adversarial-reviewer.json"
 git add -A; git commit -qm advlater
-exloom_check_verdicts "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
+g2chk "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
 ok "...nor once it approved the shipped code" "$?" "2"
 sed -i "s/\"head\":\"${OTH}\"\(.*\"task\":\"1\"\)/\"head\":\"0123456789abcdef0123456789abcdef01234567\"\1/" "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm bogustask1
-exloom_check_verdicts "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
+g2chk "$OTC" 2 HEAD "$OTL" "test" 2>/dev/null
 ok "...but not when a task review names a commit outside this history" "$?" "2"
 git reset -q --hard "$OTTIP"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES","task":"1","at":"2026-01-01T00:03:00Z"}\n' "$OTH" >> "$OTD/l1-reviewer.tasks.json"
 git add -A; git commit -qm task1rej
-exloom_check_verdicts "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
+g2chk "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
 ok "...but not when a task's last review rejected it" "$?" "2"
 printf '# Plan\n\n### Task 1: a\n### Task 2: b\n### Task 3: c\n' > docs/plan.md
 head -2 "$OTD/l1-reviewer.tasks.json" > "$OTD/l1.tmp"; mv "$OTD/l1.tmp" "$OTD/l1-reviewer.tasks.json"; git add -A; git commit -qm threetask
-exloom_check_verdicts "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
+g2chk "$OTC" 2 HEAD "$OTH" "test" 2>/dev/null
 ok "...nor when a task has no review" "$?" "2"
 git checkout -q feat/x
 
@@ -444,7 +448,7 @@ V2="$(exloom_verdict_dir "$C2")"; mkdir -p "$V2"
 printf 'a\n' > src/y.go; git add src/y.go; git commit -qm y
 R2="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","head":"%s"}\n' "$R2" > "$V2/l1-reviewer.json"
-exloom_check_verdicts "$C2" 1 HEAD "$R2" "test" 2>/dev/null
+g2chk "$C2" 1 HEAD "$R2" "test" 2>/dev/null
 ok "uncommitted receipt -> blocked" "$?" "2"
 git checkout -q feat/x
 
@@ -512,17 +516,17 @@ CCD="$(exloom_verdict_dir "$CC")"; mkdir -p "$CCD"
 RC="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED"}\n' "$RC" > "$CCD/l1-reviewer.json"
 git add -A; git commit -qm receipt
-exloom_check_verdicts "$CC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
+g2chk "$CC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "review valid at the reviewed commit" "$?" "0"
 
 printf 'package x\n\n// a better sentence entirely\n\nfunc F() int {  return 3  }\n' > src/c.go
 git add -A; git commit -qm doc-fix
-exloom_check_verdicts "$CC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
+g2chk "$CC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "comment-only commit after review -> review still valid" "$?" "0"
 
 printf 'package x\n\n// a better sentence entirely\n\nfunc F() int {  return 4  }\n' > src/c.go
 git add -A; git commit -qm behaviour-fix
-exloom_check_verdicts "$CC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
+g2chk "$CC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null
 ok "behavioural commit after review -> review invalidated" "$?" "2"
 git checkout -q feat/x
 
@@ -538,7 +542,7 @@ printf 'a\n' > src/v.go; git add -A; git commit -qm v
 RV="$(git rev-parse HEAD)"
 # Receipts reach the consumer the way they do in production: minted by the
 # PRODUCER from a reviewer report. Hand-writing them here would only ever show
-# exloom_check_verdicts a shape record-reviewer-verdict.sh does not write, so
+# g2chk a shape record-reviewer-verdict.sh does not write, so
 # drift between the two would be invisible — and the suite would be performing
 # the exact forgery the gate exists to prevent.
 mint() {   # mint <report-text>
@@ -555,7 +559,7 @@ print(json.dumps({'tool_name':'Task','session_id':'s',
 # Anything the producer can emit must go through mint(), or the suite is testing
 # a receipt shape that never reaches the gate in production.
 put_legacy() { printf '%s\n' "$1" > "$CVD/l1-reviewer.json"; git add -A >/dev/null 2>&1; git commit -qm r >/dev/null 2>&1; }
-chk() { exloom_check_verdicts "$CV" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null; echo $?; }
+chk() { g2chk "$CV" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null; echo $?; }
 
 mint 'No findings.
 
@@ -2083,7 +2087,7 @@ ok "async launch -> the line is marked as a dispatch, not a conclusion" \
 # result, so no completion line is ever written and the launch stands alone.
 ACL=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$ACL")"
 printf '# c\n' > "$ACL"; git add -A >/dev/null 2>&1; git commit -qm r >/dev/null 2>&1
-ACL_OUT="$(exloom_check_verdicts "$ACL" 1 HEAD "$(git rev-parse HEAD)" "test" 2>&1)"; ACL_RC=$?
+ACL_OUT="$(g2chk "$ACL" 1 HEAD "$(git rev-parse HEAD)" "test" 2>&1)"; ACL_RC=$?
 ok "...and a dispatch-only receipt BLOCKS - a launch is not a review" "$ACL_RC" "2"
 ok "...and the block says the report never arrived" \
    "$(printf '%s' "$ACL_OUT" | grep -c 'never reached exloom' | head -1)" "1"
@@ -2096,7 +2100,7 @@ ok "...and it names the cause a session can act on" \
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","at":"2026-01-01T00:00:00Z","session":"s"}\n' \
   "$(git rev-parse HEAD)" > "$ADV/l1-reviewer.json"
 git add -A >/dev/null 2>&1; git commit -qm pre >/dev/null 2>&1
-exloom_check_verdicts "$ACL" 1 HEAD "$(git rev-parse HEAD)" "test" >/dev/null 2>&1
+g2chk "$ACL" 1 HEAD "$(git rev-parse HEAD)" "test" >/dev/null 2>&1
 ok "...and an unmarked one is refused the same way" "$?" "2"
 
 # The completion line lands after the launch line. The verdict wins; the marker
@@ -2104,14 +2108,14 @@ ok "...and an unmarked one is refused the same way" "$?" "2"
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","dispatch":true,"at":"2026-01-01T00:00:00Z","session":"s"}\n{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","at":"2026-01-01T00:01:00Z","session":"s"}\n' \
   "$(git rev-parse HEAD)" "$(git rev-parse HEAD)" > "$ADV/l1-reviewer.json"
 git add -A >/dev/null 2>&1; git commit -qm done >/dev/null 2>&1
-exloom_check_verdicts "$ACL" 1 HEAD "$(git rev-parse HEAD)" "test" >/dev/null 2>&1
+g2chk "$ACL" 1 HEAD "$(git rev-parse HEAD)" "test" >/dev/null 2>&1
 ok "...and a completion after the launch clears it" "$?" "0"
 
 # The direction that matters most: a launch line must never rescue a REJECTED one.
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"YES","at":"2026-01-01T00:00:00Z","session":"s"}\n{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","dispatch":true,"at":"2026-01-01T00:01:00Z","session":"s"}\n' \
   "$(git rev-parse HEAD)" "$(git rev-parse HEAD)" > "$ADV/l1-reviewer.json"
 git add -A >/dev/null 2>&1; git commit -qm rej >/dev/null 2>&1
-exloom_check_verdicts "$ACL" 1 HEAD "$(git rev-parse HEAD)" "test" >/dev/null 2>&1
+g2chk "$ACL" 1 HEAD "$(git rev-parse HEAD)" "test" >/dev/null 2>&1
 ok "...and a launch after a REJECTED does not rescue it" "$?" "2"
 
 # A report that IS present but states no verdict is still UNKNOWN, still blocks.
@@ -2253,8 +2257,8 @@ ok "the security surface still applies on Sprint" \
 # cannot be re-labelled a weekend spike — "earned by stakes" has to cut both ways
 # or it is a bypass with a nicer name.
 LCL=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$LCL")"
-lchk() { exloom_validate_checklist "$LCL" HEAD 1 "test" >/dev/null 2>&1; echo $?; }
-lmsg() { exloom_validate_checklist "$LCL" HEAD 1 "test" 2>&1 >/dev/null; }
+lchk() { gatechk "$LCL" HEAD 1 "test" >/dev/null 2>&1; echo $?; }
+lmsg() { gatechk "$LCL" HEAD 1 "test" 2>&1 >/dev/null; }
 printf '**Tier:** 3\n**Lane:** sprint\n' > "$LCL"; pchoose "$LCL" quick-fix Yes
 ok "Sprint at Tier 3 -> blocked" "$(lchk)" "2"
 ok "...and the message says why the lane is refused, not the tier" \
@@ -2991,7 +2995,7 @@ A="$(git rev-parse HEAD)"
 printf '{"agent":"adversarial-reviewer","head":"%s","verdict":"APPROVED"}\n' "$A" > "$DCV/adversarial-reviewer.json"
 printf '{"agent":"l1-reviewer","head":"%s","verdict":"APPROVED"}\n' "$A" > "$DCV/l1-reviewer.json"
 git add -A >/dev/null 2>&1; git commit -qm receipts >/dev/null 2>&1
-dchk() { exloom_check_verdicts "$DC" 2 HEAD "$(git rev-parse HEAD)" "test" >/dev/null 2>&1; echo $?; }
+dchk() { g2chk "$DC" 2 HEAD "$(git rev-parse HEAD)" "test" >/dev/null 2>&1; echo $?; }
 ok "both approved at the tip -> allowed" "$(dchk)" "0"
 
 # Fix a finding. Under the old rule this cancelled BOTH approvals.
@@ -3007,11 +3011,11 @@ ok "...and the adversarial receipt never had to be refreshed" \
 # The gap decoupling creates is disclosed, never blocked on: a fact for whoever
 # reads the PR. Silence would let a reviewer's week-old approval look current.
 ok "a behind reviewer is reported, not blocked" \
-   "$(exloom_check_verdicts "$DC" 2 HEAD "$(git rev-parse HEAD)" "test" 2>&1 >/dev/null | grep -c 'commit(s) have landed since' | head -1)" "1"
+   "$(g2chk "$DC" 2 HEAD "$(git rev-parse HEAD)" "test" 2>&1 >/dev/null | grep -c 'commit(s) have landed since' | head -1)" "1"
 ok "...and it names the agent that is behind" \
-   "$(exloom_check_verdicts "$DC" 2 HEAD "$(git rev-parse HEAD)" "test" 2>&1 >/dev/null | grep -c 'adversarial-reviewer approved' | head -1)" "1"
+   "$(g2chk "$DC" 2 HEAD "$(git rev-parse HEAD)" "test" 2>&1 >/dev/null | grep -c 'adversarial-reviewer approved' | head -1)" "1"
 ok "...while L1, which covers the tip, is NOT reported behind" \
-   "$(exloom_check_verdicts "$DC" 2 HEAD "$(git rev-parse HEAD)" "test" 2>&1 >/dev/null | grep -c 'l1-reviewer approved' | head -1)" "0"
+   "$(g2chk "$DC" 2 HEAD "$(git rev-parse HEAD)" "test" 2>&1 >/dev/null | grep -c 'l1-reviewer approved' | head -1)" "0"
 
 section "the round cap: three rounds, then a person decides"
 
@@ -3028,7 +3032,7 @@ rounds_at() {   # rounds_at <n> — n distinct reviewed commits, each REJECTED
   done
   git add -A >/dev/null 2>&1; git commit -qm receipts >/dev/null 2>&1
 }
-rchk() { exloom_check_verdicts "$RC" 1 HEAD "$(git rev-parse HEAD)" "test" >/dev/null 2>&1; echo $?; }
+rchk() { g2chk "$RC" 1 HEAD "$(git rev-parse HEAD)" "test" >/dev/null 2>&1; echo $?; }
 
 rounds_at 2
 ok "round count is distinct reviewed commits" "$(exloom_round_count "$RC" HEAD)" "2"
@@ -3041,7 +3045,7 @@ ok "...and it survives an arithmetic test without erroring" \
    "$(r="$(exloom_round_count ".claude/reviews/no-such-branch.md" HEAD)"; if [[ "$r" -ge 3 ]] 2>/dev/null; then echo cap; else echo nocap; fi)" "nocap"
 ok "under the cap -> ordinary block, not the cap" "$(rchk)" "2"
 ok "...and the message is NOT the cap message" \
-   "$(exloom_check_verdicts "$RC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>&1 | grep -c 'Round cap reached' | head -1)" "0"
+   "$(g2chk "$RC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>&1 | grep -c 'Round cap reached' | head -1)" "0"
 
 # Counting only the COMMITTED ref answers 0 whenever receipts are still on disk —
 # which is most of the time, since nothing commits them until /review-complete
@@ -3063,7 +3067,7 @@ ok "...and is not double-counted once committed" "$(exloom_round_count "$RC" HEA
 # rather than a hook capability.
 rounds_at 3
 ok "at the cap -> blocks (2), it does not prompt on the push" "$(rchk)" "2"
-capmsg() { exloom_check_verdicts "$RC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>&1 >/dev/null; }
+capmsg() { g2chk "$RC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>&1 >/dev/null; }
 ok "...and the report reaches the session" \
    "$(capmsg | grep -c 'Findings by pass' | head -1)" "1"
 ok "...as an instruction to ask, naming the tool" \
@@ -3071,7 +3075,7 @@ ok "...as an instruction to ask, naming the tool" \
 ok "...with all three options" \
    "$(capmsg | grep -cE '^  - (Fix|Accept the open items|Show me the findings)' | head -1)" "3"
 ok "...and nothing is printed to stdout (that would be a decision)" \
-   "$(exloom_check_verdicts "$RC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null | wc -c | tr -d ' ')" "0"
+   "$(g2chk "$RC" 1 HEAD "$(git rev-parse HEAD)" "test" 2>/dev/null | wc -c | tr -d ' ')" "0"
 
 # The recommendation comes from OPEN criticals, not from the round number — and
 # the fix option names the DEFECTS. "2 open criticals" is a score; a cite is
@@ -3184,7 +3188,7 @@ ok "...and the note says what to do"  "$(exloom_evidence_blind_note "$BCL" HEAD 
 # happened under an older version. It cannot distinguish those from reviews whose
 # outcome was never captured, so it is widest exactly where the evidence is
 # weakest.
-BOUT="$(exloom_check_verdicts "$BCL" 1 HEAD "$(git rev-parse HEAD)" "push" 2>&1)"; BRC=$?
+BOUT="$(g2chk "$BCL" 1 HEAD "$(git rev-parse HEAD)" "push" 2>&1)"; BRC=$?
 ok "a branch with no verdict anywhere does NOT ship" "$BRC" "2"
 ok "...and is reported as launched, not approved" \
    "$(printf '%s' "$BOUT" | grep -c 'never reached exloom')" "1"
@@ -3216,7 +3220,7 @@ for i in 1 2 3 4; do
     "$(git rev-parse HEAD)" "$i" >> "$CVD/l1-reviewer.json"
 done
 git add -A >/dev/null 2>&1; git commit -qm r >/dev/null 2>&1
-COUT="$(exloom_check_verdicts "$CCL" 1 HEAD "$(git rev-parse HEAD)" "push" 2>&1)"; CRC=$?
+COUT="$(g2chk "$CCL" 1 HEAD "$(git rev-parse HEAD)" "push" 2>&1)"; CRC=$?
 ok "a cap decision does not waive a missing review" "$CRC" "2"
 ok "...and says which question it actually answered" \
    "$(printf '%s' "$COUT" | grep -c 'does not answer')" "1"
@@ -3226,7 +3230,7 @@ ok "...and says which question it actually answered" \
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO","at":"2026-01-09T00:00:00Z","session":"s"}\n' \
   "$(git rev-parse HEAD)" >> "$CVD/l1-reviewer.json"
 git add -A >/dev/null 2>&1; git commit -qm ok >/dev/null 2>&1
-exloom_check_verdicts "$CCL" 1 HEAD "$(git rev-parse HEAD)" "push" >/dev/null 2>&1
+g2chk "$CCL" 1 HEAD "$(git rev-parse HEAD)" "push" >/dev/null 2>&1
 ok "...but ships once the reviewers are real" "$?" "0"
 
 section "rulings close a REJECTED review, one finding at a time"
@@ -3242,7 +3246,7 @@ printf '{"agent":"l1-reviewer","head":"%s","verdict":"REJECTED","round_needed":"
   printf '{"round":1,"agent":"l1-reviewer","severity":"MED","scope":"PRE-EXISTING","cite":"src/old.go:9","fingerprint":"p1","head":"%s","at":"n"}\n' "$RUH"
 } > "$RUV/l1-reviewer.findings.jsonl"
 git add -A >/dev/null 2>&1; git commit -qm receipts >/dev/null 2>&1
-ruchk() { exloom_check_verdicts "$RUC" "${1:-1}" HEAD "$(git rev-parse HEAD)" "test" "${2:-standard}" >/dev/null 2>&1; echo $?; }
+ruchk() { g2chk "$RUC" "${1:-1}" HEAD "$(git rev-parse HEAD)" "test" "${2:-standard}" >/dev/null 2>&1; echo $?; }
 rule() { printf '%s\n' "$1" >> "$RUC"; git add -A >/dev/null 2>&1; git commit -qm rule >/dev/null 2>&1; }
 unrule() { python3 -c "
 import sys
@@ -3252,7 +3256,7 @@ open(p,'w',encoding='utf-8',newline='').write(s.split('## Rulings\n')[0]+'## Rul
 
 ok "no rulings -> REJECTED blocks" "$(ruchk)" "2"
 ok "...and the block names each unruled cite" \
-   "$(exloom_check_verdicts "$RUC" 1 HEAD "$(git rev-parse HEAD)" test 2>&1 | grep -cE 'src/one.go:(1|2)' | head -1)" "2"
+   "$(g2chk "$RUC" 1 HEAD "$(git rev-parse HEAD)" test 2>&1 | grep -cE 'src/one.go:(1|2)' | head -1)" "2"
 rule '- src/one.go:1 — PARKED: the null check is upstream'
 ok "one of two findings ruled -> still blocks" "$(ruchk)" "2"
 rule '- src/one.go:2 — DEFERRED: later'
@@ -3260,7 +3264,7 @@ ok "DEFERRED with no ticket is not a ruling" "$(ruchk)" "2"
 rule '- src/one.go:2 — DEFERRED ABC-123: the retry path is rewritten there'
 ok "every in-scope finding ruled -> passes; pre-existing needs none" "$(ruchk)" "0"
 ok "...and the gate prints the rulings" \
-   "$(exloom_check_verdicts "$RUC" 1 HEAD "$(git rev-parse HEAD)" test 2>&1 | grep -c 'ABC-123' | head -1)" "1"
+   "$(g2chk "$RUC" 1 HEAD "$(git rev-parse HEAD)" test 2>&1 | grep -c 'ABC-123' | head -1)" "1"
 ok "Certified lane: a Critical ruled without the user's words -> blocks" "$(ruchk 1 certified)" "2"
 rule '- src/one.go:1 — PARKED: user said "ship it, the flag is off in prod"'
 ok "...with their words quoted -> passes" "$(ruchk 1 certified)" "0"
@@ -3329,13 +3333,13 @@ ok "a finding inside the fix range stays in scope" \
 ok "an ADDRESSED finding is recorded closed, not open" \
    "$(grep "\"head\":\"${VB}\"" "$VV/l1-reviewer.findings.jsonl" | grep 'src/a.go:2' | grep -vc '"scope":"ADDRESSED"')" "0"
 git add -A >/dev/null 2>&1; git commit -qm r2 >/dev/null 2>&1
-vchk() { exloom_check_verdicts "$VC" 1 HEAD "$(git rev-parse HEAD)" test 2>&1 >/dev/null; }
+vchk() { g2chk "$VC" 1 HEAD "$(git rev-parse HEAD)" test 2>&1 >/dev/null; }
 ok "the in-range finding blocks" "$(vchk | grep -c 'src/a.go:6')" "1"
 ok "...and the out-of-range one is not asked for a ruling" "$(vchk | grep -c 'src/a.go:4')" "0"
 printf -- '- src/a.go:6 — DEFERRED ABC-7: the added line is reworked there\n' >> "$VC"
 git add -A >/dev/null 2>&1; git commit -qm rule >/dev/null 2>&1
 ok "ruling the in-range finding passes; the out-of-range one cannot reject" \
-   "$(exloom_check_verdicts "$VC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
+   "$(g2chk "$VC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
 
 vfeed "VERDICT: REJECTED (1 items)
 MODE: VERIFY ${VB}..$(git rev-parse HEAD)
@@ -3442,7 +3446,7 @@ lfeed "$MINOR_ONLY"
 ok "the same report twice adds nothing to the ledger" "$(grep -c 'src/a.go:1' "$LL")" "1"
 git add -A >/dev/null 2>&1; git commit -qm receipts >/dev/null 2>&1
 ok "a minor-only REJECTED needs no ruling" \
-   "$(exloom_check_verdicts "$LC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
+   "$(g2chk "$LC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
 
 printf 'c\n' >> src/a.go; git add -A >/dev/null 2>&1; git commit -qm more >/dev/null 2>&1
 lfeed 'VERDICT: REJECTED (1 items)
@@ -3453,7 +3457,7 @@ ok "a reviewer that asks for another round is taken at its word" \
    "$(tail -1 "$LV/l1-reviewer.json" | grep -c '"round_needed":"YES"')" "1"
 git add -A >/dev/null 2>&1; git commit -qm mixed >/dev/null 2>&1
 ok "...and the gate does not pass it on the minor alone" \
-   "$(exloom_check_verdicts "$LC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
+   "$(g2chk "$LC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
 
 section "per-task review: a spec verdict, kept apart from the branch's rounds"
 
@@ -3559,7 +3563,7 @@ ok "a receipt names the commit the reviewer read, not the one it finished at" \
    "$(tail -1 "$BV/l1-reviewer.json" | grep -c "\"head\":\"${H1}\",\"verdict\":\"APPROVED\"")" "1"
 git add -A >/dev/null 2>&1; git commit -qm receipts >/dev/null 2>&1
 ok "a commit made during the review cannot inherit its approval" \
-   "$(exloom_check_verdicts "$BC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
+   "$(g2chk "$BC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
 ok "committing receipts does not raise the round count" "$(exloom_round_count "$BC" HEAD)" "1"
 
 T1="$(git rev-parse HEAD)"
@@ -3590,7 +3594,7 @@ printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null
 RRH="$(git rev-parse HEAD)"
 rline() { printf '{"agent":"l1-reviewer","head":"%s","verdict":"%s","round_needed":"NO"}\n' "$RRH" "$1"; }
 rrchk() { git add -A >/dev/null 2>&1; git commit -qm r >/dev/null 2>&1
-  exloom_check_verdicts "$RR" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?; }
+  g2chk "$RR" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?; }
 { rline APPROVED; rline REJECTED; } > "$RRV/l1-reviewer.json"
 ok "APPROVED then REJECTED at the same commit -> blocks" "$(rrchk)" "2"
 { rline REJECTED; rline APPROVED; } > "$RRV/l1-reviewer.json"
@@ -3615,7 +3619,7 @@ ok "an agent merely named *l1-reviewer writes no receipt" "$([[ -f "$NV/l1-revie
 printf '{"agent":"l1-reviewer","subagent_type":"myplugin:l1-reviewer","head":"%s","verdict":"APPROVED"}\n' "$(git rev-parse HEAD)" > "$NV/l1-reviewer.json"
 git add -A >/dev/null 2>&1; git commit -qm forged >/dev/null 2>&1
 ok "the gate ignores a receipt line from another agent" \
-   "$(exloom_check_verdicts "$NC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
+   "$(g2chk "$NC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
 
 section "no base branch blocks; an empty diff passes"
 
@@ -3627,11 +3631,11 @@ NBC=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$NBC")"; pchoose "$NBC"
 printf '**Tier:** 1\n**Base branch:** auto\n\n## Final verdict\n- [x] All required gates passed for declared tier\n- [x] Checklist committed\n- [x] Ready to ship\n\nReviewed code commit: %s\n' "$(git rev-parse HEAD)" > "$NBC"
 git add -A >/dev/null 2>&1; git commit -qm cl >/dev/null 2>&1
 ok "...and the gate blocks, asking for the base branch" \
-   "$(exloom_validate_checklist "$NBC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Base branch:' | head -1)" "1"
+   "$(gatechk "$NBC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Base branch:' | head -1)" "1"
 sed -i 's/^\*\*Base branch:\*\* auto/**Base branch:** production/' "$NBC"
 git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
 ok "a recorded base clears that block" \
-   "$(exloom_validate_checklist "$NBC" HEAD 1 test 2>&1 >/dev/null | grep -c 'cannot find the branch' | head -1)" "0"
+   "$(gatechk "$NBC" HEAD 1 test 2>&1 >/dev/null | grep -c 'cannot find the branch' | head -1)" "0"
 git branch main production; git checkout -q -b feat/empty main
 exloom_derive_tier HEAD >/dev/null 2>&1; ok "an empty diff -> derive returns 2" "$?" "2"
 git checkout -q feat/plan
@@ -3711,7 +3715,7 @@ for tier in 1 2; do
     | sed -e '/^@@/s/<[^>]*>/filled/g' -e 's/^@@//' -e 's/- \[ \]/- [x]/g' \
           -e "s/^\*\*Tier:\*\* .*/**Tier:** ${tier}/" > "$TSC"
   ok "tier ${tier}: the Tier 3 section's placeholders do not block" \
-     "$(exloom_validate_checklist "$TSC" HEAD 1 test 2>&1 >/dev/null | grep -c 'runbook' | head -1)" "0"
+     "$(gatechk "$TSC" HEAD 1 test 2>&1 >/dev/null | grep -c 'runbook' | head -1)" "0"
 done
 
 section "the proof applies the branch's deletions"
@@ -3806,7 +3810,7 @@ section "strict mode is a committed repo setting"
 subrepo strict
 SC=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$SC")"
 printf '**Tier:** 1\n**Lane:** standard\n\n## Escape hatches used\n- Skipped: smoke test — headless box\n' > "$SC"
-smsg() { exloom_validate_checklist "$SC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Certified lane, which has no escape hatches' | head -1; }
+smsg() { gatechk "$SC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Certified lane, which has no escape hatches' | head -1; }
 ok "no strict file -> the standard lane accepts the skip" "$(smsg)" "0"
 : > .claude/exloom-strict
 ok "an uncommitted strict file changes nothing" "$(smsg)" "0"
@@ -3841,21 +3845,21 @@ ok "a re-render keeps the rulings and replaces only the block" \
 1"
 git add -A >/dev/null 2>&1; git commit -qm report >/dev/null 2>&1
 ok "the gate accepts a generated report with its receipts" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+   "$(gatechk "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 RPSAVE="$(cat "$RPC")"; RPSPEC="$(git ls-files | grep -v '^\.claude/' | head -1)"; RPSPECE="$(printf '%s' "$RPSPEC" | sed 's#/#\\/#g')"
 sed -i 's/^\*\*Spec:\*\* .*$/**Spec:** '"$RPSPECE"'/; s/^\*\*Lane:\*\* \(.*\)$/**Lane:** \1\n**Work type:** new feature/' "$RPC"; pchoose "$RPC" work-type "New feature"
 grep -q '^\*\*Spec:\*\*' "$RPC" || sed -i 's/^\*\*Work type:\*\* new feature$/&\n**Spec:** '"$RPSPECE"'/' "$RPC"
 git add -A >/dev/null 2>&1; git commit -qm unapproved >/dev/null 2>&1
 ok "a new feature's push waits for a person's spec approval" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 sed -i 's/^## Rulings$/## Rulings\n\n- Spec approved — "looks right"/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm approved >/dev/null 2>&1
 ok "an approval line an agent wrote does not count" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 printf '{"check":"person-input","spec":"","at":"2099-01-01T00:00:00Z","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
 printf '{"check":"person-input","spec":"%s","at":"2099-01-01T00:00:00Z","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' "$(printf 'other\n' | git hash-object --stdin)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
 git add -A >/dev/null 2>&1; git commit -qm spokebefore >/dev/null 2>&1
 ok "...nor one where the person spoke only before the spec existed, whatever the time" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 RPOLD="$(git ls-files | grep -v '^\.claude/' | grep -vxF "$RPSPEC" | head -1)"
 if [[ -n "$RPOLD" ]]; then
   sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPOLD}#" "$RPC"
@@ -3863,41 +3867,41 @@ if [[ -n "$RPOLD" ]]; then
   git add -A >/dev/null 2>&1; git commit -qm oldfile >/dev/null 2>&1
 fi
 ok "...nor a spec file the branch never changed" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm hlspec >/dev/null 2>&1
 HLM="$REG/hlmanaged.json"; printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"1"}}\n' > "$HLM"
 _exloom_managed_settings_path() { printf '%s' "${HLMP:-$REG/none.json}"; }
 ok "with no managed settings, nothing stands in for the person" \
-   "$(EXLOOM_HEADLESS_APPROVE=1 exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; ls "$(exloom_verdict_dir "$RPC")/headless.jsonl" 2>/dev/null | wc -l)" "0"
+   "$(EXLOOM_HEADLESS_APPROVE=1 gatechk "$RPC" HEAD 1 test >/dev/null 2>&1; ls "$(exloom_verdict_dir "$RPC")/headless.jsonl" 2>/dev/null | wc -l)" "0"
 printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"0"},"x":"EXLOOM_HEADLESS_APPROVE"}\n' > "$REG/hloff.json"
 ok "...nor when managed settings only name it without setting it to 1" \
-   "$(HLMP="$REG/hloff.json" exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; ls "$(exloom_verdict_dir "$RPC")/headless.jsonl" 2>/dev/null | wc -l)" "0"
+   "$(HLMP="$REG/hloff.json" gatechk "$RPC" HEAD 1 test >/dev/null 2>&1; ls "$(exloom_verdict_dir "$RPC")/headless.jsonl" 2>/dev/null | wc -l)" "0"
 ok "EXLOOM_HEADLESS_APPROVE stands in for the person, but first records it and asks for that record to be committed" \
-   "$(HLMP="$HLM" exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'headless.jsonl')" "1"
+   "$(HLMP="$HLM" gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'headless.jsonl')" "1"
 ok "...naming the spec it stood in for" "$(grep -c '"what":"spec","fingerprint":"'"$(git show "HEAD:$RPSPEC" | exloom_spec_fingerprint)"'"' "$(exloom_verdict_dir "$RPC")/headless.jsonl")" "1"
 git add -A >/dev/null 2>&1; git commit -qm hlrec >/dev/null 2>&1
 HLMP="$HLM" exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm hlrender >/dev/null 2>&1
-ok "...and goes ahead once the record is committed" "$(HLMP="$HLM" exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+ok "...and goes ahead once the record is committed" "$(HLMP="$HLM" gatechk "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 ok "...but the record alone, without the person's setting, approves nothing" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'No person approved')" "1"
 sed -i "s#^\*\*Spec:\*\* .*#**Spec:** ${RPSPEC}#" "$RPC"; git add -A >/dev/null 2>&1; git commit -qm backspec >/dev/null 2>&1
 printf '{"check":"person-input","spec":"%s","at":"2000-01-01T00:00:00Z","branch":"'"$(exloom_branch_identity HEAD)"'"}\n' "$(git show "HEAD:$RPSPEC" | exloom_spec_fingerprint)" >> "$(exloom_verdict_dir "$RPC")/person-input.jsonl"; git add -A >/dev/null 2>&1; git commit -qm spokeafter >/dev/null 2>&1
 ok "a report whose Approvals section is out of date is refused" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Approvals section')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Approvals section')" "1"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm rerender >/dev/null 2>&1
 ok "...and goes ahead once the approval is recorded" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+   "$(gatechk "$RPC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 sed -i 's/^- Spec `.*`: approved by a person at .*$/- Spec `x`: approved by a person at 2099/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm forged >/dev/null 2>&1
 ok "an Approvals line edited by hand is refused" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Approvals section')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Approvals section')" "1"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm unforge >/dev/null 2>&1
 sed -i 's/^### Approvals$/### Approvals\n\nSpec `x`: approved by a person at 2099/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm forged2 >/dev/null 2>&1
 ok "...and so is a line added there without a dash" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Approvals section')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Approvals section')" "1"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm unforge2 >/dev/null 2>&1
 sed -i 's/^### Criteria$/#x\nSpec `x`: approved by a person at 2099\n\n### Criteria/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm forged3 >/dev/null 2>&1
 ok "...and so is a line hidden after one that starts with # but is no heading" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Approvals section')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Approvals section')" "1"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm unforge3 >/dev/null 2>&1
 FPBACK="$(pwd)"; d="$REG/fprint"; rm -rf "$d"; mkdir -p "$d/docs" "$d/.claude/reviews/feat" && cd "$d" && git init -q -b main . \
   && git config user.email t@e.com && git config user.name t && git commit -q --allow-empty -m base && git checkout -q -b feat/f
@@ -3951,15 +3955,15 @@ ok "a sprint label no person chose does not make the lane sprint" \
 ok "...and a work-type label no person chose does not skip approval" \
    "$(exloom_work_type "$REG/none.md" HEAD 1)" "new feature"
 ok "removing the recorded answers in a commit blocks the push" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Review evidence is missing from the commit')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Review evidence is missing from the commit')" "1"
 mv "$REG/pi.keep" "$(exloom_verdict_dir "$RPC")/person-input.jsonl"
 printf '%s\n' "$RPSAVE" > "$RPC"; sed -i '/^\*\*Work type:\*\*/d; s/^\*\*Spec:\*\* .*$/**Spec:** none/' "$RPC"
 printf '**Work type:** new feature\n' >> "$RPC"; git add -A >/dev/null 2>&1; git commit -qm nospec >/dev/null 2>&1
 ok "a new feature cannot drop its spec to skip approval" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'needs a spec a person approved')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'needs a spec a person approved')" "1"
 sed -i '/^\*\*Work type:\*\*/d' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm legacy >/dev/null 2>&1
 ok "...and a work type no person chose counts as a new feature, so it needs a spec too" \
-   "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'needs a spec a person approved')" "1"
+   "$(gatechk "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'needs a spec a person approved')" "1"
 pchoose "$RPC" work-type "Bug fix"; git add -A >/dev/null 2>&1; git commit -qm bugfixback >/dev/null 2>&1
 printf '%s\n' "$RPSAVE" > "$RPC"; git add -A >/dev/null 2>&1; git commit -qm restore >/dev/null 2>&1
 git checkout -q -b feat/deep
@@ -3967,7 +3971,7 @@ mkdir -p src/auth; printf 'x\n' > src/auth/login.go; git add -A >/dev/null 2>&1;
 mkdir -p .claude/reviews/feat; cp "$RPC" .claude/reviews/feat/deep.md; cp -r "$RPV" .claude/reviews/feat/deep.verdicts
 pchoose .claude/reviews/feat/deep.md work-type "Bug fix"; exloom_render_report feat/deep >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm deep >/dev/null 2>&1
 ok "a report for a Tier 3 diff is held to Tier 3 without a declared tier" \
-   "$(exloom_validate_checklist .claude/reviews/feat/deep.md HEAD 1 test 2>&1 >/dev/null | grep -c 'Tier 3 requires a verdict receipt' | head -1)" "1"
+   "$(gatechk .claude/reviews/feat/deep.md HEAD 1 test 2>&1 >/dev/null | grep -c 'Tier 3 requires a verdict receipt' | head -1)" "1"
 
 section "/exloom knows the next step"
 
@@ -4099,7 +4103,7 @@ ok "uncommitted receipts -> push, not commit"  "$(exloom_next_step feat/plan)" "
 ok "...without moving HEAD"                    "$(git rev-parse HEAD)" "$OCH"
 ok "...or changing git status"                 "$(git status --porcelain | sort)" "$OCS0"
 ok "...or the index"                           "$(git diff --cached --name-only)" "$OCI0"
-ok "the gate at HEAD still blocks"             "$(exloom_validate_checklist "$OCC" HEAD 1 test >/dev/null 2>&1 && echo passes || echo blocks)" "blocks"
+ok "the gate at HEAD still blocks"             "$(gatechk "$OCC" HEAD 1 test >/dev/null 2>&1 && echo passes || echo blocks)" "blocks"
 ok "a push with uncommitted evidence is refused" "$(printf '%s' "$OCPJ" | bash "$HOOKS_ABS/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
 ok "...naming the uncommitted review evidence" \
    "$(printf '%s' "$OCPJ" | bash "$HOOKS_ABS/block-unverified-push.sh" 2>&1 >/dev/null | grep -c 'uncommitted review evidence' | grep -qv '^0$' && echo yes)" "yes"
@@ -4153,7 +4157,7 @@ ok "no git identity: still push, not a silent HEAD" \
 git config user.email t@e.com; git config user.name t
 git add .claude/reviews >/dev/null 2>&1; git commit -qm "chore(review): record the review of feat/plan" >/dev/null 2>&1
 ok "one commit of .claude/reviews passes the gate at HEAD" \
-   "$(exloom_validate_checklist "$OCC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
+   "$(gatechk "$OCC" HEAD 1 test >/dev/null 2>&1; echo $?)" "0"
 git checkout -q -b feat/untracked main; rm -rf .claude/reviews/feat/untracked.md
 exloom_render_report feat/untracked >/dev/null 2>&1
 ok "an untracked checklist is still committed first -> commit" "$(exloom_next_step feat/untracked)" "commit"
@@ -4208,7 +4212,7 @@ SMH="$(git rev-parse HEAD)"
 printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","verdict":"APPROVED","round_needed":"NO"}\n' "$SMH" > "$SMV/l1-reviewer.json"
 printf '{"check":"change-is-tested","result":"PROVED","head":"%s"}\n' "$SMH" > "$SMV/proof.json"
 smchk() { exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm r >/dev/null 2>&1
-  exloom_validate_checklist "$SMC" HEAD 1 test 2>&1 >/dev/null; }
+  gatechk "$SMC" HEAD 1 test 2>&1 >/dev/null; }
 ok "no smoke evidence -> blocked" "$(smchk | grep -c 'smoke test' | head -1)" "1"
 bash "$SMOKE" -- bash src/calc.sh >/dev/null 2>&1
 ok "the script records the command, exit code and commit" \
@@ -4319,7 +4323,7 @@ print(json.dumps({'session_id':'s','hook_event_name':'SubagentStop','agent_id':'
   exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm receipt >/dev/null 2>&1
 }
 rfrule() { sed -i "/^## Rulings/a $1" "$RFC"; exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm rule >/dev/null 2>&1; }
-rfcheck() { exloom_check_verdicts "$RFC" 1 HEAD "$(git rev-parse HEAD)" test; }
+rfcheck() { g2chk "$RFC" 1 HEAD "$(git rev-parse HEAD)" test; }
 rffeed 'VERDICT: REJECTED (2 items)
 ## Critical (must fix before merge)
 - src/a.go:1 — IN-SCOPE — null dereference
@@ -4524,12 +4528,12 @@ printf '{"check":"smoke","method":"agent-run","head":"%s","cmd":"x","exit":0,"ou
 mmcommit receipts
 mmmain src/main.go
 ok "a merge of main alone keeps the approval: nothing to re-review, no round spent" \
-   "$(exloom_check_verdicts "$MMC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
+   "$(g2chk "$MMC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
 ok "...and keeps the proof" "$(exloom_check_proof "$MMC" HEAD "$(git rev-parse HEAD)" test 1 >/dev/null 2>&1; echo $?)" "0"
 ok "...and the smoke receipt" "$(exloom_check_smoke "$MMC" HEAD "$(git rev-parse HEAD)" test 1 >/dev/null 2>&1; echo $?)" "0"
 printf 'a1\na2\n' > src/a.go; mmcommit own
 ok "...but the branch's own change after it still needs review" \
-   "$(exloom_check_verdicts "$MMC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
+   "$(g2chk "$MMC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
 
 subrepo mergeconflict
 MMC=".claude/reviews/feat/plan.md"; MMV=".claude/reviews/feat/plan.verdicts"; mkdir -p "$MMV"
@@ -4603,25 +4607,25 @@ print(json.dumps({'session_id':'s','hook_event_name':'SubagentStop','agent_id':'
 rdcommit receipt
 printf '# doc\n\nupdated after the review\n' > docs/db/schema.md; rdcommit doc
 ok "a doc-only commit after the review keeps the L1 approval" \
-   "$(exloom_check_verdicts .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
+   "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
 RDOK="$(git rev-parse HEAD)"
 mkdir -p src/docs/db; printf 'code\n' > src/docs/db/x.go; rdcommit nested
 ok "...but code under a nested docs/db path is still code" \
-   "$(exloom_check_verdicts .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
+   "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
 git reset -q --hard "$RDOK"
 printf 'src: *.go\n' > .claude/exloom-docs; rdcommit map
 printf 'b\n' > src/a.go; rdcommit code
 ok "...and a doc mapping committed after the review cannot exempt code" \
-   "$(exloom_check_verdicts .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
+   "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
 for rdf in docs/api/openapi.yaml docs/db/seed.sql docs/architecture/run.sh; do
   git reset -q --hard "$RDOK"; mkdir -p "$(dirname "$rdf")"; printf 'x: 1\n' > "$rdf"; rdcommit nonprose
   ok "a non-prose file in a doc folder still needs review: $rdf" \
-     "$(exloom_check_verdicts .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
+     "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
 done
 for rdf in docs/db/schema.mmd docs/api/Guide.DOCX docs/data-model/fields.xlsx docs/architecture/overview.pdf; do
   git reset -q --hard "$RDOK"; mkdir -p "$(dirname "$rdf")"; printf 'doc\n' > "$rdf"; rdcommit doc
   ok "a document in a doc folder does not: $rdf" \
-     "$(exloom_check_verdicts .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
+     "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
 done
 
 section "a team adds its own document types"
@@ -4636,7 +4640,7 @@ print(json.dumps({'session_id':'s','hook_event_name':'SubagentStop','agent_id':'
     | rv_shim >/dev/null 2>&1
   rpcommit receipt
 }
-rpchk() { exloom_check_verdicts .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?; }
+rpchk() { g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?; }
 mkdir -p docs/architecture .claude/reviews/feat; printf '# a\n' > docs/architecture/overview.md
 printf 'a\n' > src/a.go; printf '# c\n\n## Rulings\n\n' > .claude/reviews/feat/plan.md; rpcommit a
 rpapprove
@@ -5168,7 +5172,7 @@ bash "$RV" --agent l1-reviewer --verdict APPROVED --head "$SRR" --round-needed N
 ok "the reviewer's own verdict is written"       "$(grep -c '"verdict":"APPROVED"' "$SRD/l1-reviewer.json")" "1"
 ok "...marked as written by the reviewer"        "$(grep -c '"via":"reviewer"' "$SRD/l1-reviewer.json")" "1"
 git add -A >/dev/null 2>&1; git commit -qm receipt >/dev/null 2>&1
-exloom_check_verdicts "$SRC" 1 HEAD "$SRR" "test" 2>/dev/null
+g2chk "$SRC" 1 HEAD "$SRR" "test" 2>/dev/null
 ok "...and it satisfies the gate"                "$?" "0"
 
 bash "$RV" --agent l1-reviewer --verdict APPROVED --head "$SRR" --round-needed NO >/dev/null 2>&1

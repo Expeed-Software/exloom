@@ -35,6 +35,10 @@ exloom_may_touch_receipts "$HOOK_INPUT" || exit 0
 . "$SCRIPT_DIR/lib.sh"
 
 TOOL="$(exloom_json_field "$HOOK_INPUT" tool_name)"
+if [[ "$TOOL" == "Bash" ]]; then
+  ( cd "$(git rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && exloom_sync_receipts "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" )
+fi
+
 _tool_input() { exloom_tool_input "$HOOK_INPUT" "$1"; }
 
 # A reviewer recording its OWN verdict is the one write this hook permits, and

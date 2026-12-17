@@ -126,6 +126,10 @@ ask "$Q" "Accept: fix later, with a ticket"
 ok "the person's Accept closes the finding" "$(next)" "push"
 ok "G2 reads accepted, not met" "$(g G2)" "accepted"
 commit "chore(review): records"; ok "the gate passes on the accepted finding" "$(gate)" "0"
+verdict l1-reviewer REJECTED
+ok "a later rejection with no finding of its own is not covered by that acceptance" "$(g G2)" "not met"
+git checkout -q -- "$V" 2>/dev/null; rm -rf "$(exloom_receipt_mirror $B)"; exloom_sync_receipts $B
+ok "(the fixture is back at the accepted state)" "$(g G2)" "accepted"
 exloom_render_report $B
 ok "the report lists the decision" "$(grep -c 'Finding src/a.txt:1: ticket' "$CL")" "1"
 ok "the report shows G2 as accepted" "$(grep -c 'The final code was reviewed: accepted' "$CL")" "1"
@@ -147,6 +151,45 @@ repo overturn; choose quick-fix Yes; code src/a.txt; tests
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 verdict l1-reviewer APPROVED
 ok "G2 is still not met" "$(g G2)" "not met"
+
+section "a fresh review cannot drop an earlier finding"
+repo shop; choose quick-fix Yes; code src/a.txt; tests
+verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
+printf '// note\n' >> src/a.txt; commit "a comment"; tests
+verdict l1-reviewer APPROVED
+ok "an approval at a new commit leaves the earlier finding open" "$(g G2)" "not met"
+ok "...and it goes to the fixer" "$(next)" "fix"
+R="$(git rev-parse HEAD)"; code src/a.txt fixed; tests
+verdict l1-reviewer APPROVED "$(printf 'MED\tADDRESSED\tsrc/a.txt:1\tfixed\n')" --mode verify --from "$R"
+ok "a verify pass that marks it addressed closes it" "$(g G2)" "met"
+
+section "records removed from the working tree come back, and a commit cannot drop them"
+repo mirror; choose quick-fix Yes; code src/a.txt; tests
+verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
+ok "the rejection sends it to the fixer" "$(next)" "fix"
+rm -rf "$V"
+ok "deleting the records does not buy a fresh review" "$(next)" "fix"
+ok "...the rejection is back" "$(grep -c REJECTED "$V/l1-reviewer.json")" "1"
+commit records; git rm -rq "$V"; commit "drop the records"
+ok "a commit that removes them is blocked at the push" "$(gate)" "2"
+
+section "tests are recorded for a commit, not for uncommitted work"
+repo dirty; choose quick-fix Yes; code src/a.txt; printf 'edit\n' >> src/a.txt
+ok "a run over uncommitted changes is refused" "$(bash "$X/scripts/record-tests.sh" >/dev/null 2>&1; echo $?)" "2"
+ok "...and records nothing" "$(test -f "$V/tests.json" && echo yes || echo no)" "no"
+
+section "the start questions are recorded from the person's click, recommended or not"
+repo start; git commit -q --allow-empty -m start
+ask "Quick fix for branch $B?" "No (Recommended)"
+ask "Work type for branch $B?" "Bug fix (Recommended)"
+ask "Review each task on branch $B?" "Yes"
+ok "a recommended option is the same answer" "$(exloom_work_type "$CL" "$(exloom_review_tip)" 0)" "bug fix"
+ok "quick fix was answered No" "$(exloom_quick_fix "$CL" "$(exloom_review_tip)" && echo yes || echo no)" "no"
+ok "per-task review is on for this branch" "$(exloom_task_review "$CL" "$(exloom_review_tip)" && echo on || echo off)" "on"
+repo start2; git commit -q --allow-empty -m start
+ok "with no answer and no repository default it is off" "$(exloom_task_review "$CL" "$(exloom_review_tip)" && echo on || echo off)" "off"
+ask "Review each task on branch $B?" "Yes" prefilled
+ok "an answer the agent pre-filled does not turn it on" "$(exloom_task_review "$CL" "$(exloom_review_tip)" && echo on || echo off)" "off"
 
 section "failing tests block"
 repo failing; choose quick-fix Yes; printf 'exit 1\n' > run-tests.sh; code src/a.txt; tests

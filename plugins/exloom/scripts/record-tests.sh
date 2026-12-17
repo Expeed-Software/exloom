@@ -11,6 +11,8 @@ if git ls-files --error-unmatch .claude/exloom-test-command >/dev/null 2>&1 \
   TESTCMD="$(head -1 .claude/exloom-test-command 2>/dev/null | tr -d '\r')"
 fi
 [[ -n "$TESTCMD" ]] || { echo "record-tests.sh: no committed .claude/exloom-test-command; pin one with /exloom-setup" >&2; exit 2; }
+. "${BASH_SOURCE[0]%[/\\]*}/../hooks/lib.sh"
+exloom_work_is_dirty && { echo "record-tests.sh: there are uncommitted changes; commit them first, so the run is of the commit it is recorded against" >&2; exit 2; }
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 HEAD_SHA="$(git rev-parse HEAD)"
 VDIR=".claude/reviews/${BRANCH}.verdicts"
