@@ -86,10 +86,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard-fix-loop.sh"
-          },
-          {
-            "type": "command",
             "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard-reviewer-shell.sh"
           }
         ]

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# exloom — record-tests.sh: run the pinned test command once and record the result.
+# Writes .claude/reviews/<branch>.verdicts/tests.json (command, exit code, commit) and
+# tests.out (the last 60 lines). The push gate's "tests pass" guarantee reads only this.
+set -u
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not in a git repository" >&2; exit 2; }
+cd "$ROOT" || exit 2
+TESTCMD=""
+if git ls-files --error-unmatch .claude/exloom-test-command >/dev/null 2>&1 \
+   && git diff --quiet HEAD -- .claude/exloom-test-command 2>/dev/null; then
+  TESTCMD="$(head -1 .claude/exloom-test-command 2>/dev/null | tr -d '\r')"
+fi
+[[ -n "$TESTCMD" ]] || { echo "record-tests.sh: no committed .claude/exloom-test-command; pin one with /exloom-setup" >&2; exit 2; }
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+HEAD_SHA="$(git rev-parse HEAD)"
+VDIR=".claude/reviews/${BRANCH}.verdicts"
+mkdir -p "$VDIR" || exit 2
+OUT="$(mktemp)"; trap 'rm -f "$OUT"' EXIT
+if command -v timeout >/dev/null 2>&1; then
+  timeout 3600 bash -c "$TESTCMD" >"$OUT" 2>&1; rc=$?
+else
+  bash -c "$TESTCMD" >"$OUT" 2>&1; rc=$?
+fi
+tail -60 "$OUT" | tr -d '\r' > "$VDIR/tests.out"
+printf '{"check":"tests","head":"%s","cmd":"%s","cmd_hash":"%s","exit":%s,"output":"tests.out","at":"%s"}\n' \
+  "$HEAD_SHA" "$(printf '%s' "$TESTCMD" | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)" \
+  "$(git rev-parse HEAD:.claude/exloom-test-command)" "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" >> "$VDIR/tests.json"
+cat "$VDIR/tests.out"
+echo "exloom: recorded the test run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/tests.json" >&2
+exit "$rc"

@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
-# exloom — PreToolUse hook (review gate).
-#
-# OPT-IN: does nothing unless the repo created `.claude/exloom-gate.enabled`.
-# When enabled, intercepts `git push`, `gh pr create`, and the GitHub MCP
-# publish/PR tools; blocks (exit 2) if the review checklist for the branch being
-# pushed is missing, incomplete, or not bound to the code. The validation itself
-# lives in lib.sh, so every caller answers "is this branch reviewed?" the same
-# way.
-#
-# Exit codes:
-#   0  — allow (gate off, not a publish action, checklist complete, protected/skip
-#              branch, or no repo or payload to read)
-#   2  — block with stderr message; also when .exloom.yml cannot be read or no
-#              base branch can be found, since both would weaken the tier
+# exloom — PreToolUse hook (push gate). Does nothing unless exloom is on in the repo.
+# Intercepts `git push`, `gh pr create` and the GitHub MCP publish tools, and
+# blocks (exit 2) unless exloom_gate finds the three guarantees met or accepted.
 #
 # Bypass (when enabled): EXLOOM_REVIEW_SKIP=1
 
@@ -126,25 +115,6 @@ for br in "${VBRANCHES[@]}"; do
   # A committed floor turns the gate off below it. Capped at 2, ignored under
   # Certified and strict, and never silent: the receipt names the tier, the
   # floor, and who set it where, so a reader of the branch sees the skip.
-  MINT="$(exloom_min_tier)"
-  if [[ "$MINT" -gt 0 ]] 2>/dev/null; then
-    BTIP="$([[ "$br" == "$CURRENT_BRANCH" ]] && echo HEAD || echo "refs/heads/${br}")"
-    BTIER="$(exloom_derive_tier "$BTIP" 2>/dev/null)"
-    if [[ "$BTIER" =~ ^[0-9]$ ]] && [[ "$BTIER" -lt "$MINT" ]] \
-       && ! exloom_test_command_unconfirmed ".claude/reviews/${br}.md" "$BTIP" 0; then
-      PROV="$(exloom_min_tier_provenance)"
-      SKDIR=".claude/reviews"; mkdir -p "$(dirname "${SKDIR}/${br}.skip.json")" 2>/dev/null
-      printf '{"check":"min-tier-skip","branch":"%s","tier":%s,"min_tier":%s,"set_in":"%s","set_by":"%s","head":"%s","at":"%s"}\n' \
-        "$br" "$BTIER" "$MINT" \
-        "$(printf '%s' "${PROV%%	*}" | tr -cd 'a-f0-9')" \
-        "$(printf '%s' "${PROV#*	}" | tr -cd 'A-Za-z0-9 ._@-' | cut -c1-80)" \
-        "$(git rev-parse HEAD 2>/dev/null)" \
-        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" \
-        >> "${SKDIR}/${br}.skip.json" 2>/dev/null
-      echo "exloom: '$br' derives Tier ${BTIER}, below the committed floor of ${MINT} — no review and no proof required. Recorded in ${SKDIR}/${br}.skip.json; commit it so the skip is visible in the PR." >&2
-      continue
-    fi
-  fi
   if [[ "$br" == "$CURRENT_BRANCH" ]]; then
     UNCOMMITTED="$(git status --porcelain -- ".claude/reviews/${br}.*" 2>/dev/null)"
     if [[ -n "$UNCOMMITTED" ]]; then
@@ -153,11 +123,11 @@ ${UNCOMMITTED}
 Run /exloom: its push step commits it in one commit."
       exit 2
     fi
-    exloom_validate_checklist ".claude/reviews/${br}.md" "HEAD" 1 "push / open a PR for '$br'"
+    exloom_gate ".claude/reviews/${br}.md" HEAD "push / open a PR for '$br'"
   else
     # Pushing a branch other than the one checked out — validate ITS committed
     # checklist against ITS tip, from the ref (its working tree isn't present).
-    exloom_validate_checklist ".claude/reviews/${br}.md" "refs/heads/${br}" 0 "push / open a PR for '$br'"
+    exloom_gate ".claude/reviews/${br}.md" "refs/heads/${br}" "push / open a PR for '$br'"
   fi
   # Any non-zero result is a block, the round cap included. The cap does not get
   # a softer exit code: an approve/cancel prompt cannot express two of its three
