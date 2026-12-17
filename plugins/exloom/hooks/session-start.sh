@@ -25,6 +25,11 @@ A one-line fix is a one-line fix: a review finding is a defect report, not a
 design brief.
 EOF
 
+WT="$(exloom_merged_worktrees 2>/dev/null | awk -F'\t' '{printf "%s%s (%s)", (NR>1?", ":""), $1, $2}')"
+[[ -n "$WT" ]] && MSG="$MSG
+
+Merged work is still checked out in a worktree: ${WT}. Tell the person; /review-cleanup removes it."
+
 if command -v jq >/dev/null 2>&1; then
   jq -n --arg c "$MSG" \
     '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}'

@@ -1019,6 +1019,27 @@ _exloom_proved_count() {   # <checklist> <tip> <spec>: "n of m criteria proved",
 
 _exloom_minutes() { if [[ $1 -lt 60 ]]; then printf '%s min' "$1"; else printf '%s h %s min' "$(( $1 / 60 ))" "$(( $1 % 60 ))"; fi; }
 
+_exloom_branch_merged() {   # <branch>: its remote branch is gone, or a protected branch already holds its checklist
+  local r
+  exloom_is_protected_branch "$1" && return 1
+  [[ "$(git for-each-ref --format='%(upstream:track)' "refs/heads/$1" 2>/dev/null)" == "[gone]" ]] && return 0
+  for r in $(git for-each-ref --format='%(refname)' refs/remotes/origin refs/heads 2>/dev/null); do
+    exloom_is_protected_branch "${r#refs/remotes/origin/}" || exloom_is_protected_branch "${r#refs/heads/}" || continue
+    MSYS_NO_PATHCONV=1 git cat-file -e "$r:.claude/reviews/$1.md" 2>/dev/null && return 0
+  done
+  return 1
+}
+exloom_merged_worktrees() {   # linked worktrees whose branch is merged: "<path><TAB><branch>" per line
+  local line wt="" br="" main
+  main="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) wt="${line#worktree }"; br="" ;;
+      "branch refs/heads/"*) br="${line#branch refs/heads/}" ;;
+      "") [[ -n "$wt" && -n "$br" && "$wt" != "$main" ]] && _exloom_branch_merged "$br" && printf '%s\t%s\n' "$wt" "$br"; wt="" ;;
+    esac
+  done < <(git worktree list --porcelain 2>/dev/null; echo)
+}
 exloom_pr_note() {   # <branch>: what a pull request body ends with; nothing if .claude/exloom-pr-note says off or the gate is not met
   local g ver
   [[ "$(_exloom_show HEAD .claude/exloom-pr-note 2>/dev/null | head -1 | tr -cd 'a-z')" == off ]] && return 0
