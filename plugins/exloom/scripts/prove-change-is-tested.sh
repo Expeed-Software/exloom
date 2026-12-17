@@ -82,6 +82,7 @@ cd "$ROOT" || exit 2
 # test class under review does not exist there at all, the control run reports
 # "No tests found", and the proof is VOID with a message that blames the test
 # filter instead.
+[[ -n "$BASE" ]] || BASE="$(exloom_fork_point HEAD 2>/dev/null || true)"
 if [[ -z "$BASE" ]]; then
   _best=""; _best_dist=""
   for r in origin/main origin/master origin/dev origin/develop \
@@ -104,7 +105,7 @@ BASE="$(git rev-parse --verify --quiet "${BASE}^{commit}" 2>/dev/null || true)"
 [[ -n "$BASE" ]] || { echo "--base does not resolve to a commit in this repo" >&2; exit 2; }
 
 # ---------- classify the diff ----------
-CHANGED="$(git diff --name-only "$BASE" -- . 2>/dev/null; git diff --name-only --cached "$BASE" -- . 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null)"
+CHANGED="$(git diff --no-ext-diff --no-textconv --name-only "$BASE" -- . 2>/dev/null; git diff --no-ext-diff --no-textconv --name-only --cached "$BASE" -- . 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null)"
 CHANGED="$(printf '%s\n' "$CHANGED" | sed '/^$/d' | sort -u)"
 [[ -n "$CHANGED" ]] || { echo "no changes against ${BASE:0:12}" >&2; exit 2; }
 
@@ -125,13 +126,13 @@ is_test() {
   esac
   # A repo adds its own globs, one per line, in a COMMITTED file.
   local pat
-  if [[ -f .claude/exloom-test-patterns ]] && git ls-files --error-unmatch .claude/exloom-test-patterns >/dev/null 2>&1; then
+  if MSYS_NO_PATHCONV=1 git cat-file -e "${BASE:-HEAD}:.claude/exloom-test-patterns" 2>/dev/null; then
     while IFS= read -r pat; do
       pat="${pat%$'\r'}"
       [[ -z "$pat" || "$pat" == \#* ]] && continue
       # shellcheck disable=SC2254
       case "$1" in $pat) return 0 ;; esac
-    done < .claude/exloom-test-patterns
+    done < <(MSYS_NO_PATHCONV=1 git show "${BASE:-HEAD}:.claude/exloom-test-patterns")
   fi
   return 1
 }
@@ -222,7 +223,7 @@ out("unknown")
 # the change, so it is selected nowhere.
 _selected_tests() {   # _selected_tests <base|head>
   local side="${1:-head}" status old new
-  git diff --find-renames --name-status "$BASE" HEAD 2>/dev/null \
+  git diff --no-ext-diff --no-textconv --find-renames --name-status "$BASE" HEAD 2>/dev/null \
   | while IFS=$'\t' read -r status old new; do
       case "$status" in
         R*) [[ "$side" == base ]] && { is_test "$old" && printf '%s\n' "$old"; } \
@@ -342,13 +343,13 @@ not_testable() {
     package.json|package-lock.json|pnpm-lock.yaml|*.lock|go.sum|pom.xml|*.csproj|pubspec.yaml|*.yml|*.yaml|*.json) return 0 ;;
   esac
   local pat
-  if [[ -f .claude/exloom-not-testable-patterns ]] && git ls-files --error-unmatch .claude/exloom-not-testable-patterns >/dev/null 2>&1; then
+  if MSYS_NO_PATHCONV=1 git cat-file -e "${BASE:-HEAD}:.claude/exloom-not-testable-patterns" 2>/dev/null; then
     while IFS= read -r pat; do
       pat="${pat%$'\r'}"
       [[ -z "$pat" || "$pat" == \#* ]] && continue
       # shellcheck disable=SC2254
       case "$1" in $pat) return 0 ;; esac
-    done < .claude/exloom-not-testable-patterns
+    done < <(MSYS_NO_PATHCONV=1 git show "${BASE:-HEAD}:.claude/exloom-not-testable-patterns")
   fi
   return 1
 }
@@ -431,7 +432,7 @@ fi
 
 NNB=0
 if [[ -z "$TST" ]]; then
-  if ! git diff --quiet HEAD -- . ':(exclude).claude' 2>/dev/null \
+  if ! git diff --no-ext-diff --no-textconv --quiet HEAD -- . ':(exclude).claude' 2>/dev/null \
      || [[ -n "$(git ls-files --others --exclude-standard -- . ':(exclude).claude' 2>/dev/null)" ]]; then
     echo "no test changed: commit the change first, then re-run, so the suite runs on what ships." >&2
     exit 2

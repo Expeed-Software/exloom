@@ -57,13 +57,28 @@ _is_record_verdict_call() {
   # agents are told to call it, so $ { } are allowed THERE and nowhere else.
   local c="$1"
   [[ "$c" == *$'\n'* ]] && return 1
-  printf '%s' "$c" | grep -qE '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:-]*record-verdict[.]sh"?([[:space:]]+--[a-z-]+[[:space:]]+"?[A-Za-z0-9._/:-]+"?)*[[:space:]]*$'
+  printf '%s' "$c" | grep -qE '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:\\-]*record-verdict[.]sh"?([[:space:]]+--[a-z-]+[[:space:]]+("[A-Za-z0-9._/:\\ -]+"|[A-Za-z0-9._/:\\-]+))*[[:space:]]*$'
 }
-_runs_record_verdict() {   # the raw command: any mention that is not one plain read, stage or commit
+_only_reads() {   # one plain read, stage or commit, optionally piped to head, tail or wc
+  printf '%s' "$1" | grep -qE -- '--(ext-diff|textconv|output|exec)' && return 1
+  printf '%s' "$1" | grep -qE '^[[:space:]]*(cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit|diff|log|show))([[:space:]][^;&|`$<>]*)?(\|[[:space:]]*(head|tail|wc)([[:space:]]+-[A-Za-z0-9]+)*([[:space:]]+[0-9]+)?[[:space:]]*)?$'
+}
+_runs_record_verdict() {   # the raw command: any mention that is not one plain read
   local c="$1"
   [[ "$c" == *record-verdict* ]] || return 1
   [[ "$c" == *$'\n'* || "$c" == *$'\r'* ]] && return 0
-  ! printf '%s' "$c" | grep -qE '^[[:space:]]*(cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit))([[:space:]][^;&|`$<>]*)?$'
+  ! _only_reads "$c"
+}
+_writes_remote_refs() {   # per command segment: a write that names remote-tracking refs
+  local c seg
+  c="$(printf '%s' "$1" | sed -E "s/[0-9]?>[[:space:]]*\/dev\/null//g; s/2>&1//g; s/['\"]?\+?refs\/heads\/\*:refs\/remotes\/[A-Za-z0-9_-]+\/\*['\"]?//g")"
+  printf '%s' "$c" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?update-ref[[:space:]]+([^;&|]*[[:space:]])?--stdin' && return 0
+  while IFS= read -r seg; do
+    printf '%s' "$seg" | grep -Eq 'refs[/\\]+remotes|packed-refs' || continue
+    printf '%s' "$seg" | grep -Eq '^[[:space:]]*git[[:space:]]+symbolic-ref[[:space:]]+((-q|--short)[[:space:]]+)*[^[:space:]-][^[:space:]]*[[:space:]]*$' && continue
+    printf '%s' "$seg" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?(update-ref|symbolic-ref|push|fetch|pull|remote|pack-refs)([[:space:]]|$)|>>?[[:space:]]*[^[:space:]]*(refs[/\\]|packed-refs)|(^|[^[:alnum:]_])(rm|mv|cp|ln|tee|truncate|touch|install|dd)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i' && return 0
+  done < <(printf '%s\n' "$c" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
+  return 1
 }
 if [[ "$TOOL" == "Bash" ]] && _runs_record_verdict "$(_tool_input command)"; then
   _CALLER="$(exloom_json_field "$HOOK_INPUT" agent_type)"
@@ -128,12 +143,11 @@ case "$TOOL" in
     if printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input'; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq 'record-tests[.]sh' \
-         && ! printf '%s' "$RAW_CMD" | grep -Eq '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:-]*record-tests[.]sh"?[[:space:]]*$'; then
+         && ! _only_reads "$RAW_CMD" \
+         && ! printf '%s' "$RAW_CMD" | grep -Eq '^[[:space:]]*(cd[[:space:]]+"?[A-Za-z0-9_./:\\ ~-]+"?[[:space:]]*&&[[:space:]]*)?(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:\\-]*record-tests[.]sh"?([[:space:]]+2>&1)?([[:space:]]*\|[[:space:]]*(tail|head)([[:space:]]+-n)?[[:space:]]+-?[0-9]+)?[[:space:]]*$'; then
       # The test run is evidence only as the bare command: a prefix can swap the tools it runs.
       TARGET="$CMD"
-    elif printf '%s' "$SCAN_CMD" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?update-ref[[:space:]]+([^;&|]*[[:space:]])?--stdin' \
-         || { printf '%s' "$SCAN_CMD" | grep -Eq 'refs[/\\]+remotes|packed-refs' \
-              && printf '%s' "$SCAN_CMD" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?(update-ref|symbolic-ref|push|fetch|pull|remote|pack-refs)([[:space:]]|$)|(^|[[:space:]]|&|[0-9])>>?[[:space:]]*[^[:space:]&]|(^|[^[:alnum:]_])(rm|mv|cp|ln|tee|truncate|touch|install|dd)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i'; }; then
+    elif _writes_remote_refs "$SCAN_CMD"; then
       # A remote branch made by hand would move where exloom thinks this branch started.
       # Only Claude Code runs this hook, with the person's own answer; run by hand it would forge one.
       TARGET="$CMD"
