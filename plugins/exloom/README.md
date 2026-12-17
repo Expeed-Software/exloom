@@ -38,7 +38,7 @@ Updating requires a session restart, not just a reload — hooks are read at ses
 1. `/exloom-setup` — once per repository: turns the gate on, pins your test command, and commits the settings.
 2. `/exloom` — on any feature branch: runs the next step (spec, plan, build, tests, review, fix) until the branch can be pushed. `/exloom status` prints where it stands in one line.
 
-[How it works](HOW-IT-WORKS.md) has the start questions and every step `/exloom` runs, for when you want to run one yourself.
+[How it works](HOW-IT-WORKS.md) has the start questions and every step `/exloom` runs, for when you want to run one yourself. [Roadmap](ROADMAP.md) says what comes after 7.0.
 
 ## What the gate actually verifies
 
