@@ -4,14 +4,9 @@
 # Usage: bash record-smoke.sh [--method e2e] -- <command> [args...]
 #        bash record-smoke.sh --method browser --observed <file>
 #
-# Writes .claude/reviews/<branch>.verdicts/smoke.json (one line per run: the
-# command, its exit code, the commit) and smoke.out (the last 60 lines of
-# output). Only this script writes them; the gate accepts an agent-run receipt
-# for a CLI or API change at Tier 0-2. A UI change at any tier needs the e2e
-# method (an end-to-end test of the user action), the browser method (what the
-# agent saw driving a browser tool) or a pasted result; any other Tier 3 change
-# needs the person's Yes to the output, or a pasted result.
-
+# Writes .claude/reviews/<branch>.verdicts/smoke.json (command, exit code, commit)
+# and smoke.out (the last 60 lines). Nothing here is committed code: the command
+# and its output are the record, shown in the branch report.
 set -u
 METHOD="agent-run"; LIMIT=300; OBSERVED=""
 if [[ "${1:-}" == "--method" ]]; then
@@ -41,16 +36,6 @@ HEAD_SHA="$(git rev-parse HEAD)"
 VDIR=".claude/reviews/${BRANCH}.verdicts"
 mkdir -p "$VDIR" || exit 2
 
-# A script outside the repository leaves the pull request with a check no one else can run again.
-for a in "$@"; do
-  case "${a,,}" in *.sh|*.bash|*.js|*.mjs|*.cjs|*.ts|*.py|*.rb|*.ps1|*.bat|*.cmd) ;; *) continue ;; esac
-  [[ -f "$a" ]] || continue
-  d="$(cd "$(dirname "$a")" 2>/dev/null && pwd -P)"
-  case "$d/" in "$(pwd -P)/"*) ;; *)
-    echo "record-smoke.sh: $a is outside the repository; put the check in the repository and commit it, or run it inline" >&2
-    exit 2 ;; esac
-done
-
 OUT="$(mktemp)"; trap 'rm -f "$OUT"' EXIT
 if [[ -n "$OBSERVED" ]]; then
   head -60 "$OBSERVED" | tr -d '\r' > "$VDIR/smoke.out"; rc=0
@@ -68,5 +53,5 @@ printf '{"check":"smoke","method":"%s","head":"%s","cmd":"%s","exit":%s,"output"
   "$METHOD" "$HEAD_SHA" "${CMD% }" "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" >> "$VDIR/smoke.json"
 
 cat "$VDIR/smoke.out"
-echo "exloom: recorded smoke run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/smoke.json — /exloom commits it at the push step" >&2
+echo "exloom: recorded smoke run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/smoke.json" >&2
 exit "$rc"

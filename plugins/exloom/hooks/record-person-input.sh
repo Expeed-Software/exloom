@@ -24,9 +24,10 @@ if [[ -f "$tc" ]]; then
   cmd="$(tr -d '\r' < "$tc"; printf x)"; cmd="${cmd%x}"; cmd="${cmd%$'\n'}"
   [[ -n "$cmd" && "$cmd" != *$'\n'* && "$cmd" != *'`'* ]] && qtest="Pin test command \`${cmd}\` for branch ${b}?"
 fi
-mir="$(exloom_receipt_mirror "$b")"; qstart=""; [[ -d "$mir" && ! -L "$mir" ]] && qstart="Start over on branch ${b}?"
 qspec="${spec:+Approve spec ${spec}?}"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"
-v=".claude/reviews/$b.verdicts"; qsmoke=""; [[ -f "$v/smoke.json" ]] && qsmoke="Smoke result for branch ${b} shows the expected result?"
+v=".claude/reviews/$b.verdicts"; qproof="Ship branch ${b} with no test proved to catch the change?"
+open=""; [[ "$IN" == *"Finding "* ]] && open="$(exloom_open_findings ".claude/reviews/$b.md" "$(exloom_review_tip)" 2>/dev/null)"
+qfind="$(printf '%s\n' "$open" | awk -F'\t' -v b="$b" '$2!="" && !s[$2]++ {print "Finding " $2 " on branch " b "?"}')"
 py='import json,os,sys
 d=json.load(sys.stdin); qs=os.environ["EXLOOM_QS"].split("\n"); ti=d.get("tool_input") or {}
 asked=[x["question"] for x in ti.get("questions") or [] if x.get("question") in qs and not x.get("multiSelect")]
@@ -41,7 +42,7 @@ jqf='($qs|split("\n")) as $Q
 | if ($a|length)==0 then empty else
   (if .hook_event_name=="PreToolUse" and ((.tool_input.answers // {})|length>0) then "PrefilledByAgent" else .hook_event_name end),
   ($a[] as $q | $q + "\t" + ((.tool_response.answers[$q]? // "")|tostring)) end'
-qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qstart" "$qsmoke")"
+qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qproof" "$qfind")"
 if python3 -I -c '' >/dev/null 2>&1; then out="$(printf '%s' "$IN" | EXLOOM_QS="$qs" python3 -I -c "$py" 2>/dev/null)"
 else out="$(printf '%s' "$IN" | jq -r --arg qs "$qs" "$jqf" 2>/dev/null)"; fi
 [[ -n "$out" ]] || exit 0
@@ -54,7 +55,9 @@ case "$ev" in
     printf '%s\n' "$out" | sed 1d | cut -f1 | while IFS= read -r q; do
       if [[ "$q" == "$qspec" ]]; then printf 'spec\t%s\n' "$(exloom_spec_fingerprint "$spec")"
       elif [[ "$q" == "$qtest" ]]; then printf 'test\t%s\n' "$(exloom_spec_fingerprint "$tc")"
-      elif [[ "$q" == "$qsmoke" ]]; then printf 'smoke\t%s\n' "$(exloom_smoke_fingerprint "$v")"
+      elif [[ "$q" == "$qproof" ]]; then printf 'proof\t%s\n' "$(sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p' "$v/proof.json" 2>/dev/null | tail -1)"
+      elif [[ "$q" == Finding\ * ]]; then c="${q#Finding }"; c="${c%% on branch *}"
+        printf '%s\n' "$open" | awk -F'\t' -v c="$c" '$2==c {print "finding\t" c "\t" $3}'
       else printf 'ask\t%s\n' "$q"; fi
     done; } > "$v/person-input.pending" 2>/dev/null
     exit 0 ;;
@@ -84,12 +87,16 @@ printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
     h="$(exloom_spec_fingerprint "$tc")" || continue
     [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "test	$h" \
       && printf '{"check":"person-choice","key":"test-command","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
-  elif [[ -n "$qsmoke" && "$q" == "$qsmoke" ]]; then
-    h="$(exloom_smoke_fingerprint "$v")" || continue
-    [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "smoke	$h" \
-      && printf '{"check":"person-choice","key":"smoke","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
-  elif [[ -n "$qstart" && "$q" == "$qstart" ]]; then
-    [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "ask	$q" && mv "$mir" "${mir}.set-aside-$(date -u +%Y%m%dT%H%M%SZ)-$$" 2>/dev/null
+  elif [[ "$q" == "$qproof" ]]; then
+    h="$(sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p' "$v/proof.json" 2>/dev/null | tail -1)"
+    [[ "$a" == Yes && -n "$h" ]] && printf '%s\n' "$pend" | grep -qxF "proof	$h" \
+      && printf '{"check":"person-choice","key":"unproved","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
+  elif [[ "$q" == Finding\ * ]]; then
+    c="${q#Finding }"; c="${c%% on branch *}"
+    case "$a" in "Fix again") w=fix ;; "Accept: not a real problem") w=accept ;; "Accept: fix later, with a ticket") w=ticket ;; *) continue ;; esac
+    printf '%s\n' "$pend" | awk -F'\t' -v c="$c" '$1=="finding" && $2==c {print $3}' | while IFS= read -r fp; do
+      printf '{"check":"person-choice","key":"finding","answer":"%s","finding":"%s","cite":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$w" "$fp" "$c" "$fk" "$asked" "$now"
+    done
   elif printf '%s\n' "$pend" | grep -qxF "ask	$q"; then
     case "$q|$a" in
       "$qwork|New feature"|"$qwork|Bug fix"|"$qwork|Change to existing code")

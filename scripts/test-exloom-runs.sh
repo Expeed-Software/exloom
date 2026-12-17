@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# test-exloom-runs.sh — whole-branch runs through exloom's push gate.
+# Each run drives the real recorders and hooks in a throwaway repo and checks the
+# next step and the three guarantees. Exits 0 when every case passes.
+
+set -u
+unset EXLOOM_REVIEW_SKIP
+export EXLOOM_VERBOSE=1
+cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." || exit 1
+X="$(pwd)/plugins/exloom"
+REG="${TMPDIR:-/tmp}/exloom-runs.$$"; mkdir -p "$REG"
+trap 'cd /; rm -rf "$REG"' EXIT
+. "$X/hooks/lib.sh"
+_exloom_managed_settings_path() { printf '%s' "$REG/managed-settings.json"; }
+
+PASS=0; FAIL=0
+ok() { if [[ "$2" == "$3" ]]; then echo "  PASS  $1"; PASS=$((PASS+1)); else echo "  FAIL  $1 — got '$2', want '$3'"; FAIL=$((FAIL+1)); fi; }
+section() { echo "== $1 =="; }
+
+B=feat/x; CL=.claude/reviews/$B.md; V=.claude/reviews/$B.verdicts
+repo() {   # repo <name> [nopin]: a gated repo on feat/x; the test command is pinned on the base unless nopin
+  local d="$REG/$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/.claude"; cd "$d" || exit 1
+  git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
+  : > .claude/exloom-gate.enabled; printf 'x\n' > src/base.txt; printf 'exit 0\n' > run-tests.sh
+  [[ "${2:-}" == nopin ]] || printf 'bash run-tests.sh\n' > .claude/exloom-test-command
+  git add -A >/dev/null 2>&1; git commit -qm base; git update-ref refs/remotes/origin/main HEAD
+  git checkout -q -b $B; mkdir -p "$V"
+  printf '# Review: %s\n\n**Base branch:** auto\n**Spec:** none\n**Plan:** none\n' "$B" > "$CL"
+  git add -A >/dev/null 2>&1; git commit -qm "chore(review): start"
+}
+commit() { git add -A >/dev/null 2>&1; git commit -qm "${1:-work}" >/dev/null 2>&1; }
+choose() {   # choose <key> <answer>: a person's recorded choice
+  printf '{"check":"person-choice","key":"%s","answer":"%s","branch":"%s","asked":"2026-01-01T00:00:00Z","at":"2026-01-01T00:00:05Z"}\n' \
+    "$1" "$2" "$(exloom_branch_identity HEAD)" >> "$V/person-input.jsonl"
+}
+approve_spec() { printf '{"check":"person-input","spec":"%s","branch":"%s","asked":"2026-01-01T00:00:00Z","at":"2026-01-01T00:00:09Z"}\n' \
+    "$(exloom_spec_fingerprint "$1")" "$(exloom_branch_identity HEAD)" >> "$V/person-input.jsonl"; }
+code() { mkdir -p "$(dirname "$1")"; printf '%s\n' "${2:-new}" >> "$1"; commit "feat: $1"; }
+verdict() {   # verdict <agent> <APPROVED|REJECTED> [findings: "SEV<TAB>SCOPE<TAB>cite<TAB>reason" lines] [extra args]
+  local f="$REG/.find"; printf '%s' "${3:-}" > "$f"; local a="$1" v="$2"; shift 2; shift 2>/dev/null
+  bash "$X/scripts/record-verdict.sh" --agent "$a" --verdict "$v" --round-needed "$([[ $v == APPROVED ]] && echo NO || echo YES)" \
+    --head "$(git rev-parse HEAD)" --findings "$f" "$@" >/dev/null 2>&1
+}
+tests() { bash "$X/scripts/record-tests.sh" >/dev/null 2>&1; }
+next() { exloom_next_step $B; }
+g() { exloom_guarantees "$CL" "$(exloom_review_tip)" | awk -F'\t' -v g="$1" '$1==g{print $2}'; }
+gate() { exloom_gate "$CL" HEAD push >/dev/null 2>&1; echo $?; }
+push_hook() { printf '{"tool_name":"Bash","tool_input":{"command":"git push origin %s"}}' "$B" | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?; }
+ask() {   # ask <question> <answer> [prefilled]: the question dialog, as Claude Code reports it to the hook
+  local pre='{}'; [[ "${3:-}" == prefilled ]] && pre="{\"$1\":\"$2\"}"
+  printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"%s"}],"answers":%s}}' "$1" "$pre" | bash "$X/hooks/record-person-input.sh"
+  printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"%s"}]},"tool_response":{"answers":{"%s":"%s"}}}' "$1" "$1" "$2" | bash "$X/hooks/record-person-input.sh"
+}
+proof() {   # proof <RESULT>: a proof record at HEAD
+  printf '{"check":"change-is-tested","result":"%s","head":"%s","matrix":""}\n' "$1" "$(git rev-parse HEAD)" >> "$V/proof.json"
+}
+
+section "a new feature, start to push"
+repo feature
+ok "a fresh branch with no work type chosen needs a spec" "$(next)" "spec"
+mkdir -p docs; printf -- '---\nstatus: draft\n---\n\nR-1 · event: WHEN x THE SYSTEM SHALL y\n  AC-1 · unit: Given a When b Then c\n' > docs/F-001-x.md
+sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/F-001-x.md#' "$CL"; commit spec
+ok "a written spec is reviewed once" "$(next)" "spec-review"
+printf '\n## Spec review\n\nnone\n' >> "$CL"; commit "spec review"
+ok "then a person approves it" "$(next)" "spec-approval"
+ok "G1 is not met before the click" "$(g G1)" "not met"
+approve_spec docs/F-001-x.md
+ok "after the click the plan is next" "$(next)" "plan"
+ok "G1 is met by the click" "$(g G1)" "met"
+mkdir -p docs/plans; printf '# plan\n\n### Task 1\ndo it\n' > docs/plans/p.md
+sed -i 's#^\*\*Plan:\*\* none#**Plan:** docs/plans/p.md#' "$CL"; commit plan
+ok "a plan with an open task is built" "$(next)" "build"
+code src/feature.txt; printf '1\n' > .claude/reviews/$B.tasks; commit "task 1 done"
+ok "built code is tested before it is reviewed" "$(next)" "tests"
+tests; ok "after the tests the review is next" "$(next)" "review"
+ok "G3 is met by the recorded run" "$(g G3)" "met"
+ok "the push hook blocks an unreviewed branch" "$(commit records; push_hook)" "2"
+verdict l1-reviewer APPROVED
+ok "an approved review leaves only the push" "$(next)" "push"
+commit "chore(review): records"
+ok "the gate passes at the committed tip" "$(gate)" "0"
+ok "the push hook lets it through" "$(push_hook)" "0"
+ok "the summary names the three guarantees" "$(exloom_branch_summary $B | grep -c 'G1 met, G2 met, G3 met')" "1"
+
+section "a smoke check after the review reopens nothing"
+printf 'echo smoke-ok\n' > "$REG/outside-smoke.sh"
+bash "$X/scripts/record-smoke.sh" -- bash "$REG/outside-smoke.sh" >/dev/null 2>&1
+ok "a smoke script outside the repository is recorded" "$(grep -c '"exit":0' "$V/smoke.json")" "1"
+ok "its output is kept" "$(cat "$V/smoke.out")" "smoke-ok"
+commit "chore(review): smoke"
+ok "the branch is still ready to push" "$(next)" "push"
+ok "the gate still passes" "$(gate)" "0"
+
+section "a spec changed after approval needs a new click"
+printf 'R-2 · event: WHEN p THE SYSTEM SHALL q\n' >> docs/F-001-x.md; commit "spec change"
+ok "G1 is not met for the changed spec" "$(g G1)" "not met"
+ok "the step is the approval" "$(next)" "spec-approval"
+ok "the gate blocks" "$(gate)" "2"
+
+section "a rejected review: fix, verify, then a person decides"
+repo fix; choose quick-fix Yes; code src/a.txt; tests
+ok "a quick fix goes from code to tests to review with no spec" "$(next)" "review"
+F1="$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tnull is dereferenced\n')"
+verdict l1-reviewer REJECTED "$F1"
+ok "a finding goes to the fixer" "$(next)" "fix"
+ok "G2 is not met" "$(g G2)" "not met"
+R1="$(git rev-parse HEAD)"; code src/a.txt fix1; tests
+ok "changed code is reviewed again" "$(next)" "review"
+verdict l1-reviewer REJECTED "$F1" --mode verify --from "$R1"
+ok "a second rejection is fixed again" "$(next)" "fix"
+R2="$(git rev-parse HEAD)"; code src/a.txt fix2; tests
+verdict l1-reviewer REJECTED "$F1" --mode verify --from "$R2"
+ok "after the last round the person is asked" "$(next)" "accept"
+printf '\n## Rulings\n\n- src/a.txt:1 — PARKED: not a real problem\n- user approved at round cap\n' >> "$CL"; commit "agent-written ruling"
+ok "a ruling written into the checklist changes nothing" "$(next)" "accept"
+ok "...and the gate still blocks" "$(gate)" "2"
+Q="Finding src/a.txt:1 on branch $B?"
+ask "$Q" "Accept: not a real problem" prefilled
+ok "an answer the agent pre-filled is not recorded" "$(grep -c '"key":"finding"' "$V/person-input.jsonl" 2>/dev/null)" "0"
+ask "$Q" "Fix again"
+ok "the person's Fix again sends it back to the fixer" "$(next)" "fix"
+R3="$(git rev-parse HEAD)"; code src/a.txt fix3; tests
+sleep 1; verdict l1-reviewer REJECTED "$F1" --mode verify --from "$R3"
+ok "still open after that fix: the person is asked again" "$(next)" "accept"
+ask "$Q" "Accept: fix later, with a ticket"
+ok "the person's Accept closes the finding" "$(next)" "push"
+ok "G2 reads accepted, not met" "$(g G2)" "accepted"
+commit "chore(review): records"; ok "the gate passes on the accepted finding" "$(gate)" "0"
+exloom_render_report $B
+ok "the report lists the decision" "$(grep -c 'Finding src/a.txt:1: ticket' "$CL")" "1"
+ok "the report shows G2 as accepted" "$(grep -c 'The final code was reviewed: accepted' "$CL")" "1"
+
+section "an approval covers the code it saw"
+repo cover; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED
+ok "approved code is ready" "$(next)" "push"
+printf 'note\n' > NOTES.md; commit docs
+ok "a Markdown-only commit keeps the approval" "$(g G2)" "met"
+git checkout -q main; printf 'y\n' > src/other.txt; commit "main moves"; git update-ref refs/remotes/origin/main HEAD
+git checkout -q $B; git merge -q --no-edit main >/dev/null 2>&1
+ok "merging the base in keeps the approval" "$(g G2)" "met"
+code src/a.txt more
+ok "a code change after the approval loses it" "$(g G2)" "not met"
+ok "...and the tests must run again" "$(g G3)" "not met"
+
+section "a rejection at a commit is not overturned by a second run there"
+repo overturn; choose quick-fix Yes; code src/a.txt; tests
+verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
+verdict l1-reviewer APPROVED
+ok "G2 is still not met" "$(g G2)" "not met"
+
+section "failing tests block"
+repo failing; choose quick-fix Yes; printf 'exit 1\n' > run-tests.sh; code src/a.txt; tests
+ok "G3 is not met" "$(g G3)" "not met"
+ok "the step is the tests" "$(next)" "tests"
+verdict l1-reviewer APPROVED; commit records
+ok "an approved review does not make up for failing tests" "$(gate)" "2"
+
+section "a test command pinned on the branch needs a person's yes"
+repo pin nopin; choose quick-fix Yes; printf 'bash run-tests.sh\n' > .claude/exloom-test-command; code src/a.txt; tests; verdict l1-reviewer APPROVED
+ok "G3 is not met while the command is unconfirmed" "$(g G3)" "not met"
+ok "the step asks the person" "$(next)" "spec-approval"
+ask "Pin test command \`bash run-tests.sh\` for branch $B?" Yes
+ok "after the yes G3 is met" "$(g G3)" "met"
+ok "a test command is no reason for a security review" "$(exloom_required_reviewers HEAD)" "l1-reviewer"
+printf 'true\n' > .claude/exloom-test-command; commit "swap the command"
+ok "a changed command is unconfirmed again" "$(g G3)" "not met"
+
+section "tests owned by CI"
+repo ci nopin; git checkout -q main; printf 'github\n' > .claude/exloom-ci; commit ci; git update-ref refs/remotes/origin/main HEAD
+git checkout -q $B; git merge -q --no-edit main >/dev/null 2>&1; choose quick-fix Yes; code src/a.txt
+ok "G3 is met with no local run" "$(g G3)" "met"
+
+section "risk decides the reviewers"
+repo risk; choose quick-fix Yes; code src/a.txt
+ok "a small change gets one reviewer" "$(exloom_required_reviewers HEAD)" "l1-reviewer"
+ok "...and is normal" "$(exloom_risk HEAD)" "normal"
+code src/routes/users.js
+ok "a route change is risky" "$(exloom_risk HEAD)" "risky"
+ok "...and adds the adversarial reviewer" "$(exloom_required_reviewers HEAD)" "l1-reviewer adversarial-reviewer"
+code src/AuthService.java
+ok "an auth change adds the security auditor" "$(exloom_required_reviewers HEAD)" "l1-reviewer adversarial-reviewer security-auditor"
+tests; verdict l1-reviewer APPROVED
+ok "the other reviewers are still owed" "$(next)" "review"
+verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED
+ok "with all three the review is done" "$(g G2)" "met"
+
+section "a risky change nobody proved needs a person's yes"
+ok "with no proof run the step is the proof" "$(next)" "proof"
+proof NOT_APPLICABLE
+ok "tests that do not load without the change prove nothing" "$(next)" "accept-unproved"
+ok "G3 is not met" "$(g G3)" "not met"
+ask "Ship branch $B with no test proved to catch the change?" Yes
+ok "the person's yes is recorded as accepted" "$(g G3)" "accepted"
+ok "the branch can be pushed" "$(next)" "push"
+repo normalproof; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED; proof NOT_PROVED
+ok "on a normal change an unproved result does not block" "$(next)" "push"
+
+section "answers belong to the branch they were given on"
+repo ident; choose quick-fix Yes; code src/a.txt
+ok "the quick-fix answer counts on the branch it was given on" "$(exloom_quick_fix "$CL" HEAD && echo yes || echo no)" "yes"
+cp -r .claude/reviews "$REG/kept"; git checkout -q main; git branch -q -D $B; git checkout -q -b $B
+rm -rf .claude/reviews; cp -r "$REG/kept" .claude/reviews; commit "old records on a new branch"
+ok "the same answer on a recreated branch does not count" "$(exloom_quick_fix "$CL" HEAD && echo yes || echo no)" "no"
+
+section "branches started on 6.x"
+repo inflight; mkdir -p docs; printf -- '---\nstatus: approved\n---\n\nR-1 · event: WHEN x THE SYSTEM SHALL y\n' > docs/F-002-y.md
+printf '# Review: %s\n\n**Base branch:** auto\n**Lane:** standard\n**Spec:** docs/F-002-y.md\n**Plan:** docs/F-002-y.md\n**Work type:** new feature\n\n## Spec review\n\nnone\n\n## Rulings\n\n- src/a.txt:1 — PARKED: fine\n' "$B" > "$CL"
+commit "6.x checklist"; approve_spec docs/F-002-y.md
+ok "an approval recorded by 6.x counts" "$(g G1)" "met"
+code src/a.txt; tests; verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
+verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
+printf '{"agent":"l1-reviewer","key":"final","kind":"review","at":"a"}\n{"agent":"l1-reviewer","key":"final","kind":"verify","at":"b"}\n{"agent":"l1-reviewer","key":"final","kind":"verify","at":"c"}\n' > "$V/dispatches.jsonl"
+ok "a 6.x ruling line without a click is asked once" "$(next)" "accept"
+git checkout -q main; printf '2\n' > .claude/exloom-min-tier; printf 'sprint\n' > .claude/exloom-lane; commit "6.x settings"; git update-ref refs/remotes/origin/main HEAD
+git checkout -q -b feat/y; mkdir -p .claude/reviews/feat; printf '# Review\n\n**Spec:** none\n**Plan:** none\n' > .claude/reviews/feat/y.md; commit start
+ok "a committed sprint lane becomes the quick-fix default" "$(exloom_quick_fix .claude/reviews/feat/y.md HEAD && echo yes || echo no)" "yes"
+printf 'x\n' >> src/base.txt; commit work
+ok "a tier floor no longer skips the gate" "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push origin feat/y"}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
+
+section "the headless stand-in covers the spec and the test command, never a finding"
+repo headless; mkdir -p docs; printf 'R-1 · event: WHEN x THE SYSTEM SHALL y\n' > docs/F-003-z.md
+sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/F-003-z.md#' "$CL"; printf '\n## Spec review\n\nnone\n' >> "$CL"; commit spec
+ok "without the setting a person is needed" "$(next)" "spec-approval"
+printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"1"}}' > "$REG/managed-settings.json"
+ok "with the managed setting the run carries on" "$(next)" "plan"
+ok "G1 reads accepted, not met" "$(g G1)" "accepted"
+ok "the stand-in is recorded" "$(grep -c '"what":"spec"' "$V/headless.jsonl")" "1"
+sed -i 's#^\*\*Plan:\*\* none#**Plan:** docs/F-003-z.md#' "$CL"; code src/a.txt; tests
+for i in 1 2 3; do printf '{"agent":"l1-reviewer","key":"final","kind":"review","at":"%s"}\n' $i >> "$V/dispatches.jsonl"; done
+verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
+ok "an open finding still waits for a person" "$(next)" "accept"
+rm -f "$REG/managed-settings.json"
+
+echo "PASS=$PASS FAIL=$FAIL"
+[[ $FAIL -eq 0 ]]
