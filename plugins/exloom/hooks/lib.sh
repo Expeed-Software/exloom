@@ -2505,7 +2505,7 @@ commit $(exloom_verdict_dir "$checklist")/headless.jsonl, which records the stan
     fi
   fi
   if [[ $is_report -eq 1 ]] && { [[ "$(printf '%s\n' "$content" | grep -c '^### Approvals')" != 1 ]] \
-       || [[ "$(printf '%s\n' "$content" | awk '/^### Approvals/{f=1; next} /^#/{f=0} f && NF')" \
+       || [[ "$(printf '%s\n' "$content" | awk '/^### Approvals/{f=1; next} /^### Criteria$/{f=0} f && NF')" \
              != "$(_exloom_approvals_lines "$checklist" "$sa_spec" "$tip" 0)" ]]; }; then
     _exloom_block "$action" "The Approvals section of ${checklist} does not match the recorded answers.
 It is generated: run exloom_render_report and commit the checklist; never edit that section."
