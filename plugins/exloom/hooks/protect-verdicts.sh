@@ -60,8 +60,7 @@ _is_record_verdict_call() {
   printf '%s' "$c" | grep -qE '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:\\-]*record-verdict[.]sh"?([[:space:]]+--[a-z-]+[[:space:]]+("[A-Za-z0-9._/:\\ -]+"|[A-Za-z0-9._/:\\-]+))*[[:space:]]*$'
 }
 _only_reads() {   # one plain read, stage or commit, optionally piped to head, tail or wc
-  printf '%s' "$1" | grep -qE -- '--(ext-diff|textconv|output|exec)' && return 1
-  printf '%s' "$1" | grep -qE '^[[:space:]]*(cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit|diff|log|show))([[:space:]][^;&|`$<>]*)?(\|[[:space:]]*(head|tail|wc)([[:space:]]+-[A-Za-z0-9]+)*([[:space:]]+[0-9]+)?[[:space:]]*)?$'
+  printf '%s' "$1" | grep -qE '^[[:space:]]*(cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit))([[:space:]][^;&|`$<>]*)?(\|[[:space:]]*(head|tail|wc)([[:space:]]+-[A-Za-z0-9]+)*([[:space:]]+[0-9]+)?[[:space:]]*)?$'
 }
 _runs_record_verdict() {   # the raw command: any mention that is not one plain read
   local c="$1"
@@ -69,14 +68,16 @@ _runs_record_verdict() {   # the raw command: any mention that is not one plain 
   [[ "$c" == *$'\n'* || "$c" == *$'\r'* ]] && return 0
   ! _only_reads "$c"
 }
-_writes_remote_refs() {   # per command segment: a write that names remote-tracking refs
+_writes_remote_refs() {   # the command names remote-tracking refs and some part of it writes
   local c seg
-  c="$(printf '%s' "$1" | sed -E "s/[0-9]?>[[:space:]]*\/dev\/null//g; s/2>&1//g; s/['\"]?\+?refs\/heads\/\*:refs\/remotes\/[A-Za-z0-9_-]+\/\*['\"]?//g")"
+  c="$(printf '%s' "$1" | sed -E 's/[0-9]?>[[:space:]]*\/dev\/null//g; s/2>&1//g')"
   printf '%s' "$c" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?update-ref[[:space:]]+([^;&|]*[[:space:]])?--stdin' && return 0
+  printf '%s' "$c" | grep -Eq 'refs[/\\]+remotes|packed-refs' || return 1
   while IFS= read -r seg; do
-    printf '%s' "$seg" | grep -Eq 'refs[/\\]+remotes|packed-refs' || continue
     printf '%s' "$seg" | grep -Eq '^[[:space:]]*git[[:space:]]+symbolic-ref[[:space:]]+((-q|--short)[[:space:]]+)*[^[:space:]-][^[:space:]]*[[:space:]]*$' && continue
-    printf '%s' "$seg" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?(update-ref|symbolic-ref|push|fetch|pull|remote|pack-refs)([[:space:]]|$)|>>?[[:space:]]*[^[:space:]]*(refs[/\\]|packed-refs)|(^|[^[:alnum:]_])(rm|mv|cp|ln|tee|truncate|touch|install|dd)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i' && return 0
+    [[ "$seg" =~ ^[[:space:]]*git[[:space:]]+fetch([[:space:]]+([A-Za-z0-9_-]+))?[[:space:]]*$ ]] \
+      && { [[ -z "${BASH_REMATCH[2]}" ]] || git remote 2>/dev/null | grep -qxF "${BASH_REMATCH[2]}"; } && continue
+    printf '%s' "$seg" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?(update-ref|symbolic-ref|push|fetch|pull|remote|pack-refs|config)([[:space:]]|$)|>>?[[:space:]]*[^[:space:]&]|(^|[^[:alnum:]_])(rm|mv|cp|ln|tee|truncate|touch|install|dd|cd|pushd)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=' && return 0
   done < <(printf '%s\n' "$c" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
   return 1
 }
