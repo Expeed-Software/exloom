@@ -1913,23 +1913,26 @@ _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> 
 # is created once and kept; the block between the report markers is rebuilt
 # from receipts on every call, from the working tree so it can be committed.
 # Who approved what, from the recorded answers, so a reader of the pull request sees it.
-_exloom_approvals_lines() {   # <checklist> <spec>
-  local log v fp at
-  log="$(_exloom_person_log "$1" HEAD 1)"; v="$(exloom_verdict_dir "$1")"
+_exloom_approvals_lines() {   # <checklist> <spec> <tip> <worktree 0|1>: read as the gate reads them
+  local log v fp at lane show
+  log="$(_exloom_person_log "$1" "$3" "$4")"; v="$(exloom_verdict_dir "$1")"
+  lane="$(exloom_branch_lane "$1" "$3" "$4" "$(MSYS_NO_PATHCONV=1 git show "$3:$1" 2>/dev/null | tr -d '\r')")"
+  show() { if [[ "$4" == 1 ]]; then cat "$1" 2>/dev/null; else MSYS_NO_PATHCONV=1 git show "$3:$1" 2>/dev/null; fi; }
   _at() { sed -n 's/.*"at":"\([^"]*\)".*/\1/p' | tail -1; }
-  if [[ -n "$2" && "$2" != none && -f "$2" ]]; then
-    fp="$(exloom_spec_fingerprint "$2")"
+  if [[ -n "$2" && "$2" != none && "$2" != *'`'* ]] && [[ -n "$(show "$2" "" "$3" "$4")" ]]; then
+    fp="$(show "$2" "" "$3" "$4" | exloom_spec_fingerprint)"
     at="$(printf '%s\n' "$log" | grep -F "\"spec\":\"$fp\"" | _at)"
     if [[ -n "$at" ]]; then printf -- '- Spec `%s`: approved by a person at %s\n' "$2" "$at"
-    elif grep -qsF "\"what\":\"spec\",\"fingerprint\":\"$fp\"" "$v/headless.jsonl"; then printf -- '- Spec `%s`: headless stand-in (managed settings), not a person\n' "$2"
+    elif _exloom_headless_ok "$lane" && show "$v/headless.jsonl" "" "$3" "$4" | grep -qF "\"what\":\"spec\",\"fingerprint\":\"$fp\""; then
+      printf -- '- Spec `%s`: headless stand-in (managed settings), not a person\n' "$2"
     else printf -- '- Spec `%s`: not approved as it is now\n' "$2"; fi
   fi
-  if [[ -f .claude/exloom-test-command ]]; then
-    fp="$(exloom_spec_fingerprint .claude/exloom-test-command)"
+  fp="$(show .claude/exloom-test-command "" "$3" "$4" | exloom_spec_fingerprint)"
+  if [[ -n "$fp" ]]; then
     at="$(printf '%s\n' "$log" | grep -F "\"key\":\"test-command\",\"answer\":\"$fp\"" | _at)"
     [[ -n "$at" ]] && printf -- '- Test command: confirmed by a person at %s\n' "$at"
   fi
-  fp="$(exloom_smoke_fingerprint "$v" 2>/dev/null)"
+  if [[ "$4" == 1 ]]; then fp="$(exloom_smoke_fingerprint "$v" 2>/dev/null)"; else fp="$(exloom_smoke_fingerprint "$v" "$3" 2>/dev/null)"; fi
   if [[ -n "$fp" ]]; then
     at="$(printf '%s\n' "$log" | grep -F "\"key\":\"smoke\",\"answer\":\"$fp\"" | _at)"
     [[ -n "$at" ]] && printf -- '- Smoke result: confirmed by a person at %s\n' "$at"
@@ -1959,7 +1962,7 @@ exloom_render_report() {   # exloom_render_report <branch>
     else printf '**Derived tier:** %s\n' "$tier"; fi
     [[ -n "$reasons" ]] && printf '%s\n' "$reasons"
     printf 'Reviewed code commit: %s\n\n### Approvals\n\n' "$tip"
-    _exloom_approvals_lines "$file" "$spec"
+    _exloom_approvals_lines "$file" "$spec" HEAD 1
     printf '\n### Criteria\n\n' 
     _exloom_matrix_table "$(grep -F '"result":"PROVED"' "${vdir}/proof.json" 2>/dev/null | tail -1 \
       | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p')" "$spec"
@@ -2500,6 +2503,12 @@ A headless or SDK session cannot approve a spec. With EXLOOM_HEADLESS_APPROVE "1
 commit $(exloom_verdict_dir "$checklist")/headless.jsonl, which records the stand-in, and push again."
       return 2
     fi
+  fi
+  if [[ $is_report -eq 1 ]] && [[ "$(printf '%s\n' "$content" | awk '/^### Approvals/{f=1; next} /^#/{f=0} f && /^- /')" \
+       != "$(_exloom_approvals_lines "$checklist" "$sa_spec" "$tip" 0)" ]]; then
+    _exloom_block "$action" "The Approvals section of ${checklist} does not match the recorded answers.
+It is generated: run exloom_render_report and commit the checklist; never edit that section."
+    return 2
   fi
   if exloom_test_command_unconfirmed "$checklist" "$tip" "$worktree" \
      && ! { _exloom_headless_ok "$lane" && _exloom_headless_record "$checklist" "$tip" test-command \

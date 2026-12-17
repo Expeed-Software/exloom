@@ -43,7 +43,7 @@ mkdir -p "$VDIR" || exit 2
 
 # A script outside the repository leaves the pull request with a check no one else can run again.
 for a in "$@"; do
-  case "$a" in *.sh|*.bash|*.js|*.mjs|*.cjs|*.ts|*.py|*.rb|*.ps1|*.bat|*.cmd) ;; *) continue ;; esac
+  case "${a,,}" in *.sh|*.bash|*.js|*.mjs|*.cjs|*.ts|*.py|*.rb|*.ps1|*.bat|*.cmd) ;; *) continue ;; esac
   [[ -f "$a" ]] || continue
   d="$(cd "$(dirname "$a")" 2>/dev/null && pwd -P)"
   case "$d/" in "$(pwd -P)/"*) ;; *)
