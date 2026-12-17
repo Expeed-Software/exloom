@@ -17,7 +17,7 @@ At the start it asks three things: is this a quick fix, what kind of work it is,
 
 ## What a push needs
 
-Three guarantees, each read from a recorded event: a person approved the spec, the final code was reviewed, the tests pass. Smoke and proof run before the review and are reported, not gated.
+Three guarantees, each read from a recorded event: a person approved the spec, the final code was reviewed, the tests pass. A smoke test and a proof are optional, off unless the repository switched them on.
 
 ## Review rounds
 

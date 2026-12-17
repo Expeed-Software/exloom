@@ -7,7 +7,7 @@ On a feature branch, `/exloom` walks the work through each step and runs the nex
 1. **Brainstorm and spec** — the request becomes a spec with numbered requirements and acceptance criteria. A change to existing code gets a short change note; a bug fix starts from a failing test.
 2. **Plan** — a step-by-step plan someone other than its author can execute.
 3. **Build** — one task at a time, one commit each.
-4. **Tests, proof and smoke test** — the pinned test command runs on the committed code, the tests are rerun without the change to show they catch it, and the real thing is run once. All before the review.
+4. **Tests** — the pinned test command runs on the committed code, before the review. A repository can also switch on the proof (the tests are rerun without the change to show they catch it) and a smoke test (the real thing is run once); both are off unless asked for.
 5. **Review** — the whole branch is reviewed once against the code and the spec; a fixer agent fixes only what is reported, and after two fix rounds a person decides what is left.
 6. **Push** — allowed once three guarantees hold.
 
@@ -72,7 +72,9 @@ Derived from the diff, never declared, never lowered:
 
 **L1 must cover the code you push.** Adversarial and security must have approved on the branch, and are asked again only when a later commit changes the risky code itself.
 
-### What is reported, not gated
+### Optional checks, off by default
+
+Commit an empty `.claude/exloom-proof.enabled` or `.claude/exloom-smoke.enabled` to switch one on. A branch can switch one on for itself; it cannot switch off one its base has.
 
 - **The proof is an experiment.** `prove-change-is-tested.sh` runs your tests at the base commit, then at the base with your tests added, then with change and tests together. If your tests pass without your change, they do not test it. The report says `n of m criteria proved`; tests that cannot even load without the change prove nothing and count as zero. It blocks only a risky change with nothing proved, until a person accepts that by click.
 - **The smoke test** runs once, before the review: the command and what it printed, recorded by `record-smoke.sh`. Nothing is committed for it, so it cannot reopen a review.
@@ -105,6 +107,8 @@ Optional, all committed. `exloom-ci`, `exloom-skip-branches` and `exloom-protect
 |---|---|
 | `.claude/exloom-reviewer-model` | `<reviewer>: <model>` lines; every reviewer runs on Opus unless listed |
 | `.claude/exloom-max-rounds` | review passes before the person decides what is left, default 3: the review and two fix rounds |
+| `.claude/exloom-proof.enabled` | switches the proof on: it runs once per branch as a report, and a risky change with nothing proved needs a person's yes |
+| `.claude/exloom-smoke.enabled` | switches the once-per-branch smoke test on |
 | `.claude/exloom-proof.disabled` | this repository runs no tests here: turns off the test guarantee and the proof, for a suite that cannot run from tracked files alone |
 | `.claude/exloom-test-command` | the command `record-tests.sh` and the proof run — pin one that is valid at any base, not one naming this branch's test classes |
 | `.claude/exloom-test-patterns` | extra globs, one per line, for files the proof should treat as tests |
@@ -179,7 +183,7 @@ reviewers:
 
 1. Install exloom and run `/exloom-setup`.
 2. `git checkout -b try/exloom-gate`, make a small code change, **commit it**.
-3. `/exloom` — creates the checklist, asks the start questions, runs the tests and the smoke test, dispatches the reviewer and records the reviewed commit, until it reports the branch ready.
+3. `/exloom` — creates the checklist, asks the start questions, runs the tests, dispatches the reviewer and records the reviewed commit, until it reports the branch ready.
 4. `git push` is allowed.
 5. Make **another** code commit without re-reviewing, then push again — **blocked**. The review no longer covers the tip.
 
@@ -211,7 +215,7 @@ Every loop is bounded:
 - **Re-review checks the fix, not the branch.** A verify pass reads its earlier findings and the fix range only.
 - **Minor, out-of-scope and pre-existing findings go to a ledger**, `<branch>.ledger.md`, and never start another round.
 - **A separate fixer** makes the smallest fix at the cited line.
-- **Nothing after the review changes code.** Tests, proof and smoke run before it, and none of them commits anything.
+- **Nothing after the review changes code.** Tests, and the proof and smoke test where switched on, run before it, and none of them commits anything.
 - **Merging main costs no review.** A merge of the base branch alone keeps the L1 approval and the test result.
 - **Reference docs are warned on, never blocked.** When code behind an existing `docs/db/`, `docs/api/` or `docs/data-model/` changes without the doc, the push shows a warning. A commit touching only document files in the doc folders (`.md`, `.mmd`, `.txt`, `.adoc`, `.rst`, Office files, `.pdf`, `.drawio`, images, plus `.claude/exloom-doc-patterns`) keeps the L1 approval; anything else there, such as an OpenAPI or SQL file, needs review.
 - **Tags are not branches.** `git push origin v1.0.0` for an existing tag, and `git push --tags`, push no branch code and are not gated.

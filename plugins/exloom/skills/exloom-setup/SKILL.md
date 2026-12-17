@@ -40,7 +40,9 @@ Detect the stack and propose:
 
 These forms write a JUnit report, which is how the proof counts the spec's criteria; with the user's agreement, add `test-results/` to `.gitignore`. Dry-run it once, non-interactively, with a 10-minute timeout. It must exit 0 without waiting for input or a browser. If it hangs or fails, show the last lines and ask for the right one; never pin a command that has not passed. The proof runs this command in a throwaway copy of the repository with nothing installed, so it must install what it needs first: for npm, `{ [ -d node_modules ] || npm ci; } && npm test`. Run it once in a temporary copy of the project without the installed dependencies before pinning it. Then write `.claude/exloom-test-command` and ask with AskUserQuestion exactly ``Pin test command `<the command>` for branch <branch>?``, options `Yes` and `No`; on No, ask for the right one. A first command does not raise the tier, but the push waits for the person's Yes. If the project's own test script, such as `npm test`, fails while another command passes, pin the one that passes and tell the user their script is broken, with its last lines, and ask once: fix it as the plan's first task (recommended)? Never fix it unasked.
 
-If the suite needs local secrets or untracked state, the proof cannot run here: with the user's agreement write `.claude/exloom-proof.disabled` instead.
+If the suite needs local secrets or untracked state, it cannot run here: with the user's agreement write `.claude/exloom-proof.disabled` instead.
+
+The proof and the smoke test are off by default. Only if the user asks for one, write an empty `.claude/exloom-proof.enabled` or `.claude/exloom-smoke.enabled`.
 
 **Running only some tests.** Work out this repo's form with `{tests}` where the paths or class names go — `./gradlew test --continue --tests {tests}`, `pytest {tests}`. Dry-run it with one existing test file: it must exit 0 and show that test ran. Only then write `.claude/exloom-test-select`. If it fails or runs no tests, write nothing: the built-in selection and the whole-suite fallback apply.
 

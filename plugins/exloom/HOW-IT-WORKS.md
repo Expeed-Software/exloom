@@ -45,16 +45,16 @@ With no test command committed, the first `/exloom` on a branch pins one and ask
 | `spec-approval` | a new feature's spec has no approval from a person | a synopsis, then one click: Approve, or Change it. An agent with no one to ask stops here |
 | `plan` | a multi-task change needs one | `exloom:planning-for-handoff` |
 | `build` | tasks remain | `exloom:executing-handoff-plans`, then `scripts/fast-check.sh` after each task — compile, lint and the tests it touched, under a minute, warning only |
-| `tests` | the pinned test command has not passed on this code | `scripts/record-tests.sh`; then, once per branch, the proof report and `/smoke-test` |
+| `tests` | the pinned test command has not passed on this code | `scripts/record-tests.sh`; then, once per branch and only where switched on, the proof report and `/smoke-test` |
 | `review` | a required reviewer has not covered this code | `/review-complete` dispatches them. A reviewer is always a fresh dispatch; resuming one is refused |
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim, then the same reviewer in verify mode |
 | `accept` | findings are still open after the fix rounds | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket |
-| `proof` | a risky change has no proof run on this code | `scripts/prove-change-is-tested.sh` |
-| `accept-unproved` | a risky change, and no test is proved to catch it | one click: ship it anyway, or add a test |
+| `proof` | the proof is switched on, and a risky change has no proof run on this code | `scripts/prove-change-is-tested.sh` |
+| `accept-unproved` | the proof is switched on, the change is risky, and no test is proved to catch it | one click: ship it anyway, or add a test |
 | `push` | the three guarantees hold | the gate lets it through |
 | `blocked` | the gate cannot name a next step | read what it printed |
 
-Tests, proof and smoke run **before** the review and commit no code, so nothing that happens after a review can reopen it.
+Tests run **before** the review and commit no code, so nothing that happens after a review can reopen it. The same holds for the proof and the smoke test, which are off unless the repository commits `.claude/exloom-proof.enabled` or `.claude/exloom-smoke.enabled`.
 
 ## What a push needs
 
@@ -67,6 +67,8 @@ Tests, proof and smoke run **before** the review and commit no code, so nothing 
 `exloom_guarantees` prints each as met, accepted or not met; `/exloom status` shows the same in one line. Nothing written in the checklist is read.
 
 ## The proof, and what it costs
+
+Off by default; `.claude/exloom-proof.enabled` switches it on.
 
 `prove-change-is-tested.sh` runs your tests at the base commit, then at the base with your tests added, then with change and tests together. If your tests pass without your change, they do not test it.
 
