@@ -62,7 +62,8 @@ _is_record_verdict_call() {
 _runs_record_verdict() {   # any mention that is not plainly a read, a stage or a commit
   local c; c="$(exloom_strip_heredocs "$1" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g; s/(-m|--message=?)[[:space:]]*\"[^\"]*\"//g")"
   [[ "$c" == *record-verdict* ]] || return 1
-  ! printf '%s' "$c" | tr '\n' ' ' | grep -qE '^[[:space:]]*(cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit))([[:space:]][^;&|`$<>]*)?$'
+  [[ "$c" == *$'\n'* || "$c" == *$'\r'* ]] && return 0
+  ! printf '%s' "$c" | grep -qE '^[[:space:]]*(cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit))([[:space:]][^;&|`$<>]*)?$'
 }
 if [[ "$TOOL" == "Bash" ]] && _runs_record_verdict "$(_tool_input command)"; then
   _CALLER="$(exloom_json_field "$HOOK_INPUT" agent_type)"

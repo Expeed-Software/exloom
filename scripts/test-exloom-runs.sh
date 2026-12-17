@@ -295,6 +295,7 @@ ok "a reviewer records its own verdict" "$(pv 'bash /p/scripts/record-verdict.sh
 ok "...but not another reviewer's" "$(pv 'bash /p/scripts/record-verdict.sh --agent security-auditor --verdict APPROVED --round-needed NO' exloom:l1-reviewer)" "2"
 ok "...or behind a variable or another program" "$(pv 'S=/p/scripts/record-verdict.sh; python3 -c 1; bash $S --agent l1-reviewer --verdict APPROVED')" "2"
 ok "...or through a reader that can execute" "$(pv 'sed -n 1e\\ bash\\ x /p/scripts/record-verdict.sh')" "2"
+ok "...or on a second line" "$(pv 'cat /p/scripts/record-verdict.sh\nbash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED')" "2"
 ok "reading the recorder is not running it" "$(pv 'cat /p/scripts/record-verdict.sh')" "0"
 ok "the test recorder runs bare" "$(pv 'bash /p/scripts/record-tests.sh')" "0"
 ok "...and not with its tools swapped" "$(pv 'PATH=/tmp/shim:$PATH bash /p/scripts/record-tests.sh')" "2"
