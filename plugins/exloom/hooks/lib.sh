@@ -647,14 +647,63 @@ _exloom_no_code_yet() {   # _exloom_no_code_yet <spec> <plan>
        ":(exclude)$1" ${2:+":(exclude)$2"} 2>/dev/null | awk -F'\t' '!($1 == "D" && $2 ~ /\.md$/)')" ]]
 }
 
+# Records stay uncommitted until the push step, so each is mirrored under .git/exloom/<branch identity>,
+# which no checkout, reset, stash or clean touches. A file cut back or deleted is restored.
+exloom_receipt_mirror() {   # <branch>
+  local g id; g="$(git rev-parse --git-dir 2>/dev/null)" || return 1
+  id="$(exloom_branch_identity "refs/heads/$1" 2>/dev/null)"; [[ -n "$id" ]] || return 1
+  printf '%s/exloom/%s/%s.verdicts' "$g" "$id" "$1"
+}
+_exloom_rewritable_receipt() { case "$1" in smoke.out|tests.out|*/smoke.out|*/tests.out) return 0 ;; esac; return 1; }
+_exloom_is_prefix() {   # <a> <b>: a is a prefix of b, line-end CRs ignored
+  local x y n r; x="$(mktemp)" && y="$(mktemp)" || return 1
+  awk '{sub(/\r$/,"")}1' < "$1" > "$x" 2>/dev/null; awk '{sub(/\r$/,"")}1' < "$2" > "$y" 2>/dev/null
+  n="$(wc -c < "$x")"; [[ $n -le $(wc -c < "$y") ]] && cmp -s -n "$n" "$x" "$y"; r=$?
+  rm -f "$x" "$y"; return $r
+}
+exloom_sync_receipts() {   # <branch>, run from the repository's top
+  local v s f w o
+  v=".claude/reviews/$1.verdicts"
+  s="$(exloom_receipt_mirror "$1")" || return 0
+  [[ -d "$v" || -d "$s" ]] || return 0
+  [[ -L .claude || -L .claude/reviews || -L "$v" || -L "$s" ]] && return 0
+  mkdir -p "$v" "$s" 2>/dev/null || return 0
+  case "$(cd "$v" && pwd -P)/" in "$(pwd -P)/.claude/reviews/"*) ;; *) return 0 ;; esac
+  for f in $( { ls -A "$v"; ls -A "$s"; } 2>/dev/null | sort -u); do
+    [[ "$f" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$f" != *.pending ]] || continue
+    w="$v/$f"; o="$s/$f"
+    [[ -L "$w" || -L "$o" || ( -e "$w" && ! -f "$w" ) || ( -e "$o" && ! -f "$o" ) ]] && continue
+    if [[ -f "$o" ]] && { [[ ! -f "$w" ]] || { _exloom_is_prefix "$w" "$o" && ! _exloom_is_prefix "$o" "$w"; }; }; then cp "$o" "$w"
+    elif [[ -f "$w" ]] && { [[ ! -f "$o" ]] || _exloom_rewritable_receipt "$f" || _exloom_is_prefix "$o" "$w"; }; then awk '{sub(/\r$/,"")}1' < "$w" > "$o"; fi
+  done
+  return 0
+}
+# Records only grow: every mirrored record must still be whole in <tip>. Prints the first one cut back or removed.
+_exloom_receipts_rewound() {   # <checklist> <tip>
+  local v b s f tipf; v="$(exloom_verdict_dir "$1")"; b="${v#.claude/reviews/}"
+  s="$(exloom_receipt_mirror "${b%.verdicts}")" || return 1
+  [[ -d "$s" && ! -L "$s" ]] || return 1
+  tipf="$(mktemp)" || return 1
+  for f in $(ls -A "$s" 2>/dev/null); do
+    _exloom_rewritable_receipt "$f" && continue
+    [[ -f "$s/$f" && ! -L "$s/$f" ]] || continue
+    MSYS_NO_PATHCONV=1 git show "$2:$v/$f" > "$tipf" 2>/dev/null || : > "$tipf"
+    _exloom_is_prefix "$s/$f" "$tipf" || { rm -f "$tipf"; printf '%s' "$v/$f"; return 0; }
+  done
+  rm -f "$tipf"; return 1
+}
+
 _exloom_show() { MSYS_NO_PATHCONV=1 git show "$1:$2" 2>/dev/null | tr -d '\r'; }   # <commit> <path>
 
-# Same code: nothing outside .claude and Markdown differs. Merging the base in is not a change.
+# Same code: since <reviewed> only reference documents changed, or nothing that can change behaviour. Merging the base in is not a change.
 _exloom_same_code() {   # <reviewed sha> <tip>
-  local own
+  local own changed
   git cat-file -e "$1^{commit}" 2>/dev/null || return 1
   own="$(exloom_own_base "$1" "$2")"
-  [[ -z "$(git diff --name-only "$own" "$2" -- . ':(exclude).claude' ':(exclude)*.md' 2>/dev/null)" ]]
+  changed="$(git diff --name-only "$own" "$2" -- . ':(exclude).claude' 2>/dev/null | grep -viE '\.(md|mmd)$')"
+  [[ -z "$changed" ]] && return 0
+  printf '%s\n' "$changed" | _exloom_only_reference_docs "$1" && return 0
+  ! exloom_diff_is_behavioural "$own" "$2"
 }
 
 exloom_quick_fix() {   # <checklist> <tip>: the person's Yes, or with no answer a sprint lane committed on the base
@@ -713,7 +762,7 @@ exloom_required_reviewers() {   # <tip>
 # An approval at a commit the same reviewer rejected does not count.
 _exloom_last_verdict() {   # <checklist> <tip> <agent>
   local lines last sha kind
-  lines="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/$3.json" | grep -E '"verdict":"(APPROVED|REJECTED)"')"
+  lines="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/$3.json" | grep -F "\"agent\":\"$3\"," | grep -E '"verdict":"(APPROVED|REJECTED)"')"
   last="$(printf '%s\n' "$lines" | tail -1)"; [[ -n "$last" ]] || return 0
   sha="$(printf '%s' "$last" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
   kind=APPROVED; [[ "$last" == *'"verdict":"REJECTED"'* ]] && kind=REJECTED
@@ -726,22 +775,25 @@ _exloom_finding_answer() {   # <checklist> <tip> <fingerprint>: prints "<answer>
     | sed -n 's/.*"answer":"\([a-z]*\)".*"at":"\([^"]*\)".*/\1 \2/p'
 }
 
-# Findings the reviewers left open that no person has accepted: "<agent>\t<cite>\t<fingerprint>\t<severity>\t<reason>".
+# Blocking findings a reviewer raised that it has not since marked addressed: "<agent>\t<cite>\t<fingerprint>\t<severity>\t<reason>\t<accepted 0|1>".
+# Read over the reviewer's whole history, so a later approval cannot drop one.
+_exloom_standing_findings() {   # <checklist> <tip> <agent>
+  local cite fp sev why ans
+  _exloom_show "$2" "$(exloom_verdict_dir "$1")/$3.findings.jsonl" | awk '
+    { c=$0; if (!sub(/.*"cite":"/,"",c)) next; sub(/".*/,"",c); if (!(c in last)) order[++n]=c; last[c]=$0 }
+    END { for (i=1;i<=n;i++) { l=last[order[i]]; if (l ~ /"scope":"IN-SCOPE"/ && l !~ /"severity":"LOW"/) print l } }' \
+  | while IFS= read -r f; do
+      cite="$(printf '%s' "$f" | sed -n 's/.*"cite":"\([^"]*\)".*/\1/p')"; fp="$(printf '%s' "$f" | sed -n 's/.*"fingerprint":"\([^"]*\)".*/\1/p')"
+      sev="$(printf '%s' "$f" | sed -n 's/.*"severity":"\([A-Z]*\)".*/\1/p')"; why="$(printf '%s' "$f" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p')"
+      read -r ans _ <<< "$(_exloom_finding_answer "$1" "$2" "${fp:-$cite}")"
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$3" "$cite" "${fp:-$cite}" "$sev" "$why" "$([[ "$ans" == accept || "$ans" == ticket ]] && echo 1 || echo 0)"
+    done
+}
+
+# Findings still waiting for a fix or a person: "<agent>\t<cite>\t<fingerprint>\t<severity>\t<reason>".
 exloom_open_findings() {   # <checklist> <tip>
-  local agent v sha kind at f fp ans
-  for agent in $(exloom_required_reviewers "$2"); do
-    read -r kind sha at <<< "$(_exloom_last_verdict "$1" "$2" "$agent")"
-    [[ "$kind" == REJECTED ]] || continue
-    while IFS= read -r f; do
-      [[ -n "$f" ]] || continue
-      fp="$(printf '%s' "$f" | sed -n 's/.*"fingerprint":"\([^"]*\)".*/\1/p')"; [[ -n "$fp" ]] || continue
-      read -r ans _ <<< "$(_exloom_finding_answer "$1" "$2" "$fp")"
-      [[ "$ans" == accept || "$ans" == ticket ]] && continue
-      printf '%s\t%s\t%s\t%s\t%s\n' "$agent" "$(printf '%s' "$f" | sed -n 's/.*"cite":"\([^"]*\)".*/\1/p')" "$fp" \
-        "$(printf '%s' "$f" | sed -n 's/.*"severity":"\([A-Z]*\)".*/\1/p')" "$(printf '%s' "$f" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p')"
-    done < <(_exloom_show "$2" "$(exloom_verdict_dir "$1")/$agent.findings.jsonl" | grep -F "\"head\":\"$sha\"" \
-               | grep -F '"scope":"IN-SCOPE"' | grep -vF '"severity":"LOW"')
-  done | sort -u
+  local agent
+  for agent in $(exloom_required_reviewers "$2"); do _exloom_standing_findings "$1" "$2" "$agent"; done | awk -F'\t' -v OFS='\t' '$6==0 {print $1,$2,$3,$4,$5}'
 }
 
 _exloom_g1() {   # <checklist> <tip> <checklist content>
@@ -759,23 +811,24 @@ _exloom_g1() {   # <checklist> <tip> <checklist content>
 }
 
 _exloom_g2() {   # <checklist> <tip>
-  local agent kind sha at open ans aat rounds accepted=0 step="" why="" n
+  local agent kind sha at st open ans aat rounds accepted=0 step="" why=""
   for agent in $(exloom_required_reviewers "$2"); do
     read -r kind sha at <<< "$(_exloom_last_verdict "$1" "$2" "$agent")"
     if [[ -z "$kind" ]]; then why="${why:+$why; }${agent} has not reviewed this branch"; step="${step:-review}"; continue; fi
     if [[ "$agent" == l1-reviewer ]] && ! _exloom_same_code "$sha" "$2"; then
       why="${why:+$why; }l1-reviewer reviewed ${sha:0:12} and the code has changed since"; step="${step:-review}"; continue
     fi
-    [[ "$kind" == APPROVED ]] && continue
-    n="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/$agent.findings.jsonl" | grep -F "\"head\":\"$sha\"" \
-          | grep -F '"scope":"IN-SCOPE"' | grep -vcF '"severity":"LOW"')"
-    if [[ "$n" -eq 0 ]]; then
-      _exloom_show "$2" "$(exloom_verdict_dir "$1")/$agent.json" | grep -F "\"head\":\"$sha\"" | grep -F '"verdict":"REJECTED"' | tail -1 \
+    st="$(_exloom_standing_findings "$1" "$2" "$agent")"
+    open="$(printf '%s\n' "$st" | awk -F'\t' '$6=="0"')"
+    if [[ -z "$open" ]]; then
+      [[ -n "$st" ]] && accepted=1
+      [[ "$kind" == APPROVED ]] && continue
+      _exloom_show "$2" "$(exloom_verdict_dir "$1")/$agent.findings.jsonl" | grep -F "\"head\":\"$sha\"" | grep -F '"scope":"IN-SCOPE"' \
+        | grep -qvF '"severity":"LOW"' && continue
+      _exloom_show "$2" "$(exloom_verdict_dir "$1")/$agent.json" | grep -F "\"agent\":\"$agent\"," | grep -F "\"head\":\"$sha\"" | grep -F '"verdict":"REJECTED"' | tail -1 \
         | grep -qF '"round_needed":"NO"' && continue
       why="${why:+$why; }${agent} rejected ${sha:0:12} with no finding recorded"; step="${step:-review}"; continue
     fi
-    open="$(exloom_open_findings "$1" "$2" | awk -F'\t' -v a="$agent" '$1==a')"
-    if [[ -z "$open" ]]; then accepted=1; continue; fi
     why="${why:+$why; }${agent} left $(printf '%s\n' "$open" | grep -c .) finding(s) open: $(printf '%s\n' "$open" | cut -f2 | paste -sd' ' -)"
     if [[ "$agent" != l1-reviewer ]] && ! _exloom_same_code "$sha" "$2"; then step="${step:-review}"; continue; fi
     read -r ans aat <<< "$(_exloom_finding_answer "$1" "$2" "$(printf '%s\n' "$open" | head -1 | cut -f3)")"
@@ -847,6 +900,8 @@ exloom_gate() {   # <checklist> <tip> <action>
   [[ -n "$(_exloom_show "$2" "$1")" ]] || { _exloom_block "$3" "No review checklist is committed at $1. Run /exloom."; return 2; }
   [[ -n "$(exloom_fork_point "$2" 2>/dev/null)" ]] || { _exloom_block "$3" "exloom cannot find the branch this one forked from.
 Add the base to $1, e.g. '**Base branch:** origin/production', and commit it."; return 2; }
+  out="$(_exloom_receipts_rewound "$1" "$2")" && { _exloom_block "$3" "Review records are missing from the commit: ${out}.
+Either they are not committed yet (run /exloom, which commits them), or a commit cut them back or removed them. Records only grow."; return 2; }
   out="$(exloom_guarantees "$1" "$2")"
   printf '%s\n' "$out" | grep -qF $'\tnot met\t' || return 0
   _exloom_block "$3" "$(printf '%s\n' "$out" | grep -F $'\tnot met\t' | _exloom_guarantee_text)
@@ -855,12 +910,17 @@ $(printf '%s\n' "$out" | grep -vF $'\tnot met\t' | _exloom_guarantee_text)"
   return 2
 }
 
+exloom_task_review() {   # <checklist> <tip>: the person's answer for this branch, else the repository's committed default
+  local a; a="$(_exloom_person_choice "$1" task-review "$2" 0)"
+  [[ "$a" == Yes ]] || { [[ -z "$a" ]] && git cat-file -e "$2:.claude/exloom-task-review" 2>/dev/null; }
+}
+
 exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
   local cl=".claude/reviews/$1.md" plan total done
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$cl" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   [[ -n "$plan" && -f "$plan" ]] || return 0
   total="$(grep -cE '^### Task [0-9]' "$plan")"
-  if git cat-file -e HEAD:.claude/exloom-task-review 2>/dev/null; then
+  if exloom_task_review "$cl" "$(exloom_review_tip)"; then
     done="$(grep -F '"verdict":' "$(exloom_verdict_dir "$cl")/l1-reviewer.tasks.json" 2>/dev/null \
       | awk -F'"task":"' 'NF>1{split($2,a,"\""); last[a[1]]=($0 ~ /"verdict":"APPROVED"/)} END{n=0; for(t in last) n+=last[t]; print n}')"
   else
@@ -872,6 +932,7 @@ exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
 exloom_next_step() {   # <branch>
   local branch="$1" cl=".claude/reviews/$1.md" tip spec plan wtype fork progress g step
   exloom_is_protected_branch "$branch" && { echo branch; return 0; }
+  exloom_sync_receipts "$branch"
   [[ -f "$cl" ]] || { echo init; return 0; }
   git cat-file -e "HEAD:$cl" 2>/dev/null || { echo commit; return 0; }
   exloom_work_is_dirty && { echo commit-work; return 0; }
