@@ -399,5 +399,14 @@ repo hides; choose quick-fix Yes; code src/a.js 'let a = 1'; tests; verdict l1-r
 mkdir -p .claude; printf '{"hooks":{}}\n' > .claude/settings.json; commit settings
 ok "a Claude settings file added after the review reopens it" "$(g G2)" "not met"
 
+section "a pull request says what was checked"
+repo prnote; choose quick-fix Yes; code src/a.txt
+ok "nothing is claimed before the gate is met" "$(exloom_pr_note $B)" ""
+tests; verdict l1-reviewer APPROVED; commit records
+ok "the note names exloom and the three checks" "$(exloom_pr_note $B | head -1 | grep -cE '^Checked with exloom [0-9.]+: quick fix: no spec is needed; the review approved this code; the pinned test command passed at [0-9a-f]{12}\.$')" "1"
+ok "...and links the project" "$(exloom_pr_note $B | tail -1)" "https://github.com/Expeed-Software/exloom"
+printf 'off\n' > .claude/exloom-pr-note; commit "no note"
+ok "a repository can switch it off" "$(exloom_pr_note $B)" ""
+
 echo "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]
