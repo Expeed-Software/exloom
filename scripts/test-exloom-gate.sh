@@ -1654,6 +1654,7 @@ ok "a protected branch pushed under another name is blocked" "$(pt 'git push ori
 ok "...and so is a tag pushed to a branch" "$(git tag -f xt1 >/dev/null 2>&1; pt 'git push origin xt1:refs/heads/feat/z')" "__BLOCK__"
 ok "...and every branch at once" "$(pt 'git push --all origin')" "__BLOCK__"
 # And the forms that were already right must stay right.
+git branch -f feat/z >/dev/null 2>&1; git branch -f other-branch >/dev/null 2>&1
 ok "git push origin feat/z 2>&1 -> feat/z"       "$(pt 'git push origin feat/z 2>&1')" "feat/z"
 ok "git push origin HEAD is the current branch" "$(pt 'git push origin HEAD')" "$(git rev-parse --abbrev-ref HEAD)"
 ok "git push origin other-branch -> other-branch" "$(pt 'git push origin other-branch')" "other-branch"
@@ -1938,7 +1939,7 @@ ok "...and the nearest-base diff does not contain it at all" \
 # reads it, because a stated base changes what the gate sees.
 subrepo forkrecorded noorigin
 mkdir -p .claude/reviews/feat
-printf 'r1\n' > src/a.txt; git add -A >/dev/null 2>&1; git commit -qm r1 >/dev/null 2>&1
+printf 'r1\n' > src/a.txt; mkdir -p .claude; printf 'dev-deploy\n' > .claude/exloom-protected-branches; git add -A >/dev/null 2>&1; git commit -qm r1 >/dev/null 2>&1
 FR_FORK="$(git rev-parse HEAD)"
 mkdir -p db/migrations && printf 'create table t;\n' > db/migrations/001.sql
 git add -A >/dev/null 2>&1; git commit -qm "someone elses migration" >/dev/null 2>&1

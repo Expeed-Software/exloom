@@ -43,7 +43,7 @@ for r in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin); do
 done | sort -n | head -6
 ```
 
-Offer the nearest few with their counts, mark the one currently used, and allow a typed answer. Do not pick the nearest yourself: a colleague's branch forked from this one is nearer. This field can lower the risk, so if the choice shrinks the change a lot, ask once whether the work really forked there.
+Offer the nearest few with their counts and mark the one currently used. Where the repository has a main line (`main`, `master`, `dev`, `develop`), a base can only be one of those or a branch listed in `.claude/exloom-protected-branches` there; any other name is ignored and the base is derived. Do not pick the nearest yourself: a colleague's branch forked from this one is nearer. This field can lower the risk, so if the choice shrinks the change a lot, ask once whether the work really forked there.
 
 ## 4. Create and commit the checklist
 
