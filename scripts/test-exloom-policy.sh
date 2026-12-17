@@ -225,16 +225,12 @@ ok "a tier1 rule reports only tier1" \
    "$(exloom_policy_tier $'db/migrations/V1.sql\n')" "1"
 mkdir -p db/migrations; printf 'x\n' > db/migrations/V1.sql
 git add -A >/dev/null 2>&1; git commit -qm m >/dev/null 2>&1
-ok "...and the built-in derivation still says 3" \
-   "$(. "$HOOKS_ABS/lib.sh" >/dev/null 2>&1; exloom_derive_tier HEAD)" "3"
-ok "...so the effective tier is the higher of the two" \
-   "$(. "$HOOKS_ABS/lib.sh" >/dev/null 2>&1; exloom_derive_tier HEAD)" "3"
+ok "...and the built-in rules still make a migration risky" \
+   "$(. "$HOOKS_ABS/lib.sh" >/dev/null 2>&1; exloom_risk HEAD)" "risky security"
 
-echo "== the repo's vocabulary reaches the derived tier =="
+echo "== the repo's vocabulary reaches the derived risk =="
 
-# The reason this feature exists. `identity` is not a word the built-in rules
-# know, so without policy this change derives Tier 1 and ships with an L1 review
-# and nothing else.
+# `identity` is not a word the built-in rules know: without the policy this is a normal change.
 polrepo 'version: 1
 risk:
   tier3:
@@ -245,14 +241,13 @@ git add -A >/dev/null 2>&1; git commit -qm id >/dev/null 2>&1
 # shellcheck source=/dev/null
 . "$HOOKS_ABS/lib.sh" >/dev/null 2>&1
 unset _EXLOOM_POL_LOADED _EXLOOM_POL_HEAD _EXLOOM_FP _EXLOOM_FP_TIP
-ok "a repo rule raises the tier the built-ins would have given" \
-   "$(exloom_derive_tier HEAD)" "3"
+ok "a repo rule raises the risk the built-ins would have given" \
+   "$(exloom_risk HEAD)" "risky security"
 ok "...and says which file and which rule did it" \
-   "$(exloom_derive_tier HEAD >/dev/null; exloom_tier_reasons | head -1)" \
+   "$(exloom_risk HEAD >/dev/null; exloom_policy_reasons | head -1)" \
    "$(printf 'src/identity/TokenService.java\t**/identity/**\t.exloom.yml:risk.tier3')"
 
-# Same repo, same rule, a markdown file. A path glob does not turn documentation
-# into code, and Tier 0 is checked before anything else for that reason.
+# A path glob does not turn documentation into code.
 polrepo 'version: 1
 risk:
   tier3:
@@ -261,11 +256,9 @@ risk:
 mkdir -p src/identity; printf 'x\n' > src/identity/README.md
 git add -A >/dev/null 2>&1; git commit -qm doc >/dev/null 2>&1
 unset _EXLOOM_POL_LOADED _EXLOOM_POL_HEAD _EXLOOM_FP _EXLOOM_FP_TIP
-ok "a docs-only change is still Tier 0 under a matching rule" \
-   "$(exloom_derive_tier HEAD)" "0"
+ok "a docs-only change is still normal under a matching rule" \
+   "$(exloom_risk HEAD)" "normal"
 
-# The escalation rule, stated as a test rather than a comment: a repo rule that
-# names a lower tier than the built-ins cannot lower anything.
 polrepo 'version: 1
 risk:
   tier1:
@@ -274,7 +267,7 @@ risk:
 mkdir -p db/migrations; printf 'x\n' > db/migrations/V1.sql
 git add -A >/dev/null 2>&1; git commit -qm m >/dev/null 2>&1
 unset _EXLOOM_POL_LOADED _EXLOOM_POL_HEAD _EXLOOM_FP _EXLOOM_FP_TIP
-ok "a tier1 rule cannot lower a built-in tier3" "$(exloom_derive_tier HEAD)" "3"
+ok "a lower repo rule cannot lower a built-in risk" "$(exloom_risk HEAD)" "risky security"
 
 echo "== repository reviewers are additive =="
 
@@ -287,13 +280,8 @@ reviewers:
 mkdir -p src/identity; printf 'x\n' > src/identity/T.java
 git add -A >/dev/null 2>&1; git commit -qm id >/dev/null 2>&1
 unset _EXLOOM_POL_LOADED _EXLOOM_POL_HEAD _EXLOOM_FP _EXLOOM_FP_TIP
-EXTRA="$(exloom_policy_required_reviewers "$(exloom_fork_point HEAD)" HEAD)"
-ok "the repo adds a reviewer the tier did not ask for" "$EXTRA" "security-auditor"
-ok "...and it joins the required set" \
-   "$(exloom_required_reviewers 1 '' "$EXTRA")" "l1-reviewer security-auditor"
-ok "...without duplicating one already required" \
-   "$(exloom_required_reviewers 3 '' "$EXTRA")" "l1-reviewer adversarial-reviewer security-auditor"
-ok "no repo rule, no addition" "$(exloom_required_reviewers 1 '' '')" "l1-reviewer"
+ok "the repo adds a reviewer the risk did not ask for" "$(exloom_policy_reviewers src/identity/T.java)" "security-auditor"
+ok "...and it joins the required set" "$(exloom_required_reviewers HEAD)" "l1-reviewer security-auditor"
 
 echo "== an invalid policy blocks, and never falls back to the built-ins =="
 
@@ -305,7 +293,7 @@ risk:
 mkdir -p .claude/reviews/feat; printf '**Tier:** 1\n' > .claude/reviews/feat/x.md
 git add -A >/dev/null 2>&1; git commit -qm cl >/dev/null 2>&1
 unset _EXLOOM_POL_LOADED _EXLOOM_POL_HEAD
-OUT="$(exloom_validate_checklist ".claude/reviews/feat/x.md" HEAD 0 "push" 2>&1)"; RC=$?
+OUT="$(exloom_gate ".claude/reviews/feat/x.md" HEAD "push" 2>&1)"; RC=$?
 ok "the gate refuses to run"        "$RC" "2"
 ok "...naming the offending key"    "$(printf '%s' "$OUT" | grep -c 'unknown configuration key')" "1"
 ok "...and saying it will not guess" \

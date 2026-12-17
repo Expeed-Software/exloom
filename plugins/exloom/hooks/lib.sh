@@ -679,17 +679,27 @@ exloom_sync_receipts() {   # <branch>, run from the repository's top
   return 0
 }
 # Records only grow: every mirrored record must still be whole in <tip>. Prints the first one cut back or removed.
-_exloom_receipts_rewound() {   # <checklist> <tip>
-  local v b s f tipf; v="$(exloom_verdict_dir "$1")"; b="${v#.claude/reviews/}"
-  s="$(exloom_receipt_mirror "${b%.verdicts}")" || return 1
-  [[ -d "$s" && ! -L "$s" ]] || return 1
+_exloom_receipts_rewound() {   # <checklist> <tip>; prints the first receipt cut back or removed
+  local v fk f c tipf; v="$(exloom_verdict_dir "$1")"; fk="$(exloom_fork_point "$2" 2>/dev/null)"
   tipf="$(mktemp)" || return 1
-  for f in $(ls -A "$s" 2>/dev/null); do
+  [[ -n "$fk" ]] && for f in $(git log -m --full-history --format= --name-only "$fk..$2" -- "$v" 2>/dev/null | sort -u); do
     _exloom_rewritable_receipt "$f" && continue
-    [[ -f "$s/$f" && ! -L "$s/$f" ]] || continue
-    MSYS_NO_PATHCONV=1 git show "$2:$v/$f" > "$tipf" 2>/dev/null || : > "$tipf"
-    _exloom_is_prefix "$s/$f" "$tipf" || { rm -f "$tipf"; printf '%s' "$v/$f"; return 0; }
+    MSYS_NO_PATHCONV=1 git show "$2:$f" > "$tipf" 2>/dev/null || { rm -f "$tipf"; printf '%s' "$f"; return 0; }
+    for c in "$fk" $(git rev-list --full-history "$fk..$2" -- "$f"); do
+      MSYS_NO_PATHCONV=1 git show "$c:$f" > "$tipf.c" 2>/dev/null || : > "$tipf.c"
+      _exloom_is_prefix "$tipf.c" "$tipf" || { rm -f "$tipf" "$tipf.c"; printf '%s' "$f"; return 0; }
+    done
+    rm -f "$tipf.c"
   done
+  local s b; b="${v#.claude/reviews/}"; s="$(exloom_receipt_mirror "${b%.verdicts}")" || s=""
+  if [[ -n "$s" && -d "$s" && ! -L "$s" ]]; then
+    for f in $(ls -A "$s" 2>/dev/null); do
+      _exloom_rewritable_receipt "$f" && continue
+      [[ -f "$s/$f" && ! -L "$s/$f" ]] || continue
+      MSYS_NO_PATHCONV=1 git show "$2:$v/$f" > "$tipf" 2>/dev/null || : > "$tipf"
+      _exloom_is_prefix "$s/$f" "$tipf" || { rm -f "$tipf"; printf '%s' "$v/$f"; return 0; }
+    done
+  fi
   rm -f "$tipf"; return 1
 }
 
@@ -724,6 +734,7 @@ exloom_risk() {   # <tip>
   base="$(exloom_fork_point "$tip" 2>/dev/null)"; [[ -n "$base" ]] || return 1
   files="$(git diff --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null || files="$(printf '%s\n' "$files" | grep -vxF '.claude/exloom-test-command')"
+  printf '%s\n' "$files" | grep -qvE '^$|\.md$|^docs/|(^|/)README' || { _EXLOOM_RISK_REASONS=""; printf normal; return 0; }
   _hit() { printf '%s\n' "$files" | grep -Eim1 -- "$1"; }
   exloom_policy_tier "$files" >/dev/null 2>&1 || true
   pol="${_EXLOOM_POL_TIER:-0}"
@@ -762,7 +773,8 @@ exloom_required_reviewers() {   # <tip>
 # An approval at a commit the same reviewer rejected does not count.
 _exloom_last_verdict() {   # <checklist> <tip> <agent>
   local lines last sha kind
-  lines="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/$3.json" | grep -F "\"agent\":\"$3\"," | grep -E '"verdict":"(APPROVED|REJECTED)"')"
+  lines="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/$3.json" | grep -F "\"agent\":\"$3\"," \
+    | awk -v ok="\"subagent_type\":\"exloom:$3\"" '!/"subagent_type":"/ || index($0, ok)' | grep -E '"verdict":"(APPROVED|REJECTED)"')"
   last="$(printf '%s\n' "$lines" | tail -1)"; [[ -n "$last" ]] || return 0
   sha="$(printf '%s' "$last" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
   kind=APPROVED; [[ "$last" == *'"verdict":"REJECTED"'* ]] && kind=REJECTED
@@ -823,9 +835,9 @@ _exloom_g2() {   # <checklist> <tip>
     if [[ -z "$open" ]]; then
       [[ -n "$st" ]] && accepted=1
       [[ "$kind" == APPROVED ]] && continue
-      _exloom_show "$2" "$(exloom_verdict_dir "$1")/$agent.findings.jsonl" | grep -F "\"head\":\"$sha\"" | grep -F '"scope":"IN-SCOPE"' \
-        | grep -qvF '"severity":"LOW"' && continue
-      _exloom_show "$2" "$(exloom_verdict_dir "$1")/$agent.json" | grep -F "\"agent\":\"$agent\"," | grep -F "\"head\":\"$sha\"" | grep -F '"verdict":"REJECTED"' | tail -1 \
+      at="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/$agent.findings.jsonl" | grep -F "\"head\":\"$sha\"")"
+      printf '%s\n' "$at" | grep -F '"scope":"IN-SCOPE"' | grep -qvF '"severity":"LOW"' && continue
+      [[ -n "$at" ]] && _exloom_show "$2" "$(exloom_verdict_dir "$1")/$agent.json" | grep -F "\"head\":\"$sha\"" | grep -F '"verdict":"REJECTED"' | tail -1 \
         | grep -qF '"round_needed":"NO"' && continue
       why="${why:+$why; }${agent} rejected ${sha:0:12} with no finding recorded"; step="${step:-review}"; continue
     fi
@@ -963,6 +975,10 @@ exloom_next_step() {   # <branch>
   echo "${step:-blocked}"
 }
 
+exloom_criteria_matrix() {   # <checklist> <tip> [spec.md]
+  _exloom_matrix_table "$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -F '"result":"PROVED"' | tail -1 | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p')" "${3:-}"
+}
+
 _exloom_proved_count() {   # <checklist> <tip> <spec>: "n of m criteria proved", or why there is no count
   local refs existing total matrix line res
   line="$(_exloom_proof_line "$1" "$2")"; res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
@@ -1041,7 +1057,7 @@ exloom_render_report() {   # <branch>
       "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')"
     else printf -- '- Smoke: none recorded\n'; fi
     printf -- '- Proof: %s\n\n' "$(_exloom_proved_count "$file" "$tip" "$spec")"
-    _exloom_matrix_table "$(_exloom_show "$tip" "$v/proof.json" | grep -F '"result":"PROVED"' | tail -1 | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p')" "$spec"
+    exloom_criteria_matrix "$file" "$tip" "$spec"
     printf '\n### Summary\n\n%s\n<!-- /exloom:report -->\n' "$(exloom_branch_summary "$branch")"
   } >> "$file"
 }
