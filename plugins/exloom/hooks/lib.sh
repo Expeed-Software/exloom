@@ -1808,7 +1808,10 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
 exloom_spec_fingerprint() {   # exloom_spec_fingerprint [file]
   local f="${1:-}" tmp="" h=""
   if [[ -z "$f" ]]; then tmp="$(mktemp)" || return 1; cat > "$tmp"; f="$tmp"; fi
-  [[ "$(tr -d '[:space:]' < "$f" 2>/dev/null | head -c 1 | wc -c)" -gt 0 ]] && h="$(tr -d '\r' < "$f" | git hash-object --stdin 2>/dev/null)"
+  # The front matter's status line is left out, so marking a spec approved does not undo its approval.
+  [[ "$(tr -d '[:space:]' < "$f" 2>/dev/null | head -c 1 | wc -c)" -gt 0 ]] && h="$(tr -d '\r' < "$f" \
+    | awk 'NR==1 && /^---[ \t]*$/ {fm=1; print; next} fm && /^---[ \t]*$/ {fm=0} fm && /^status:/ {next} {print}' \
+    | git hash-object --stdin 2>/dev/null)"
   [[ -n "$tmp" ]] && rm -f "$tmp"
   [[ -n "$h" ]] && printf '%s\n' "$h"
 }
@@ -2097,7 +2100,7 @@ exloom_task_progress() {   # exloom_task_progress <branch>
 
 # One line for the end of a branch: review time, rounds, criteria proved, rulings.
 exloom_branch_summary() {   # exloom_branch_summary <branch> [end-time]
-  local cl=".claude/reviews/$1.md" vdir start end secs m dur rounds proved total crit rulings spec refs existing matrix kept
+  local cl=".claude/reviews/$1.md" vdir start end secs=0 m w wait dur rounds proved total crit rulings spec refs existing matrix kept
   vdir="$(exloom_verdict_dir "$cl")"
   start="$( { git log --diff-filter=A --format=%cI -- "$cl" 2>/dev/null | tail -1
              cat "$vdir"/dispatches.jsonl "$vdir"/*.json 2>/dev/null | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1/p'; } \
@@ -2107,6 +2110,13 @@ exloom_branch_summary() {   # exloom_branch_summary <branch> [end-time]
   if [[ -n "$start" ]] && secs=$(( $(date -u -d "$end" +%s 2>/dev/null) - $(date -u -d "$start" +%s 2>/dev/null) )) 2>/dev/null && [[ $secs -ge 0 ]]; then
     m=$(( secs / 60 ))
     if [[ $m -lt 60 ]]; then dur="${m} min"; else dur="$(( m / 60 )) h $(( m % 60 )) min"; fi
+  fi
+  wait="$(sed -n 's/.*"asked":"\([0-9T:Z-]*\)".*"at":"\([0-9T:Z-]*\)".*/\1 \2/p' "$vdir/person-input.jsonl" 2>/dev/null \
+    | while read -r a z; do echo $(( $(date -u -d "$z" +%s 2>/dev/null || echo 0) - $(date -u -d "$a" +%s 2>/dev/null || echo 0) )); done \
+    | awk '$1>0 {s+=$1} END {print s+0}')"
+  if [[ "$dur" != "time not recorded" && "$wait" -gt 0 && "$wait" -le "$secs" ]]; then
+    m=$(( (secs - wait) / 60 )); w=$(( wait / 60 ))
+    dur="$dur ($(if [[ $m -lt 60 ]]; then echo "${m} min"; else echo "$(( m / 60 )) h $(( m % 60 )) min"; fi) working, $(if [[ $w -lt 60 ]]; then echo "${w} min"; else echo "$(( w / 60 )) h $(( w % 60 )) min"; fi) waiting for a person)"
   fi
   rounds="$(exloom_round_count "$cl" HEAD)"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$cl" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
