@@ -1914,27 +1914,27 @@ _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> 
 # from receipts on every call, from the working tree so it can be committed.
 # Who approved what, from the recorded answers, so a reader of the pull request sees it.
 _exloom_approvals_lines() {   # <checklist> <spec> <tip> <worktree 0|1>: read as the gate reads them
-  local log v fp at lane show
+  local log v fp at lane
   log="$(_exloom_person_log "$1" "$3" "$4")"; v="$(exloom_verdict_dir "$1")"
   lane="$(exloom_branch_lane "$1" "$3" "$4" "$(MSYS_NO_PATHCONV=1 git show "$3:$1" 2>/dev/null | tr -d '\r')")"
-  show() { if [[ "$4" == 1 ]]; then cat "$1" 2>/dev/null; else MSYS_NO_PATHCONV=1 git show "$3:$1" 2>/dev/null; fi; }
-  _at() { sed -n 's/.*"at":"\([^"]*\)".*/\1/p' | tail -1; }
-  if [[ -n "$2" && "$2" != none && "$2" != *'`'* ]] && [[ -n "$(show "$2" "" "$3" "$4")" ]]; then
-    fp="$(show "$2" "" "$3" "$4" | exloom_spec_fingerprint)"
-    at="$(printf '%s\n' "$log" | grep -F "\"spec\":\"$fp\"" | _at)"
+  _exloom_ap_show() { if [[ "$4" == 1 ]]; then cat "$1" 2>/dev/null; else MSYS_NO_PATHCONV=1 git show "$3:$1" 2>/dev/null; fi; }
+  _exloom_ap_at() { sed -n 's/.*"at":"\([^"]*\)".*/\1/p' | tail -1; }
+  if [[ -n "$2" && "$2" != none && "$2" != *'`'* ]] && [[ -n "$(_exloom_ap_show "$2" "" "$3" "$4")" ]]; then
+    fp="$(_exloom_ap_show "$2" "" "$3" "$4" | exloom_spec_fingerprint)"
+    at="$(printf '%s\n' "$log" | grep -F "\"spec\":\"$fp\"" | _exloom_ap_at)"
     if [[ -n "$at" ]]; then printf -- '- Spec `%s`: approved by a person at %s\n' "$2" "$at"
-    elif _exloom_headless_ok "$lane" && show "$v/headless.jsonl" "" "$3" "$4" | grep -qF "\"what\":\"spec\",\"fingerprint\":\"$fp\""; then
+    elif _exloom_headless_ok "$lane" && _exloom_ap_show "$v/headless.jsonl" "" "$3" "$4" | grep -qF "\"what\":\"spec\",\"fingerprint\":\"$fp\""; then
       printf -- '- Spec `%s`: headless stand-in (managed settings), not a person\n' "$2"
     else printf -- '- Spec `%s`: not approved as it is now\n' "$2"; fi
   fi
-  fp="$(show .claude/exloom-test-command "" "$3" "$4" | exloom_spec_fingerprint)"
+  fp="$(_exloom_ap_show .claude/exloom-test-command "" "$3" "$4" | exloom_spec_fingerprint)"
   if [[ -n "$fp" ]]; then
-    at="$(printf '%s\n' "$log" | grep -F "\"key\":\"test-command\",\"answer\":\"$fp\"" | _at)"
+    at="$(printf '%s\n' "$log" | grep -F "\"key\":\"test-command\",\"answer\":\"$fp\"" | _exloom_ap_at)"
     [[ -n "$at" ]] && printf -- '- Test command: confirmed by a person at %s\n' "$at"
   fi
   if [[ "$4" == 1 ]]; then fp="$(exloom_smoke_fingerprint "$v" 2>/dev/null)"; else fp="$(exloom_smoke_fingerprint "$v" "$3" 2>/dev/null)"; fi
   if [[ -n "$fp" ]]; then
-    at="$(printf '%s\n' "$log" | grep -F "\"key\":\"smoke\",\"answer\":\"$fp\"" | _at)"
+    at="$(printf '%s\n' "$log" | grep -F "\"key\":\"smoke\",\"answer\":\"$fp\"" | _exloom_ap_at)"
     [[ -n "$at" ]] && printf -- '- Smoke result: confirmed by a person at %s\n' "$at"
   fi
   return 0
@@ -2504,8 +2504,9 @@ commit $(exloom_verdict_dir "$checklist")/headless.jsonl, which records the stan
       return 2
     fi
   fi
-  if [[ $is_report -eq 1 ]] && [[ "$(printf '%s\n' "$content" | awk '/^### Approvals/{f=1; next} /^#/{f=0} f && /^- /')" \
-       != "$(_exloom_approvals_lines "$checklist" "$sa_spec" "$tip" 0)" ]]; then
+  if [[ $is_report -eq 1 ]] && { [[ "$(printf '%s\n' "$content" | grep -c '^### Approvals')" != 1 ]] \
+       || [[ "$(printf '%s\n' "$content" | awk '/^### Approvals/{f=1; next} /^#/{f=0} f && NF')" \
+             != "$(_exloom_approvals_lines "$checklist" "$sa_spec" "$tip" 0)" ]]; }; then
     _exloom_block "$action" "The Approvals section of ${checklist} does not match the recorded answers.
 It is generated: run exloom_render_report and commit the checklist; never edit that section."
     return 2
