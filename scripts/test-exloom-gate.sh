@@ -1645,12 +1645,23 @@ section "a shell redirection is not a refspec"
 # that does not exist — an argument-parsing slip that reads to them as a review
 # failure.
 pt() { exloom_push_target_branches "$1" | tr '\n' ' ' | sed 's/ $//'; }
-ok "git push origin 2>&1 -> no refspec"          "$(pt 'git push origin 2>&1')" ""
-ok "git push -u origin 2>&1 -> no refspec"       "$(pt 'git push -u origin 2>&1')" ""
-ok "git push origin 1>&2 -> no refspec"          "$(pt 'git push origin 1>&2')" ""
-ok "git push origin &>out.txt -> no refspec"     "$(pt 'git push origin &>out.txt')" ""
-ok "git push origin >out 2>&1 -> no refspec"     "$(pt 'git push origin >out 2>&1')" ""
-ok "a protected branch pushed under another name is blocked" "$(pt 'git push origin main:feat/z 2>&1')" "__BLOCK__"
+ok "git push origin 2>&1 -> the current branch"          "$(pt 'git push origin 2>&1')" "feat/x"
+ok "git push -u origin 2>&1 -> the current branch"       "$(pt 'git push -u origin 2>&1')" "feat/x"
+ok "git push origin 1>&2 -> the current branch"          "$(pt 'git push origin 1>&2')" "feat/x"
+ok "git push origin &>out.txt -> the current branch"     "$(pt 'git push origin &>out.txt')" "feat/x"
+ok "git push origin >out 2>&1 -> the current branch"     "$(pt 'git push origin >out 2>&1')" "feat/x"
+ok "a protected branch the remote already has may be pushed under another name" "$(pt 'git push origin main:feat/z 2>&1')" "main"
+git branch -f develop HEAD >/dev/null 2>&1
+ok "a protected branch the remote does not have, pushed under another name, is blocked" "$(pt 'git push origin develop:feat/z 2>&1')" "__BLOCK__"
+ok "...unless the destination is protected too" "$(pt 'git push origin develop:main')" "develop"
+git branch -D develop >/dev/null 2>&1
+ok "two pushes on one line are both read" "$(pt 'git push --tags origin && git push origin feat/x')" "__DELETE__ feat/x"
+ok "a push followed by another command" "$(pt 'git push origin feat/x; git status')" "feat/x"
+ok "a push in a subshell" "$(pt '(git push origin feat/x)')" "feat/x"
+ok "the current branch by command substitution" "$(pt 'git push origin $(git branch --show-current)')" "feat/x"
+ok "every matching branch is blocked" "$(pt 'git push origin :')" "__BLOCK__"
+ok "--branches is blocked" "$(pt 'git push --branches origin')" "__BLOCK__"
+ok "a setting given on the command line with no refspec is blocked" "$(pt 'git -c push.default=matching push origin')" "__BLOCK__"
 ok "...and so is a tag pushed to a branch" "$(git tag -f xt1 >/dev/null 2>&1; pt 'git push origin xt1:refs/heads/feat/z')" "__BLOCK__"
 ok "...and every branch at once" "$(pt 'git push --all origin')" "__BLOCK__"
 # And the forms that were already right must stay right.
@@ -3034,7 +3045,9 @@ mkdir -p infra; printf 'resource {}\n' > infra/main.tf; pcommit tf
 printf '*.tf\n' > .claude/exloom-not-testable-patterns
 ok "an uncommitted pattern file extends nothing" "$(prove "$B" >/dev/null; proofres)" "NO_TEST_CHANGED"
 pcommit patterns
-ok "a committed pattern file extends the list" "$(prove "$B"; proofres)" "0
+ok "a pattern file committed on the branch extends nothing" "$(prove "$B" >/dev/null; proofres)" "NO_TEST_CHANGED"
+B2="$(git rev-parse HEAD)"; printf 'resource {}\n' > infra/more.tf; pcommit tf2
+ok "one the base already has extends the list" "$(prove "$B2"; proofres)" "0
 NOT_TESTABLE"
 subrepo noncodenocmd
 printf 'a{}\n' > src/site.css; pcommit css
@@ -3280,7 +3293,7 @@ git reset -q --hard "$RPOK"
 printf '*.puml\n' > .claude/exloom-doc-patterns; rpcommit patterns
 rpapprove
 printf '@startuml\n' > docs/architecture/flow.puml; rpcommit puml
-ok "a committed patterns file in place at review adds the type" "$(rpchk)" "0"
+ok "a patterns file committed on the branch adds no type, even before the review" "$(rpchk)" "2"
 printf 'x: 1\n' > docs/architecture/deploy.yaml; rpcommit yaml
 ok "...and nothing else" "$(rpchk)" "2"
 

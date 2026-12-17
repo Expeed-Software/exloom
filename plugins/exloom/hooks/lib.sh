@@ -4,6 +4,7 @@
 #   G1 a person approved the spec, G2 the final code was reviewed, G3 the tests pass.
 
 EXLOOM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+export GIT_NO_REPLACE_OBJECTS=1
 [[ -r "$EXLOOM_LIB_DIR/policy.sh" ]] && . "$EXLOOM_LIB_DIR/policy.sh"
 _EXLOOM_SCRATCH='\.playwright-mcp|\.superpowers|node_modules|\.pytest_cache|__pycache__|\.ruff_cache|\.venv|dist|build|\.gradle|bin|obj|\.dart_tool|\.angular|target|coverage'
 
@@ -117,12 +118,20 @@ exloom_is_skip_branch() {
   return 1
 }
 
-exloom_push_target_branches() {
-  local cmd="$1" i t pushidx=-1 skip_next=0 deletion=0 allrefs=0 tagsonly=0
+exloom_push_target_branches() {   # every `git push` in the command line, one target per line
+  local cmd="$1" seg
+  cmd="${cmd//\$(git branch --show-current)/HEAD}"; cmd="${cmd//\$(git rev-parse --abbrev-ref HEAD)/HEAD}"
+  while IFS= read -r seg; do
+    [[ " $seg " == *" push "* ]] && _exloom_push_segment "$seg"
+  done < <(printf '%s\n' "$cmd" | awk '{gsub(/\|\||&&|;|\||\(|\)/,"\n"); print}')
+}
+_exloom_push_segment() {
+  local cmd="$1" i t pushidx=-1 skip_next=0 deletion=0 allrefs=0 tagsonly=0 cflag=0 cur
   local -a toks=() positionals=() refspecs=()
   read -r -a toks <<< "$cmd"
   for i in "${!toks[@]}"; do
     if [[ "${toks[$i]}" == "push" ]]; then pushidx=$i; break; fi
+    [[ "${toks[$i]}" == -c || "${toks[$i]}" == --config-env* ]] && cflag=1
   done
   [[ $pushidx -lt 0 ]] && return 0
   for ((i=pushidx+1; i<${#toks[@]}; i++)); do
@@ -133,7 +142,7 @@ exloom_push_target_branches() {
       [0-9]*'>&'[0-9]*|'&>'*|'>'*|'>>'*|[0-9]*'>'*|'<'*) continue ;;
     esac
     case "$t" in
-      --all|--mirror) allrefs=1; continue ;;
+      --all|--mirror|--branches) allrefs=1; continue ;;
       --tags) tagsonly=1; continue ;;
       --delete|-d) deletion=1; continue ;;
       --repo|-o|--push-option|--exec|--receive-pack) skip_next=1; continue ;;
@@ -146,7 +155,11 @@ exloom_push_target_branches() {
   if [[ ${#positionals[@]} -ge 2 ]]; then refspecs=( "${positionals[@]:1}" ); fi
   if [[ $deletion -eq 1 ]]; then echo "__DELETE__"; return 0; fi
   if [[ ${#refspecs[@]} -eq 0 ]]; then
-    [[ $tagsonly -eq 1 ]] && echo "__DELETE__"
+    [[ $tagsonly -eq 1 ]] && { echo "__DELETE__"; return 0; }
+    cur="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+    # Without a refspec git pushes what its settings say, which may be more than the current branch.
+    if [[ $cflag -eq 1 || -z "$cur" || "$cur" == HEAD || "$(git config --get push.default 2>/dev/null)" == matching \
+          || -n "$(git config --get-regexp '^remote\..*\.push$' 2>/dev/null)" ]]; then echo "__BLOCK__"; else echo "$cur"; fi
     return 0
   fi
   local r src dst skipnext=0
@@ -154,6 +167,7 @@ exloom_push_target_branches() {
     if [[ $skipnext -eq 1 ]]; then skipnext=0; continue; fi
     r="${r#\"}"; r="${r%\"}"; r="${r#\'}"; r="${r%\'}"   # strip surrounding quotes
     if [[ "$r" == "tag" ]]; then echo "__DELETE__"; skipnext=1; continue; fi
+    if [[ "$r" == ":" || "$r" == "+:" ]]; then echo "__BLOCK__"; continue; fi   # every matching branch
     if [[ "$r" == :* ]]; then echo "__DELETE__"; continue; fi   # :dst = delete
     src="${r%%:*}"; src="${src#+}"
     dst=""; [[ "$r" == *:* ]] && dst="${r#*:}"
@@ -164,9 +178,10 @@ exloom_push_target_branches() {
     fi
     src="${src#refs/heads/}"; dst="${dst#refs/heads/}"
     [[ "$src" == HEAD || "$src" == "@" ]] && src="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
-    # A protected or detached source pushed under another name carries code no gate has read.
+    # A protected source renamed onto an unprotected branch carries code no gate has read, unless the remote already has it.
     if [[ -z "$src" || "$src" == HEAD ]] || ! git show-ref --verify -q "refs/heads/${src}" 2>/dev/null \
-       || { [[ -n "$dst" && "$dst" != "$src" ]] && exloom_is_protected_branch "$src"; }; then echo "__BLOCK__"; continue; fi
+       || { [[ -n "$dst" && "$dst" != "$src" ]] && exloom_is_protected_branch "$src" && ! exloom_is_protected_branch "$dst" \
+            && ! git merge-base --is-ancestor "refs/heads/${src}" "refs/remotes/origin/${src}" 2>/dev/null; }; then echo "__BLOCK__"; continue; fi
     echo "$src"
   done
 }
@@ -310,8 +325,8 @@ exloom_reference_doc_dirs() {   # exloom_reference_doc_dirs [commit]
 
 _exloom_only_reference_docs() {   # _exloom_only_reference_docs <commit>
   local f d dirs ok pats p isdoc
-  dirs="$(exloom_reference_doc_dirs "$1")"
-  pats="$(MSYS_NO_PATHCONV=1 git show "${1}:.claude/exloom-doc-patterns" 2>/dev/null | tr -d '\r' \
+  dirs="$(exloom_fork_point HEAD 2>/dev/null)"; dirs="$(exloom_reference_doc_dirs "${dirs:-$1}")"
+  pats="$(_exloom_base_file .claude/exloom-doc-patterns \
     | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$')"
   while IFS= read -r f; do
     [[ -n "$f" ]] || continue
@@ -337,7 +352,7 @@ exloom_doc_warnings() {   # exloom_doc_warnings <checklist> <tip>
   MSYS_NO_PATHCONV=1 git show "${tip}:${cl}" 2>/dev/null | tr -d '\r' \
     | grep -qE '^-?[[:space:]]*Doc impact:[[:space:]]*none[[:space:]]*(—|–|-)[[:space:]]*[^[:space:]]' && return 0
   fork="$(exloom_fork_point "$tip" 2>/dev/null)"; [[ -n "$fork" ]] || return 0
-  changed="$(git diff --name-only "$fork" "$tip" -- . ':(exclude).claude' 2>/dev/null)"
+  changed="$(git diff --no-ext-diff --no-textconv --name-only "$fork" "$tip" -- . ':(exclude).claude' 2>/dev/null)"
   [[ -n "$changed" ]] || return 0
   while IFS= read -r line; do
     dir="${line%%:*}"; dir="${dir%/}"; globs="${line#*:}"
@@ -383,14 +398,14 @@ exloom_bypass_receipt() {
 
 exloom_security_surface() {   # exloom_security_surface <base> <tip>
   local base="$1" tip="$2" files
-  files="$(git diff --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
+  files="$(git diff --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   [[ -n "$files" ]] || return 1
 
   if printf '%s\n' "$files" | grep -Eq '(^|/)(package\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|pom\.xml|build\.gradle(\.kts)?|gradle/libs\.versions\.toml|requirements[^/]*\.txt|Pipfile(\.lock)?|poetry\.lock|pyproject\.toml|go\.mod|go\.sum|Cargo\.(toml|lock)|Gemfile(\.lock)?|composer\.(json|lock)|.*\.csproj|packages\.lock\.json|pubspec\.(yaml|lock)|Directory\.Packages\.props)$'; then
     return 0
   fi
 
-  if git diff -U0 "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null \
+  if git diff --no-ext-diff --no-textconv -U0 "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null \
      | grep -Eq '^\+.*(ObjectInputStream|readObject\(|XMLDecoder|yaml\.load\(|pickle\.loads?\(|cPickle\.loads?\(|Marshal\.load|unserialize\(|JsonConvert\.DeserializeObject|BinaryFormatter|TypeNameHandling|SnakeYAML|readValue\(.*Object\.class)'; then
     return 0
   fi
@@ -461,18 +476,18 @@ exloom_diff_adds_behaviour() {   # exloom_diff_adds_behaviour <from> <to>
 exloom_diff_is_behavioural() {
   local from="$1" to="$2" files f ext body line stripped marker rest
 
-  if git diff --numstat "$from" "$to" -- . ':(exclude).claude/reviews' 2>/dev/null \
+  if git diff --no-ext-diff --no-textconv --numstat "$from" "$to" -- . ':(exclude).claude/reviews' 2>/dev/null \
      | grep -qE '^-[[:space:]]+-[[:space:]]'; then
     return 0
   fi
   local meta_re='^(old mode|new mode|rename from|rename to|deleted file|new file) '
   [[ -n "${_EXLOOM_ADDED_ONLY:-}" ]] && meta_re='^(old mode|new mode|rename from|rename to|new file) '
-  if git diff --no-color "$from" "$to" -- . ':(exclude).claude/reviews' 2>/dev/null \
+  if git diff --no-ext-diff --no-textconv --no-color "$from" "$to" -- . ':(exclude).claude/reviews' 2>/dev/null \
      | grep -qE "$meta_re"; then
     return 0
   fi
 
-  files="$(git -c core.quotepath=false diff --name-only "$from" "$to" -- . ':(exclude).claude/reviews' 2>/dev/null)"
+  files="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv --name-only "$from" "$to" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   [[ -n "$files" ]] || return 1
 
   while IFS= read -r f; do
@@ -489,7 +504,7 @@ exloom_diff_is_behavioural() {
       *)                   marker='' ;;   # unknown language: nothing is a comment
     esac
 
-    body="$(git diff --no-color --ignore-space-at-eol --ignore-blank-lines "$from" "$to" -- "$f" 2>/dev/null)" || return 0
+    body="$(git diff --no-ext-diff --no-textconv --no-color --ignore-space-at-eol --ignore-blank-lines "$from" "$to" -- "$f" 2>/dev/null)" || return 0
     while IFS= read -r line; do
       case "$line" in
         '+++ '*|'--- '*|'@@'*|'diff --git '*|'index '*) continue ;;
@@ -503,7 +518,7 @@ exloom_diff_is_behavioural() {
 
       case "$marker" in
         '#')  case "$stripped" in '#!'*) return 0 ;; '#'*) continue ;; esac ;;
-        '//') case "$stripped" in '//go:'*) return 0 ;; '//'*) continue ;; esac ;;
+        '//') case "$stripped" in '//go:'*|*\\|*'\u'*|*'?>'*) return 0 ;; '//'*) continue ;; esac ;;
         '--') case "$stripped" in '--[['*|'--]]'*) return 0 ;; '--'*) continue ;; esac ;;
       esac
       return 0
@@ -637,7 +652,7 @@ exloom_review_tip() {
 _exloom_no_code_yet() {   # _exloom_no_code_yet <spec> <plan>
   local fork
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
-  [[ -z "$fork" || -z "$(git diff --name-status "$fork" HEAD -- . ':(exclude).claude' ':(exclude).gitignore' \
+  [[ -z "$fork" || -z "$(git diff --no-ext-diff --no-textconv --name-status "$fork" HEAD -- . ':(exclude).claude' ':(exclude).gitignore' \
        ":(exclude)$1" ${2:+":(exclude)$2"} 2>/dev/null | awk -F'\t' '!($1 == "D" && $2 ~ /\.md$/)')" ]]
 }
 
@@ -704,7 +719,7 @@ _exloom_same_code() {   # <reviewed sha> <tip>
   local own changed
   git cat-file -e "$1^{commit}" 2>/dev/null || return 1
   own="$(exloom_own_base "$1" "$2")"
-  changed="$(git diff --name-only "$own" "$2" -- . ':(exclude).claude' 2>/dev/null | grep -viE '\.(md|mmd)$')"
+  changed="$(git diff --no-ext-diff --no-textconv --name-only "$own" "$2" -- . ':(exclude).claude/reviews' 2>/dev/null | grep -viE '\.(md|mmd)$')"
   [[ -z "$changed" ]] && return 0
   printf '%s\n' "$changed" | _exloom_only_reference_docs "$1" && return 0
   ! exloom_diff_is_behavioural "$own" "$2"
@@ -726,7 +741,7 @@ _EXLOOM_SEC_RE='(^|[^a-z])auth([^a-z]|$|entic|oriz|z|n)|oauth|tenant|secret|cryp
 exloom_risk() {   # <tip> [from]: the risk of the branch, or of what changed since <from>
   local tip="$1" base files n pol level=normal why=""
   base="${2:-$(exloom_fork_point "$tip" 2>/dev/null)}"; [[ -n "$base" ]] || return 1
-  files="$(git diff --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
+  files="$(git diff --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null || files="$(printf '%s\n' "$files" | grep -vxF '.claude/exloom-test-command')"
   printf '%s\n' "$files" | grep -v '^\.claude/' | grep -qviE '^$|\.md$|(^|/)README(\.(md|txt|rst|adoc))?$|^docs/.*\.(mmd|txt|adoc|rst|png|jpe?g|svg|pdf|drawio)$' \
     || printf '%s\n' "$files" | grep -q '^\.claude/' || { _EXLOOM_RISK_REASONS=""; printf normal; return 0; }
@@ -758,7 +773,7 @@ exloom_required_reviewers() {   # <tip>
   [[ "$risk" == risky* ]] && list="$list adversarial-reviewer"
   [[ "$risk" == *security ]] && list="$list security-auditor"
   base="$(exloom_fork_point "$1" 2>/dev/null)"
-  for a in $([[ -n "$base" ]] && exloom_policy_reviewers "$(git diff --name-only "$base" "$1" -- . ':(exclude).claude/reviews' 2>/dev/null)" 2>/dev/null); do
+  for a in $([[ -n "$base" ]] && exloom_policy_reviewers "$(git diff --no-ext-diff --no-textconv --name-only "$base" "$1" -- . ':(exclude).claude/reviews' 2>/dev/null)" 2>/dev/null); do
     case " $list " in *" $a "*) ;; *) list="$list $a" ;; esac
   done
   printf '%s' "$list"
@@ -882,7 +897,7 @@ _exloom_g3() {   # <checklist> <tip>
   if [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* ]] && ! git cat-file -e "$2:.claude/exloom-proof.disabled" 2>/dev/null; then
     line="$(_exloom_proof_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
     res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
-    [[ -n "$sha" ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this risky change has no proof run on this code\tproof\n' "$how"; return 1; }
+    [[ -n "$sha" && "$line" == *"\"base\":\"$(exloom_fork_point "$2" 2>/dev/null)\""* ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this risky change has no proof run on this code\tproof\n' "$how"; return 1; }
     case "$res" in
       PROVED|PROVED_BY_MUTATION|TESTS_ONLY|NOT_TESTABLE) ;;
       *) ans="$(_exloom_person_log "$1" "$2" 0 | grep -F '"key":"unproved"' | grep -cF "\"answer\":\"$sha\"")"
@@ -968,7 +983,7 @@ exloom_next_step() {   # <branch>
   progress="$(exloom_task_progress "$branch")"
   [[ -n "$progress" && "${progress%/*}" != "${progress#*/}" ]] && { echo build; return 0; }
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
-  [[ -n "$fork" && -z "$(git diff --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' \
+  [[ -n "$fork" && -z "$(git diff --no-ext-diff --no-textconv --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' \
        ${spec:+":(exclude)$spec"} ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { echo build; return 0; }
   g="$(exloom_guarantees "$cl" "$tip")"
   printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { echo push; return 0; }

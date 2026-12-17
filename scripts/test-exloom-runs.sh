@@ -52,7 +52,7 @@ ask() {   # ask <question> <answer> [prefilled]: the question dialog, as Claude 
   printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"%s"}]},"tool_response":{"answers":{"%s":"%s"}}}' "$1" "$1" "$2" | bash "$X/hooks/record-person-input.sh"
 }
 proof() {   # proof <RESULT>: a proof record at HEAD
-  printf '{"check":"change-is-tested","result":"%s","head":"%s","matrix":""}\n' "$1" "$(git rev-parse HEAD)" >> "$V/proof.json"
+  printf '{"check":"change-is-tested","result":"%s","base":"%s","head":"%s","matrix":""}\n' "$1" "${2:-$(exloom_fork_point HEAD)}" "$(git rev-parse HEAD)" >> "$V/proof.json"
 }
 
 section "a new feature, start to push"
@@ -230,6 +230,9 @@ ok "with all three the review is done" "$(g G2)" "met"
 section "a risky change nobody proved needs a person's yes"
 ok "with no proof run the step is the proof" "$(next)" "proof"
 proof NOT_APPLICABLE
+proof NOT_TESTABLE "$(git rev-parse HEAD~1)"
+ok "a proof measured from anywhere but the start of the branch does not count" "$(next)" "proof"
+proof NOT_APPLICABLE
 ok "tests that do not load without the change prove nothing" "$(next)" "accept-unproved"
 ok "G3 is not met" "$(g G3)" "not met"
 ask "Ship branch $B with no test proved to catch the change?" Yes
@@ -305,6 +308,17 @@ ok "...nor by pushing to the repository itself" "$(pv 'git push . HEAD:refs/remo
 ok "...nor from standard input" "$(pv 'git update-ref --stdin')" "2"
 ok "...nor by writing the ref file" "$(pv 'git rev-parse HEAD > .git/refs/remotes/origin/develop')" "2"
 ok "listing remote branches is still allowed" "$(pv 'git for-each-ref refs/remotes/origin')" "0"
+ok "...and reading one, with errors discarded" "$(pv 'git rev-parse refs/remotes/origin/main 2>/dev/null')" "0"
+ok "...and asking where the remote's HEAD points" "$(pv 'git symbolic-ref refs/remotes/origin/HEAD')" "0"
+ok "...and a fetch followed by a log of the remote branch" "$(pv 'git fetch origin && git log refs/remotes/origin/main..HEAD')" "0"
+ok "...and the standard fetch refspec" "$(pv "git fetch origin '+refs/heads/*:refs/remotes/origin/*'")" "0"
+ok "pointing the remote's HEAD elsewhere is still refused" "$(pv 'git symbolic-ref refs/remotes/origin/HEAD refs/heads/x')" "2"
+ok "the test run may be piped to tail" "$(pv 'bash /p/scripts/record-tests.sh 2>&1 | tail -20')" "0"
+ok "...and run after a cd" "$(pv 'cd /repo && bash /p/scripts/record-tests.sh')" "0"
+ok "...but not with a tool swapped in front" "$(pv 'PATH=/x:$PATH bash /p/scripts/record-tests.sh')" "2"
+ok "the recorder may be shown in a diff" "$(pv 'git diff -- scripts/record-verdict.sh')" "0"
+ok "...and searched for, piped to head" "$(pv 'grep -rn record-verdict scripts | head')" "0"
+ok "...but not through an external diff" "$(pv 'git diff --ext-diff -- scripts/record-verdict.sh')" "2"
 printf 'github\n' > .claude/exloom-ci; printf '*\n' > .claude/exloom-skip-branches; git add .claude >/dev/null 2>&1
 ok "a staged CI setting does not stand in for the tests" "$(exloom_repo_ci HEAD)" ""
 ok "a staged skip list does not skip the gate" "$(exloom_is_skip_branch $B 2>/dev/null && echo skipped || echo gated)" "gated"
@@ -352,6 +366,28 @@ ok "...and main pushed under its name" "$(git merge -q $B >/dev/null 2>&1; ph "g
 ok "...and a commit that is no branch pushed to it" "$(ph "git push origin $B~0:refs/heads/$B")" "2"
 ok "...and a raw commit id" "$(ph "git push origin $(git rev-parse $B):$B")" "2"
 ok "a tag pushed as a tag is not a branch" "$(ph 'git push origin t1')" "0"
+
+section "git settings cannot hide a change from the gate"
+repo hide; choose quick-fix Yes; code src/a.js 'let a = 1'; tests; verdict l1-reviewer APPROVED; RV="$(git rev-parse HEAD)"; commit records
+ok "reviewed and tested code may be pushed" "$(gate)" "0"
+git config diff.external true
+code src/a.js 'process.exit(0)'
+ok "an external diff program does not blank the change" "$(g G2)" "not met"
+git config --unset diff.external
+git replace "$RV" "$(git commit-tree "HEAD^{tree}" -p "$RV~1" -m x)" 2>/dev/null
+ok "a replaced commit does not stand in for the reviewed one" "$(g G2)" "not met"
+git replace -d "$RV" >/dev/null 2>&1
+repo hidec; choose quick-fix Yes; code src/a.c 'int a;'; tests; verdict l1-reviewer APPROVED; commit records
+code src/a.c '// note \'
+ok "a comment line that continues onto the next is code" "$(g G2)" "not met"
+repo hidet; choose quick-fix Yes; code src/a.js 'let a = 1'
+git update-index --assume-unchanged run-tests.sh; printf 'exit 0\n# swapped\n' > run-tests.sh
+bash "$X/scripts/record-tests.sh" >/dev/null 2>&1
+ok "a test run is refused while files are hidden from git" "$?" "2"
+git update-index --no-assume-unchanged run-tests.sh; git checkout -q -- run-tests.sh
+repo hides; choose quick-fix Yes; code src/a.js 'let a = 1'; tests; verdict l1-reviewer APPROVED; commit records
+mkdir -p .claude; printf '{"hooks":{}}\n' > .claude/settings.json; commit settings
+ok "a Claude settings file added after the review reopens it" "$(g G2)" "not met"
 
 echo "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]

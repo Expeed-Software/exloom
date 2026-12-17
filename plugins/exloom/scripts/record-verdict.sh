@@ -105,7 +105,7 @@ if [[ "$MODE" == "verify" && -n "$FROM" ]]; then
   # shellcheck source=/dev/null
   . "$_DIR/../hooks/lib.sh"
   OWN_FROM="$(exloom_own_base "$FROM" "$HEAD_SHA" 2>/dev/null || true)"
-  FIX_LINES="$(git -c core.quotepath=false diff -U0 "${OWN_FROM:-$FROM}" "$HEAD_SHA" -- . ':(exclude).claude/reviews' 2>/dev/null \
+  FIX_LINES="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv -U0 "${OWN_FROM:-$FROM}" "$HEAD_SHA" -- . ':(exclude).claude/reviews' 2>/dev/null \
     | awk '/^\+\+\+ b\//{f=substr($0,7); next} /^\+\+\+ /{f=""; next}
            /^@@/ && f!=""{split($3,a,","); s=substr(a[1],2)+0; n=(a[2]=="")?1:a[2]+0; for(i=0;i<n;i++) print f":"(s+i); if(n==0){print f":"s; print f":"(s+1)}}')"
 fi

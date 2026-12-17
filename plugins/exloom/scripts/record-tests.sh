@@ -5,13 +5,11 @@
 set -u
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not in a git repository" >&2; exit 2; }
 cd "$ROOT" || exit 2
-TESTCMD=""
-if git ls-files --error-unmatch .claude/exloom-test-command >/dev/null 2>&1 \
-   && git diff --quiet HEAD -- .claude/exloom-test-command 2>/dev/null; then
-  TESTCMD="$(head -1 .claude/exloom-test-command 2>/dev/null | tr -d '\r')"
-fi
+export GIT_NO_REPLACE_OBJECTS=1
+TESTCMD="$(MSYS_NO_PATHCONV=1 git show HEAD:.claude/exloom-test-command 2>/dev/null | head -1 | tr -d '\r')"
 [[ -n "$TESTCMD" ]] || { echo "record-tests.sh: no committed .claude/exloom-test-command; pin one with /exloom-setup" >&2; exit 2; }
 . "${BASH_SOURCE[0]%[/\\]*}/../hooks/lib.sh"
+git ls-files -v 2>/dev/null | grep -q '^[a-zS]' && { echo "record-tests.sh: some files are marked assume-unchanged or skip-worktree, so git cannot say the run is of this commit; clear the marks (git update-index --no-assume-unchanged, --no-skip-worktree) first" >&2; exit 2; }
 exloom_work_is_dirty && { echo "record-tests.sh: there are uncommitted changes; commit them first, so the run is of the commit it is recorded against" >&2; exit 2; }
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 HEAD_SHA="$(git rev-parse HEAD)"
