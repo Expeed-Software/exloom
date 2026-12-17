@@ -50,40 +50,52 @@ case "$ev" in
   PrefilledByAgent) rm -f "$v/person-input.pending"; exit 0 ;;
   PreToolUse)
     mkdir -p "$v" 2>/dev/null || exit 0
+    { printf 'asked\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf '%s\n' "$out" | sed 1d | cut -f1 | while IFS= read -r q; do
       if [[ "$q" == "$qspec" ]]; then printf 'spec\t%s\n' "$(exloom_spec_fingerprint "$spec")"
       elif [[ "$q" == "$qtest" ]]; then printf 'test\t%s\n' "$(exloom_spec_fingerprint "$tc")"
       elif [[ "$q" == "$qsmoke" ]]; then printf 'smoke\t%s\n' "$(exloom_smoke_fingerprint "$v")"
       else printf 'ask\t%s\n' "$q"; fi
-    done > "$v/person-input.pending" 2>/dev/null
+    done; } > "$v/person-input.pending" 2>/dev/null
     exit 0 ;;
   PostToolUse) ;;
   *) exit 0 ;;
 esac
+_exloom_mark_spec_approved() {   # a draft spec inside the repository, not a link, gets status: approved
+  local f="$1" d t; [[ -f "$f" && ! -L "$f" && "$f" != /* && "$f" != *..* ]] || return 0
+  d="$(cd "$(dirname "$f")" 2>/dev/null && pwd -P)"; case "$d/" in "$(pwd -P)/"*) ;; *) return 0 ;; esac
+  t="$(mktemp "$(dirname "$f")/.exloom-tmp.XXXXXX")" || return 0
+  awk 'NR==1 && /^---[ \t\r]*$/ {fm=1; print; next} fm && /^---[ \t\r]*$/ {fm=0}
+       fm && !done && /^status:[ \t]*draft/ {sub(/draft/, "approved"); done=1} {print}' "$f" > "$t" 2>/dev/null \
+    && ! cmp -s "$f" "$t" && chmod "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" "$t" 2>/dev/null && mv -f "$t" "$f"
+  rm -f "$t"
+}
 pend="$(tr -d '\r' < "$v/person-input.pending" 2>/dev/null)"; rm -f "$v/person-input.pending"
 [[ -n "$pend" ]] || exit 0
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fk="$(exloom_branch_identity HEAD)"
+asked="$(printf '%s\n' "$pend" | sed -n 's/^asked\t\([0-9T:Z-]*\)$/\1/p' | head -1)"; asked="${asked:-$now}"
 printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
   if [[ -n "$qspec" && "$q" == "$qspec" ]]; then
     h="$(exloom_spec_fingerprint "$spec")" || continue
-    [[ "$a" == Approve ]] && printf '%s\n' "$pend" | grep -qxF "spec	$h" \
-      && printf '{"check":"person-input","spec":"%s","branch":"%s","at":"%s"}\n' "$h" "$fk" "$now"
+    [[ "$a" == Approve ]] && printf '%s\n' "$pend" | grep -qxF "spec	$h" || continue
+    printf '{"check":"person-input","spec":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
+    _exloom_mark_spec_approved "$spec"
   elif [[ -n "$qtest" && "$q" == "$qtest" ]]; then
     h="$(exloom_spec_fingerprint "$tc")" || continue
     [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "test	$h" \
-      && printf '{"check":"person-choice","key":"test-command","answer":"%s","branch":"%s","at":"%s"}\n' "$h" "$fk" "$now"
+      && printf '{"check":"person-choice","key":"test-command","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
   elif [[ -n "$qsmoke" && "$q" == "$qsmoke" ]]; then
     h="$(exloom_smoke_fingerprint "$v")" || continue
     [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "smoke	$h" \
-      && printf '{"check":"person-choice","key":"smoke","answer":"%s","branch":"%s","at":"%s"}\n' "$h" "$fk" "$now"
+      && printf '{"check":"person-choice","key":"smoke","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
   elif [[ -n "$qstart" && "$q" == "$qstart" ]]; then
     [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "ask	$q" && mv "$mir" "${mir}.set-aside-$(date -u +%Y%m%dT%H%M%SZ)-$$" 2>/dev/null
   elif printf '%s\n' "$pend" | grep -qxF "ask	$q"; then
     case "$q|$a" in
       "$qwork|New feature"|"$qwork|Bug fix"|"$qwork|Change to existing code")
-        printf '{"check":"person-choice","key":"work-type","answer":"%s","branch":"%s","at":"%s"}\n' "$a" "$fk" "$now" ;;
+        printf '{"check":"person-choice","key":"work-type","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
       "$qquick|Yes"|"$qquick|No")
-        printf '{"check":"person-choice","key":"quick-fix","answer":"%s","branch":"%s","at":"%s"}\n' "$a" "$fk" "$now" ;;
+        printf '{"check":"person-choice","key":"quick-fix","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
     esac
   fi
 done >> "$v/person-input.jsonl" 2>/dev/null
