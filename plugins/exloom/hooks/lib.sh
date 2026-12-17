@@ -293,7 +293,7 @@ exloom_test_command_unconfirmed() {   # <checklist> <tip> <worktree 0|1> [disk]:
 
 exloom_ignored_settings() {   # exloom_ignored_settings <branch>
   printf '%s\n' ".claude/reviews/${1}.md" ".claude/reviews/${1}.verdicts/l1-reviewer.json" \
-    .claude/exloom-test-command .claude/exloom-max-rounds .claude/exloom-proof.disabled \
+    .claude/exloom-test-command .claude/exloom-max-rounds .claude/exloom-proof.disabled .claude/exloom-proof.enabled .claude/exloom-smoke.enabled \
     .claude/exloom-lane .claude/exloom-mutation-command .claude/exloom-protected-branches \
     .claude/exloom-skip-branches .claude/exloom-test-patterns .claude/exloom-not-testable-patterns .claude/exloom-docs .claude/exloom-doc-patterns .claude/exloom-strict .claude/exloom-reviewer-model \
     .claude/exloom-ci .claude/exloom-fast-command .claude/exloom-test-select \
@@ -875,6 +875,12 @@ _exloom_tests_line() {   # <checklist> <tip>: the last run of the command pinned
 }
 _exloom_proof_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -F '"result":' | tail -1; }
 
+_exloom_opted_in() {   # <file under .claude> [tip]: committed at the base or on the branch; a branch cannot switch one off
+  local b; b="$(exloom_fork_point "${2:-HEAD}" 2>/dev/null)"
+  { [[ -n "$b" ]] && git cat-file -e "$b:.claude/$1" 2>/dev/null; } || git cat-file -e "${2:-HEAD}:.claude/$1" 2>/dev/null
+}
+exloom_proof_on() { _exloom_opted_in exloom-proof.enabled "${1:-HEAD}" && ! git cat-file -e "${1:-HEAD}:.claude/exloom-proof.disabled" 2>/dev/null; }
+exloom_smoke_on() { _exloom_opted_in exloom-smoke.enabled "${1:-HEAD}"; }
 _exloom_g3() {   # <checklist> <tip>
   local line sha ci res ans how="" accepted=0
   if exloom_test_command_unconfirmed "$1" "$2" 0; then
@@ -894,7 +900,7 @@ _exloom_g3() {   # <checklist> <tip>
     [[ "$line" == *'"exit":0,'* ]] || { printf 'not met\tthe pinned test command failed at %s\ttests\n' "${sha:0:12}"; return 1; }
     how="the pinned test command passed at ${sha:0:12}"
   fi
-  if [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* ]] && ! git cat-file -e "$2:.claude/exloom-proof.disabled" 2>/dev/null; then
+  if exloom_proof_on "$2" && [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* ]]; then
     line="$(_exloom_proof_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
     res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
     [[ -n "$sha" && "$line" == *"\"base\":\"$(exloom_fork_point "$2" 2>/dev/null)\""* ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this risky change has no proof run on this code\tproof\n' "$how"; return 1; }

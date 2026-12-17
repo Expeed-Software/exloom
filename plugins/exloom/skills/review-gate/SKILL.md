@@ -31,7 +31,9 @@ Every one is read from a recorded event: a person's click, a reviewer's own verd
 
 A repository can teach the rule its own vocabulary in `.exloom.yml`: [repository-policy.md](repository-policy.md).
 
-## What is reported, not gated
+## Optional checks, off by default
+
+Switched on by a committed `.claude/exloom-proof.enabled` or `.claude/exloom-smoke.enabled`.
 
 - **The proof**: `scripts/prove-change-is-tested.sh` runs the tests at the base (must pass), at the base with your tests (must fail), and with both (must pass), and reports `n of m criteria proved`. It blocks only a risky change with nothing proved, until a person accepts that.
 - **The smoke test**: the command run and what it printed, recorded by `record-smoke.sh`. Nothing is committed for it.

@@ -23,6 +23,7 @@ repo() {   # repo <name> [nopin]: a gated repo on feat/x; the test command is pi
   git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
   : > .claude/exloom-gate.enabled; printf 'x\n' > src/base.txt; printf 'exit 0\n' > run-tests.sh
   [[ "${2:-}" == nopin ]] || printf 'bash run-tests.sh\n' > .claude/exloom-test-command
+  [[ -z "${PROOF_ON:-}" ]] || : > .claude/exloom-proof.enabled
   git add -A >/dev/null 2>&1; git commit -qm base; git update-ref refs/remotes/origin/main HEAD
   git checkout -q -b $B; mkdir -p "$V"
   printf '# Review: %s\n\n**Base branch:** auto\n**Spec:** none\n**Plan:** none\n' "$B" > "$CL"
@@ -214,7 +215,14 @@ git checkout -q $B; git merge -q --no-edit main >/dev/null 2>&1; choose quick-fi
 ok "G3 is met with no local run" "$(g G3)" "met"
 
 section "risk decides the reviewers"
-repo risk; choose quick-fix Yes; code src/a.txt
+repo noproof; choose quick-fix Yes; code src/routes/users.js; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED
+ok "a risky change needs no proof where the repository has not asked for one" "$(next)" "push"
+ok "...and no smoke test either" "$(exloom_smoke_on && echo on || echo off)" "off"
+: > .claude/exloom-smoke.enabled; commit smoke
+ok "a committed file switches the smoke test on" "$(exloom_smoke_on && echo on || echo off)" "on"
+PROOF_ON=1 repo keepproof; git rm -q .claude/exloom-proof.enabled; commit "proof off"
+ok "a branch cannot switch off a proof its base asks for" "$(exloom_proof_on && echo on || echo off)" "on"
+PROOF_ON=1 repo risk; choose quick-fix Yes; code src/a.txt
 ok "a small change gets one reviewer" "$(exloom_required_reviewers HEAD)" "l1-reviewer"
 ok "...and is normal" "$(exloom_risk HEAD)" "normal"
 code src/routes/users.js
