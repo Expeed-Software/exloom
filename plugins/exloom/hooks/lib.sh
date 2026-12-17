@@ -1019,6 +1019,14 @@ _exloom_proved_count() {   # <checklist> <tip> <spec>: "n of m criteria proved",
 
 _exloom_minutes() { if [[ $1 -lt 60 ]]; then printf '%s min' "$1"; else printf '%s h %s min' "$(( $1 / 60 ))" "$(( $1 % 60 ))"; fi; }
 
+exloom_pr_note() {   # <branch>: what a pull request body ends with; nothing if .claude/exloom-pr-note says off or the gate is not met
+  local g ver
+  [[ "$(_exloom_show HEAD .claude/exloom-pr-note 2>/dev/null | head -1 | tr -cd 'a-z')" == off ]] && return 0
+  g="$(exloom_guarantees ".claude/reviews/$1.md" "$(exloom_review_tip)")"
+  [[ "$(printf '%s\n' "$g" | grep -cE '^G[123]'$'\t''(met|accepted)'$'\t')" -eq 3 ]] || return 0
+  ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$EXLOOM_LIB_DIR/../.claude-plugin/plugin.json" 2>/dev/null | head -1)"
+  printf 'Checked with exloom %s: %s.\nhttps://github.com/Expeed-Software/exloom\n' "$ver" "$(printf '%s\n' "$g" | awk -F'\t' '{printf "%s%s", (NR>1?"; ":""), $3}')"
+}
 exloom_branch_summary() {   # <branch> [end-time]
   local cl=".claude/reviews/$1.md" v tip start end secs=0 wait dur="time not recorded" spec
   v="$(exloom_verdict_dir "$cl")"; tip="$(exloom_review_tip)"

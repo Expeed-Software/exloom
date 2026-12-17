@@ -107,6 +107,7 @@ Optional, all committed. `exloom-ci`, `exloom-skip-branches` and `exloom-protect
 |---|---|
 | `.claude/exloom-reviewer-model` | `<reviewer>: <model>` lines; every reviewer runs on Opus unless listed |
 | `.claude/exloom-max-rounds` | review passes before the person decides what is left, default 3: the review and two fix rounds |
+| `.claude/exloom-pr-note` | `off` leaves the "Checked with exloom" lines out of pull request bodies; on unless set |
 | `.claude/exloom-proof.enabled` | switches the proof on: it runs once per branch as a report, and a risky change with nothing proved needs a person's yes |
 | `.claude/exloom-smoke.enabled` | switches the once-per-branch smoke test on |
 | `.claude/exloom-proof.disabled` | this repository runs no tests here: turns off the test guarantee and the proof, for a suite that cannot run from tracked files alone |

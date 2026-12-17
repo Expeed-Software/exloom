@@ -39,13 +39,13 @@ Every question below is asked with AskUserQuestion, worded exactly as written, w
 | `accept` | The fix rounds are used. For each line of `exloom_open_findings "$CL" "$(exloom_review_tip)"` show the reviewer's reason and ask `Finding <cite> on branch <branch>?` (`Fix again`, `Accept: not a real problem`, `Accept: fix later, with a ticket`), up to four findings a call. On a ticket answer, add the ticket id to the ledger. |
 | `proof` | Run the proof block below. |
 | `accept-unproved` | A risky change with no test proved to catch it. Say what the proof printed, then ask `Ship branch <branch> with no test proved to catch the change?` (`Yes`, `No`). On no, add a test that fails without the change and go back to `tests`. |
-| `push` | Run `exloom_render_report "$B"` and commit `.claude/reviews/` once (`/review-complete` step 5). Print `exloom_branch_summary "$B"`; the branch is ready. Never push unasked. |
+| `push` | Run `exloom_render_report "$B"` and commit `.claude/reviews/` once (`/review-complete` step 5). Print `exloom_branch_summary "$B"`. Never push unasked. A pull request body ends with `exloom_pr_note "$B"`. |
 | `blocked` | Show the reason below and ask. |
 
 ```bash
 XL_ROOT='${CLAUDE_PLUGIN_ROOT}';XL_FILE="$XL_ROOT/scripts/prove-change-is-tested.sh";[[ $XL_ROOT =~ ^(/|[A-Za-z]:/) && -f $XL_FILE ]]||{ echo "exloom: $XL_FILE missing; reinstall exloom or update Claude Code">&2;exit 1;};bash "$XL_FILE"
 ```
 
-The reason behind any step: `exloom_guarantees "$CL" "$(exloom_review_tip)"` prints each guarantee as met, accepted or not met, with why.
+The reason behind any step: `exloom_guarantees "$CL" "$(exloom_review_tip)"` prints each as met, accepted or not met, with why.
 
-This session coordinates: it neither fixes findings nor invents steps, nor writes a decision that is the person's.
+This session coordinates: it never fixes findings, invents steps or writes the person's decision.
