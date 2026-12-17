@@ -1808,9 +1808,11 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
 exloom_spec_fingerprint() {   # exloom_spec_fingerprint [file]
   local f="${1:-}" tmp="" h=""
   if [[ -z "$f" ]]; then tmp="$(mktemp)" || return 1; cat > "$tmp"; f="$tmp"; fi
-  # The front matter's status line is left out, so marking a spec approved does not undo its approval.
+  # The first status line of closed front matter is left out, so marking a spec approved does not undo its approval.
   [[ "$(tr -d '[:space:]' < "$f" 2>/dev/null | head -c 1 | wc -c)" -gt 0 ]] && h="$(tr -d '\r' < "$f" \
-    | awk 'NR==1 && /^---[ \t]*$/ {fm=1; print; next} fm && /^---[ \t]*$/ {fm=0} fm && /^status:/ {next} {print}' \
+    | awk '{l[NR]=$0} END {e=0; if (l[1] ~ /^---[ \t]*$/) for (i=2; i<=NR; i++) if (l[i] ~ /^---[ \t]*$/) {e=i; break}
+           s=0; for (i=2; i<e; i++) if (l[i] ~ /^status:/) {s=i; break}
+           for (i=1; i<=NR; i++) if (i!=s) print l[i]}' \
     | git hash-object --stdin 2>/dev/null)"
   [[ -n "$tmp" ]] && rm -f "$tmp"
   [[ -n "$h" ]] && printf '%s\n' "$h"

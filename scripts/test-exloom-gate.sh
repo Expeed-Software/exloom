@@ -3911,10 +3911,16 @@ ok "...with the branch summary" "$(grep -c '^### Summary' "$FPC")" "1"
 git checkout -q -- "$FPC" 2>/dev/null || printf '# c\n**Spec:** docs/F-001-s.md\n' > "$FPC"
 ok "the person's Approve marks the spec approved" "$(grep -c '^status: approved' docs/F-001-s.md)" "1"
 ok "...and the recorded answer holds the time it was asked" "$(grep -c '"asked":"' .claude/reviews/feat/f.verdicts/person-input.jsonl)" "1"
-git add -A; git commit -qm approved
-ok "...and that status change does not void the approval" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "yes"
+sed -i 's/^status: .*/status: built/' docs/F-001-s.md; git add -A; git commit -qm approved
+ok "...and a change to that status line does not void the approval" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "yes"
 printf 'R-9 · event: WHEN x THE SYSTEM SHALL y\n' >> docs/F-001-s.md; git add -A; git commit -qm edited
 ok "...but any other edit after it voids it" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
+ok "in front matter that never closes, the status line is part of the fingerprint" \
+   "$( [[ "$(printf -- '---\nstatus: x\nR-1\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: y\nR-1\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
+ok "only the first status line of the front matter is left out" \
+   "$( [[ "$(printf -- '---\nstatus: a\nstatus: x\n---\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: b\nstatus: y\n---\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
+ok "...and a change to it alone keeps the fingerprint" \
+   "$( [[ "$(printf -- '---\nstatus: a\n---\nR-1\n' | exloom_spec_fingerprint)" == "$(printf -- '---\nstatus: b\n---\nR-1\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "same"
 ok "a status line outside the front matter is part of the fingerprint" \
    "$( [[ "$(printf 'a\nstatus: x\n' | exloom_spec_fingerprint)" == "$(printf 'a\nstatus: y\n' | exloom_spec_fingerprint)" ]] && echo same || echo differ)" "differ"
 ok "line endings alone do not change a fingerprint" "$(printf 'a\r\nb\r\n' | exloom_spec_fingerprint)" "$(printf 'a\nb\n' | exloom_spec_fingerprint)"
