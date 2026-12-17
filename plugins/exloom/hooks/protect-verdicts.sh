@@ -59,8 +59,10 @@ _is_record_verdict_call() {
   [[ "$c" == *$'\n'* ]] && return 1
   printf '%s' "$c" | grep -qE '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:-]*record-verdict[.]sh"?([[:space:]]+--[a-z-]+[[:space:]]+"?[A-Za-z0-9._/:-]+"?)*[[:space:]]*$'
 }
-_runs_record_verdict() {
-  printf '%s' "$1" | grep -qE '(^|[;&|(`]|\$\()[[:space:]]*((bash|sh|zsh|source|exec|env|command|\.)[[:space:]]+([^;&|[:space:]]+[[:space:]]+)*)?"?[^[:space:];&|]*record-verdict[.]sh'
+_runs_record_verdict() {   # any mention that is not plainly a read, a stage or a commit
+  local c; c="$(exloom_strip_heredocs "$1" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g; s/(-m|--message=?)[[:space:]]*\"[^\"]*\"//g")"
+  [[ "$c" == *record-verdict* ]] || return 1
+  ! printf '%s' "$c" | tr '\n' ' ' | grep -qE '^[[:space:]]*(cat|less|head|tail|wc|grep|rg|ls|sed[[:space:]]+-n|git[[:space:]]+(diff|show|log|blame|status|add|commit))([[:space:]][^;&|`$<>]*)?$'
 }
 if [[ "$TOOL" == "Bash" ]] && _runs_record_verdict "$(_tool_input command)"; then
   _CALLER="$(exloom_json_field "$HOOK_INPUT" agent_type)"
@@ -128,7 +130,9 @@ case "$TOOL" in
          && ! printf '%s' "$RAW_CMD" | grep -Eq '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:-]*record-tests[.]sh"?[[:space:]]*$'; then
       # The test run is evidence only as the bare command: a prefix can swap the tools it runs.
       TARGET="$CMD"
-    elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(update-ref|symbolic-ref)[[:space:]][^;&|]*refs/remotes|(^|[;&|(][[:space:]]*)git[[:space:]]+fetch[[:space:]][^;&|]*:refs/remotes'; then
+    elif printf '%s' "$SCAN_CMD" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?update-ref[[:space:]]+([^;&|]*[[:space:]])?--stdin' \
+         || { printf '%s' "$SCAN_CMD" | grep -Eq 'refs[/\\]+remotes|packed-refs' \
+              && printf '%s' "$SCAN_CMD" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?(update-ref|symbolic-ref|push|fetch|pull|remote|pack-refs)([[:space:]]|$)|(^|[[:space:]]|&|[0-9])>>?[[:space:]]*[^[:space:]&]|(^|[^[:alnum:]_])(rm|mv|cp|ln|tee|truncate|touch|install|dd)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i'; }; then
       # A remote branch made by hand would move where exloom thinks this branch started.
       # Only Claude Code runs this hook, with the person's own answer; run by hand it would forge one.
       TARGET="$CMD"

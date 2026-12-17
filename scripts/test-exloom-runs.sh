@@ -293,10 +293,15 @@ ok "the session cannot run the verdict recorder" "$(pv 'bash /p/scripts/record-v
 ok "...in any shape" "$(pv 'cd . && bash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED 2>&1')" "2"
 ok "a reviewer records its own verdict" "$(pv 'bash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED --round-needed NO --findings C:/t/f.txt' exloom:l1-reviewer)" "0"
 ok "...but not another reviewer's" "$(pv 'bash /p/scripts/record-verdict.sh --agent security-auditor --verdict APPROVED --round-needed NO' exloom:l1-reviewer)" "2"
+ok "...or behind a variable or another program" "$(pv 'S=/p/scripts/record-verdict.sh; python3 -c 1; bash $S --agent l1-reviewer --verdict APPROVED')" "2"
 ok "reading the recorder is not running it" "$(pv 'cat /p/scripts/record-verdict.sh')" "0"
 ok "the test recorder runs bare" "$(pv 'bash /p/scripts/record-tests.sh')" "0"
 ok "...and not with its tools swapped" "$(pv 'PATH=/tmp/shim:$PATH bash /p/scripts/record-tests.sh')" "2"
 ok "a remote branch cannot be made by hand" "$(pv 'git update-ref refs/remotes/origin/develop HEAD')" "2"
+ok "...nor by pushing to the repository itself" "$(pv 'git push . HEAD:refs/remotes/origin/develop')" "2"
+ok "...nor from standard input" "$(pv 'git update-ref --stdin')" "2"
+ok "...nor by writing the ref file" "$(pv 'git rev-parse HEAD > .git/refs/remotes/origin/develop')" "2"
+ok "listing remote branches is still allowed" "$(pv 'git for-each-ref refs/remotes/origin')" "0"
 printf 'github\n' > .claude/exloom-ci; printf '*\n' > .claude/exloom-skip-branches; git add .claude >/dev/null 2>&1
 ok "a staged CI setting does not stand in for the tests" "$(exloom_repo_ci HEAD)" ""
 ok "a staged skip list does not skip the gate" "$(exloom_is_skip_branch $B 2>/dev/null && echo skipped || echo gated)" "gated"
@@ -329,6 +334,8 @@ ok "commenting code out after the review is a code change" "$(g G2)" "not met"
 repo basefield; choose quick-fix Yes; code src/auth/x.js; git branch side
 sed -i 's#^\*\*Base branch:\*\* auto#**Base branch:** side#' "$CL"; code src/more.txt
 ok "naming a local branch as the base does not shrink the change" "$(exloom_risk HEAD 2>/dev/null)" "risky security"
+git update-ref refs/remotes/origin/$B HEAD~1; sed -i "s#^\*\*Base branch:\*\* side#**Base branch:** origin/$B#" "$CL"; commit "base is my own upstream"
+ok "...and neither does naming the branch's own upstream" "$(exloom_risk HEAD 2>/dev/null)" "risky security"
 
 repo pushforms; choose quick-fix Yes; code src/a.txt; git tag t1
 ok "the branch itself is blocked while nothing is reviewed" "$(ph "git push origin $B")" "2"
@@ -339,6 +346,8 @@ ok "...and a detached commit pushed to it" "$(ph "git push origin HEAD:refs/head
 git checkout -q main
 ok "...and the branch pushed from another checkout" "$(ph "git push origin $B")" "2"
 ok "...and main pushed under its name" "$(git merge -q $B >/dev/null 2>&1; ph "git push origin main:$B")" "2"
+ok "...and a commit that is no branch pushed to it" "$(ph "git push origin $B~0:refs/heads/$B")" "2"
+ok "...and a raw commit id" "$(ph "git push origin $(git rev-parse $B):$B")" "2"
 ok "a tag pushed as a tag is not a branch" "$(ph 'git push origin t1')" "0"
 
 echo "PASS=$PASS FAIL=$FAIL"

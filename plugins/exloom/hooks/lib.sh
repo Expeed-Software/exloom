@@ -165,8 +165,9 @@ exloom_push_target_branches() {
     src="${src#refs/heads/}"; dst="${dst#refs/heads/}"
     [[ "$src" == HEAD || "$src" == "@" ]] && src="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
     # A protected or detached source pushed under another name carries code no gate has read.
-    if [[ "$src" == HEAD ]] || { [[ -n "$dst" && "$dst" != "$src" ]] && exloom_is_protected_branch "$src"; }; then echo "__BLOCK__"; continue; fi
-    [[ -n "$src" ]] && echo "$src"
+    if [[ -z "$src" || "$src" == HEAD ]] || ! git show-ref --verify -q "refs/heads/${src}" 2>/dev/null \
+       || { [[ -n "$dst" && "$dst" != "$src" ]] && exloom_is_protected_branch "$src"; }; then echo "__BLOCK__"; continue; fi
+    echo "$src"
   done
 }
 
@@ -205,10 +206,6 @@ exloom_fork_point() {   # exloom_fork_point <tip>
   recorded="$(exloom_recorded_base "$tip")"
   existing="$(git for-each-ref --format='%(refname:short)'                 refs/remotes/origin refs/heads 2>/dev/null)"
 
-  if [[ -n "$recorded" && "$recorded" != origin/* ]] && [[ -n "$(git for-each-ref --count=1 refs/remotes/origin 2>/dev/null)" ]]; then
-    echo "exloom: the checklist records base branch '${recorded}'; only an origin/ branch can be a base here - deriving from the built-in candidates instead" >&2
-    recorded=""
-  fi
   if [[ -n "$recorded" ]]; then
     case "
 ${existing}
@@ -219,6 +216,15 @@ ${recorded}
       *) echo "exloom: the checklist records base branch '${recorded}', which is not a ref here - deriving from the built-in candidates instead" >&2
          recorded="" ;;
     esac
+  fi
+  # The checklist is the branch's own file: where a trunk exists it may name a base only among the trunk's protected branches.
+  if [[ -n "$recorded" ]]; then
+    if [[ -n "${_EXLOOM_FP_NOREC:-}" || "${recorded#origin/}" == "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" ]]; then recorded=""
+    elif printf '%s\n' "$existing" | grep -qxE '(origin/)?(main|master|dev|develop|development|trunk)' \
+         && ! _EXLOOM_FP_NOREC=1 exloom_is_protected_branch "${recorded#origin/}"; then
+      echo "exloom: the checklist records base branch '${recorded}', which is not a protected branch (.claude/exloom-protected-branches on the main line) - deriving from the built-in candidates instead" >&2
+      recorded=""
+    fi
   fi
   local pass cands
   for pass in origin local; do
