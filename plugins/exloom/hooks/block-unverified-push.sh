@@ -84,10 +84,9 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 [[ -z "$REPO_ROOT" ]] && exit 0
 cd "$REPO_ROOT" || exit 0
 CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
-exloom_gate_active "$CURRENT_BRANCH" || exit 0
 
 DOC_WARN=""
-exloom_is_protected_branch "$CURRENT_BRANCH"   || DOC_WARN="$(exloom_doc_warnings ".claude/reviews/${CURRENT_BRANCH}.md" HEAD 2>/dev/null)"
+exloom_gate_active "$CURRENT_BRANCH" && ! exloom_is_protected_branch "$CURRENT_BRANCH" && DOC_WARN="$(exloom_doc_warnings ".claude/reviews/${CURRENT_BRANCH}.md" HEAD 2>/dev/null)"
 
 # ---------- which branch(es) does this push ship? ----------
 # Only a parsed `git push` yields explicit targets; gh pr create / MCP publish
@@ -100,7 +99,16 @@ if [[ -z "$TARGETS" ]]; then
 else
   while IFS= read -r tb; do
     [[ -z "$tb" || "$tb" == "__DELETE__" ]] && continue
-    [[ "$tb" == "HEAD" ]] && tb="$CURRENT_BRANCH"
+    if [[ "$tb" == "__BLOCK__" ]]; then
+      _any=0
+      for _b in $(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null); do
+        exloom_is_protected_branch "$_b" || ! exloom_gate_active "$_b" || { _any=1; break; }
+      done
+      [[ $_any -eq 1 ]] || exit 0
+      _exloom_block "push" "exloom cannot tell which branch this push carries: it pushes every branch, a tag or a detached commit to a branch, or a protected branch under another name.
+Push each feature branch by its own name: git push origin <branch>"
+      exit 2
+    fi
     VBRANCHES+=( "$tb" )
   done <<< "$TARGETS"
   # An all-deletion push ships no code.
@@ -109,6 +117,7 @@ fi
 
 # ---------- validate each branch being pushed ----------
 for br in "${VBRANCHES[@]}"; do
+  exloom_gate_active "$br" || continue
   exloom_is_protected_branch "$br" && continue
   exloom_is_skip_branch "$br" && continue
 

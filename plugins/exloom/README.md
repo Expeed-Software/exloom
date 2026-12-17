@@ -58,7 +58,7 @@ The report in `.claude/reviews/<branch>.md` prints each as **met**, **accepted**
 - **A reviewer's verdict is its own.** When a reviewer subagent completes, a hook writes `.claude/reviews/<branch>.verdicts/<agent>.json` naming the commit it saw and the verdict it reached. Another hook refuses to let that file be written by hand.
 - **A finding stays open** until a verify pass marks it addressed or a person accepts it. A fresh review that does not mention it does not close it, and neither does a second run at the same commit.
 - **Records only grow.** They are mirrored outside the working tree; one deleted or cut back blocks the push.
-- **Tests run on a clean commit.** `record-tests.sh` refuses uncommitted work, so the result belongs to the code that is pushed.
+- **Tests run on a clean commit.** `record-tests.sh` refuses uncommitted work, so the result belongs to the code that is pushed. A test command changed on the branch needs the person's yes again.
 
 ### Risk decides who reviews
 
@@ -70,7 +70,7 @@ Derived from the diff, never declared, never lowered:
 | risky: an API, route or deployment surface, or five or more files | L1 + adversarial |
 | risky security: auth, tenancy, secrets, crypto, a migration, a dependency manifest, a deserialization entry point, exloom's own `.claude/exloom-*` settings | L1 + adversarial + security |
 
-**Only L1 must cover the code you push.** Adversarial and security must have approved somewhere on the branch; a later fix does not invalidate them.
+**L1 must cover the code you push.** Adversarial and security must have approved on the branch, and are asked again only when a later commit changes the risky code itself.
 
 ### What is reported, not gated
 
@@ -99,7 +99,7 @@ Neither mode is enforcement. Both are hooks in the developer's own session, and 
 
 It applies to **feature branches only** — work committed directly to `main`, `master`, `dev` or `develop` is deliberately not gated, so start on a branch. A repo can extend or narrow that with committed glob files: `.claude/exloom-protected-branches` and `.claude/exloom-skip-branches`. Both are honoured only when committed, and every skip is logged.
 
-Optional, all committed:
+Optional, all committed. `exloom-ci`, `exloom-skip-branches` and `exloom-protected-branches` are read from the base branch, so a branch cannot switch its own gate: they take effect once merged.
 
 | File | Effect |
 |---|---|

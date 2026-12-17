@@ -175,7 +175,7 @@ if [[ -n "$FINDINGS_IN" && -f "$FINDINGS_IN" ]]; then
     case "$sev" in HIGH|MED|LOW) ;; *) sev="MED" ;; esac
     scope="$(printf '%s' "$scope" | tr -cd 'A-Za-z-' | tr '[:lower:]' '[:upper:]')"
     case "$scope" in IN-SCOPE|PRE-EXISTING|ADDRESSED) ;; *) scope="IN-SCOPE" ;; esac
-    cite="$(printf '%s' "$cite" | grep -oE '[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+' | head -1)"
+    cite="$(printf '%s' "$cite" | grep -oE '[A-Za-z0-9_./-]*[A-Za-z0-9_-]:[0-9]+' | head -1)"
     [[ -n "$cite" ]] || { n_dropped=$((n_dropped + 1)); continue; }
     reason="$(printf '%s' "${reason:-}" | tr -d '"\\' | LC_ALL=C tr -cd ' -~' | cut -c1-300)"
     if [[ "$scope" == "ADDRESSED" && "$MODE" == "verify" && -n "$FROM" ]]; then
@@ -206,7 +206,7 @@ if [[ -n "$FINDINGS_IN" && -f "$FINDINGS_IN" ]]; then
     # path fill the window, so two unrelated findings in one deeply-nested file
     # would collapse into a fabricated re-find.
     text="$(printf '%s' "$reason" | tr -cd 'A-Za-z' | tr '[:upper:]' '[:lower:]' | cut -c1-48)"
-    fp="$(printf '%s|%s|%s' "$sev" "$(basename "${cite%%:*}")" "$text" | tr -cd 'A-Za-z0-9|._-')"
+    fp="$(printf '%s|%s|%s' "$sev" "$(printf '%s' "${cite%%:*}" | tr '/' '.' | rev | cut -c1-80 | rev)" "$text" | tr -cd 'A-Za-z0-9|._-')"
     printf '{"round":%s,"agent":"%s","severity":"%s","scope":"%s","cite":"%s","fingerprint":"%s","head":"%s","at":"%s","reason":"%s"}\n' \
       "$ROUND_N" "$AGENT" "$sev" "$scope" "$cite" "$fp" "$HEAD_SHA" "$STAMP" "$reason" >> "$PENDING"
     n_found=$((n_found + 1))
@@ -281,3 +281,4 @@ if [[ -s "$PENDING" ]]; then
   echo "exloom: recorded ${n_found} finding(s) from ${AGENT} (round ${ROUND_N}), ${n_blocking} blocking" >&2
 fi
 rm -f "$PENDING" "$PENDING_LEDGER"
+( . "$_DIR/../hooks/lib.sh" 2>/dev/null && exloom_sync_receipts "$BRANCH" )

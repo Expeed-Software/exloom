@@ -52,7 +52,7 @@ if ! command -v jq >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
   printf '%s' "$HOOK_INPUT" \
     | grep -Eqi '"to"[[:space:]]*:[[:space:]]*"[^"]*(l1-reviewer|adversarial-reviewer|security-auditor|spec-reviewer)' \
     || exit 0
-  echo "exloom: a reviewer is dispatched, never resumed. Dispatch a fresh reviewer in MODE: VERIFY <from>..<to>." >&2
+  echo "exloom: a reviewer is dispatched, never resumed. Dispatch a fresh reviewer with the verify prompt in /review-complete." >&2
   echo "exloom: (no JSON parser on PATH, so this was decided on the raw payload)" >&2
   exit 2
 fi
@@ -105,7 +105,7 @@ into the next pass, so a rejection can be argued down without the code changing,
 and the pass leaves no receipt of its own.
 
 To check whether fixes landed, dispatch a FRESH reviewer in verify mode:
-  MODE: VERIFY <reviewed-sha>..<current-sha>
+  Verify fixes on branch <branch>. Fix range: <reviewed-sha>..<current-sha>
 It records a new receipt naming the commit it saw, and findings it marks
 ADDRESSED close on their own.
 EOF

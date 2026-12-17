@@ -414,8 +414,8 @@ ok "changed return value -> behavioural" \
 CB2="$(git rev-parse HEAD)"
 printf 'package x\n\n// explains F\n\nfunc F() int {  return 2  }\n' > src/c.go
 git add -A; git commit -qm whitespace
-ok "whitespace/blank-line churn -> not behavioural" \
-   "$(exloom_diff_is_behavioural "$CB2" HEAD && echo yes || echo no)" "no"
+ok "whitespace inside a line is behavioural: a string or a path may have changed" \
+   "$(exloom_diff_is_behavioural "$CB2" HEAD && echo yes || echo no)" "yes"
 
 # ...but only where indentation is not syntax. Reading the blank-line case alone
 # would pin "any change `git diff -w` cannot see" as the rule. In Python a
@@ -793,7 +793,7 @@ ok "pointer deref -> behavioural" "$(r2beh deref "$RB")" "yes"
 printf '/**\n * explains f\n */\nint f(void){ return 1; }\n' > r2/j.java
 git add -A >/dev/null 2>&1; git commit -qm jbase >/dev/null 2>&1; RB="$(git rev-parse HEAD)"
 printf '/**\n * explains f much better\n */\nint f(void){ return 1; }\n' > r2/j.java
-ok "javadoc continuation -> NOT behavioural" "$(r2beh javadoc "$RB")" "no"
+ok "a javadoc line is read as code: a bare * also continues an expression" "$(r2beh javadoc "$RB")" "yes"
 
 # A shell script emitting markdown from a heredoc: `#` opens a comment in shell
 # and a heading inside the body, so a marker rule that does not know where the
@@ -1106,7 +1106,7 @@ ok "the refusal names the fresh dispatch instead" \
    "$(python3 -c "
 import json
 print(json.dumps({'session_id':'s','hook_event_name':'PreToolUse','tool_name':'SendMessage',
- 'tool_input':{'to':'aREVIEWER1','message':'re-check'}}))" | bash "$GRM" 2>&1 | grep -c 'MODE: VERIFY')" "1"
+ 'tool_input':{'to':'aREVIEWER1','message':'re-check'}}))" | bash "$GRM" 2>&1 | grep -c 'Verify fixes on branch')" "1"
 
 # Another tool is none of its business.
 ok "a Bash call is not touched" \
@@ -1650,10 +1650,12 @@ ok "git push -u origin 2>&1 -> no refspec"       "$(pt 'git push -u origin 2>&1'
 ok "git push origin 1>&2 -> no refspec"          "$(pt 'git push origin 1>&2')" ""
 ok "git push origin &>out.txt -> no refspec"     "$(pt 'git push origin &>out.txt')" ""
 ok "git push origin >out 2>&1 -> no refspec"     "$(pt 'git push origin >out 2>&1')" ""
-ok "git push origin main:feat/z 2>&1 -> main"    "$(pt 'git push origin main:feat/z 2>&1')" "main"
+ok "a protected branch pushed under another name is blocked" "$(pt 'git push origin main:feat/z 2>&1')" "__BLOCK__"
+ok "...and so is a tag pushed to a branch" "$(git tag -f xt1 >/dev/null 2>&1; pt 'git push origin xt1:refs/heads/feat/z')" "__BLOCK__"
+ok "...and every branch at once" "$(pt 'git push --all origin')" "__BLOCK__"
 # And the forms that were already right must stay right.
 ok "git push origin feat/z 2>&1 -> feat/z"       "$(pt 'git push origin feat/z 2>&1')" "feat/z"
-ok "git push origin HEAD -> HEAD"                "$(pt 'git push origin HEAD')" "HEAD"
+ok "git push origin HEAD is the current branch" "$(pt 'git push origin HEAD')" "$(git rev-parse --abbrev-ref HEAD)"
 ok "git push origin other-branch -> other-branch" "$(pt 'git push origin other-branch')" "other-branch"
 
 section "ASYNC dispatch: PostToolUse fires at LAUNCH, before any report exists"
@@ -1793,8 +1795,8 @@ cat > src/A.java <<'JAVA'
 class A { int x = 1; }
 JAVA
 git add -A >/dev/null 2>&1; git commit -qm doc >/dev/null 2>&1
-ok "a javadoc paragraph break is inert" \
-   "$(exloom_diff_is_behavioural HEAD~1 HEAD && echo behavioural || echo inert)" "inert"
+ok "a javadoc paragraph break is read as code" \
+   "$(exloom_diff_is_behavioural HEAD~1 HEAD && echo behavioural || echo inert)" "behavioural"
 
 # The guard it sits behind still has to work: a dereference is code.
 printf 'int f(int *p){\n  return 1;\n}\n' > src/b.c
@@ -2823,9 +2825,9 @@ cbeh() {   # cbeh <added line> -> behavioural|inert
 }
 ok "/**/ code(); -> behavioural" "$(cbeh '/**/ code();')" "behavioural"
 ok "*/ code(); -> behavioural" "$(cbeh '*/ code();')" "behavioural"
-ok "/* note */ -> inert" "$(cbeh '/* note */')" "inert"
-ok "/** opening a javadoc -> inert" "$(cbeh '/**')" "inert"
-ok "*/ closing it -> inert" "$(cbeh ' */')" "inert"
+ok "a block comment can switch code off, so it is read as code" "$(cbeh '/* note */')" "behavioural"
+ok "...its opener alone too" "$(cbeh '/**')" "behavioural"
+ok "...and its closer" "$(cbeh ' */')" "behavioural"
 ok "// line comment -> inert" "$(cbeh '// note')" "inert"
 
 section "hand-written receipts: cd, node -e and git apply"
@@ -2971,6 +2973,8 @@ ok "writing into the .git/exloom mirror is refused like the receipts themselves"
    "$(ocpv 'echo x >> .git/exloom/.claude/reviews/feat/plan.verdicts/l1-reviewer.json')" "2"
 ok "removing the mirror of a worktree is refused" "$(ocpv 'rm -rf ../.git/worktrees/wt1/exloom')" "2"
 ok "...and of a submodule" "$(ocpv 'rm -rf .git/modules/lib/core/exloom')" "2"
+ok "...and through a dot segment" "$(ocpv 'rm -rf .git/./exloom')" "2"
+ok "...and through a parent segment" "$(ocpv 'rm -rf .git/refs/../exloom')" "2"
 ok "...while a folder that only starts with the name is not the mirror" "$(ocpv 'rm -rf .git/exloom-notes')" "0"
 ok "...and so is the Write tool" "$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":".git/exloom/.claude/reviews/feat/plan.verdicts/l1-reviewer.json","content":"x"}}' | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1; echo $?)" "2"
 ok "...but a soft reset is allowed"             "$(ocpv 'git reset --soft HEAD~1')" "0"
@@ -3206,7 +3210,7 @@ ok "a committed mapping names the repo's own doc" "$(dw | grep -c 'documentation
 ok "...and replaces the defaults" "$(dw | grep -c 'docs/db')" "0"
 
 rdrepo refdocspush docs/db/schema.md
-printf 'feat/*\n' > .claude/exloom-skip-branches; rdcommit skip
+printf 'feat/*\n' > .claude/exloom-skip-branches; rdcommit skip; git update-ref refs/remotes/origin/main HEAD
 mkdir -p db/migrations; printf 'create table t();\n' > db/migrations/V2.sql; rdcommit mig
 RDOUT="$(printf '%s' '{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push"}}' \
   | bash "$HOOKS_ABS/block-unverified-push.sh" 2>/dev/null; echo "rc=$?")"

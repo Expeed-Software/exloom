@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# exloom — Pre/PostToolUse(AskUserQuestion) hook. Records a person's own answers to exloom's three
-# questions: "Approve spec <path>?" (with the spec's fingerprint, unchanged while the dialog was open),
-# "Pin test command `<the file's one line>` for branch <b>?" (with that file's fingerprint, likewise),
-# "Smoke result for branch <b> shows the expected result?" (with the last smoke run's fingerprint),
-# "Work type for branch <b>?", "Quick fix for branch <b>?", and "Start over on branch <b>?", whose
-# Yes is the only thing that sets a branch's mirrored receipts aside. Never blocks; always exits 0.
+# exloom — Pre/PostToolUse(AskUserQuestion) hook. Records the option a person clicked for exloom's own
+# questions (spec approval, test command, start questions, findings, unproved change), each worded
+# exactly. An answer the agent filled in is never recorded. Never blocks; always exits 0.
 set -u
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) exit 0 ;; esac
 IN=""
@@ -47,8 +44,10 @@ if python3 -I -c '' >/dev/null 2>&1; then out="$(printf '%s' "$IN" | EXLOOM_QS="
 else out="$(printf '%s' "$IN" | jq -r --arg qs "$qs" "$jqf" 2>/dev/null)"; fi
 [[ -n "$out" ]] || exit 0
 ev="$(printf '%s\n' "$out" | sed -n 1p | tr -d '\r')"
+# One pending file per dialog, so a second question in the same message cannot borrow its answer.
+PEND="$v/person-input.$(exloom_json_field "$IN" tool_use_id | tr -cd 'A-Za-z0-9_' | cut -c1-64).pending"
 case "$ev" in
-  PrefilledByAgent) rm -f "$v/person-input.pending"; exit 0 ;;
+  PrefilledByAgent) rm -f "$PEND"; exit 0 ;;
   PreToolUse)
     mkdir -p "$v" 2>/dev/null || exit 0
     { printf 'asked\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -59,7 +58,7 @@ case "$ev" in
       elif [[ "$q" == Finding\ * ]]; then c="${q#Finding }"; c="${c%% on branch *}"
         printf '%s\n' "$open" | awk -F'\t' -v c="$c" '$2==c {print "finding\t" c "\t" $3}'
       else printf 'ask\t%s\n' "$q"; fi
-    done; } > "$v/person-input.pending" 2>/dev/null
+    done; } > "$PEND" 2>/dev/null
     exit 0 ;;
   PostToolUse) ;;
   *) exit 0 ;;
@@ -73,7 +72,7 @@ _exloom_mark_spec_approved() {   # a draft spec inside the repository, not a lin
     && ! cmp -s "$f" "$t" && chmod "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" "$t" 2>/dev/null && mv -f "$t" "$f"
   rm -f "$t"
 }
-pend="$(tr -d '\r' < "$v/person-input.pending" 2>/dev/null)"; rm -f "$v/person-input.pending"
+pend="$(tr -d '\r' < "$PEND" 2>/dev/null)"; rm -f "$PEND"
 [[ -n "$pend" ]] || exit 0
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fk="$(exloom_branch_identity HEAD)"
 asked="$(printf '%s\n' "$pend" | sed -n 's/^asked\t\([0-9T:Z-]*\)$/\1/p' | head -1)"; asked="${asked:-$now}"
@@ -109,4 +108,5 @@ printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
     esac
   fi
 done >> "$v/person-input.jsonl" 2>/dev/null
+( exloom_sync_receipts "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" )
 exit 0
