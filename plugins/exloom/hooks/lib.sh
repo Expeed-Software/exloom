@@ -220,6 +220,9 @@ ${recorded}
   # The checklist is the branch's own file: where a trunk exists it may name a base only among the trunk's protected branches.
   if [[ -n "$recorded" ]]; then
     if [[ -n "${_EXLOOM_FP_NOREC:-}" || "${recorded#origin/}" == "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" ]]; then recorded=""
+    elif [[ "$recorded" != origin/* ]] && printf '%s\n' "$existing" | grep -q '^origin/'; then
+      echo "exloom: the checklist records base branch '${recorded}'; with a remote, only an origin/ branch can be a base - deriving from the built-in candidates instead" >&2
+      recorded=""
     elif printf '%s\n' "$existing" | grep -qxE '(origin/)?(main|master|dev|develop|development|trunk)' \
          && ! _EXLOOM_FP_NOREC=1 exloom_is_protected_branch "${recorded#origin/}"; then
       echo "exloom: the checklist records base branch '${recorded}', which is not a protected branch (.claude/exloom-protected-branches on the main line) - deriving from the built-in candidates instead" >&2
