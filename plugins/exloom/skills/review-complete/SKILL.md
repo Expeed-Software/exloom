@@ -17,7 +17,7 @@ A reviewer counts only by the verdict it records itself in `.claude/reviews/<bra
 | risky: an API, route or deployment surface, or five or more files | + `adversarial-reviewer` |
 | risky security: auth, tenancy, secrets, crypto, a migration, a dependency, exloom's own settings | + `security-auditor` |
 
-`l1-reviewer` must cover the code being pushed; the others need only have approved somewhere on the branch.
+`l1-reviewer` must cover the code being pushed; the others are dispatched again only when a later commit changes the risky code.
 
 If the repository has architecture, data-model, DB or API docs, follow `exloom:maintaining-reference-docs`, or note `- Doc impact: none — <reason>` in the checklist. The gate only warns here.
 

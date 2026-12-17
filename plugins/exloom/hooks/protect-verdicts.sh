@@ -57,16 +57,21 @@ _is_record_verdict_call() {
   # agents are told to call it, so $ { } are allowed THERE and nowhere else.
   local c="$1"
   [[ "$c" == *$'\n'* ]] && return 1
-  printf '%s' "$c" | grep -qE '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:-]*record-verdict[.]sh"?([[:space:]]+--[a-z-]+[[:space:]]+"?[A-Za-z0-9._/-]+"?)*[[:space:]]*$'
+  printf '%s' "$c" | grep -qE '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:-]*record-verdict[.]sh"?([[:space:]]+--[a-z-]+[[:space:]]+"?[A-Za-z0-9._/:-]+"?)*[[:space:]]*$'
 }
-if [[ "$TOOL" == "Bash" ]] && _is_record_verdict_call "$(_tool_input command)"; then
+_runs_record_verdict() {
+  printf '%s' "$1" | grep -qE '(^|[;&|(`]|\$\()[[:space:]]*((bash|sh|zsh|source|exec|env|command|\.)[[:space:]]+([^;&|[:space:]]+[[:space:]]+)*)?"?[^[:space:];&|]*record-verdict[.]sh'
+}
+if [[ "$TOOL" == "Bash" ]] && _runs_record_verdict "$(_tool_input command)"; then
   _CALLER="$(exloom_json_field "$HOOK_INPUT" agent_type)"
   _CLAIMED="$(printf '%s' "$(_tool_input command)" \
     | grep -oE -- '--agent[[:space:]]+[A-Za-z0-9-]+' | head -1 | awk '{print $2}')"
-  case "$_CALLER" in
-    exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor)
-      [[ "exloom:${_CLAIMED}" == "$_CALLER" ]] && exit 0 ;;
-  esac
+  if _is_record_verdict_call "$(_tool_input command)"; then
+    case "$_CALLER" in
+      exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor)
+        [[ "exloom:${_CLAIMED}" == "$_CALLER" ]] && exit 0 ;;
+    esac
+  fi
   REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
   cd "$REPO_ROOT" 2>/dev/null || exit 0
   exloom_gate_active || exit 0
@@ -78,7 +83,7 @@ fi
 # Bare `.verdicts/` rather than the full `.claude/reviews/` prefix: an absolute
 # Windows path uses backslashes. `exloom-gate.enabled` is included because
 # deleting it disables every other hook.
-VERDICT_RE='\.verdicts([^A-Za-z0-9_-]|$)|\.git[/\\]+((worktrees|modules)[/\\]+[^[:space:]]*[/\\]+)?exloom([^A-Za-z0-9_.-]|$)|\.claude[/\\]reviews[/\\].*\.state([^A-Za-z0-9]|$)|\.claude[/\\]exloom-gate\.enabled'
+VERDICT_RE='\.verdicts([^A-Za-z0-9_-]|$)|\.git[/\\]+([^[:space:]]*[/\\]+)?exloom([^A-Za-z0-9_.-]|$)|\.claude[/\\]reviews[/\\].*\.state([^A-Za-z0-9]|$)|\.claude[/\\]+exloom-gate'
 
 # A patch names its targets inside the file, not on the command line.
 _patch_writes_receipts() {
@@ -118,6 +123,13 @@ case "$TOOL" in
     # `rm` is read-only, and a bare-verb heuristic denies any command line that
     # removes an unrelated file first.
     if printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input'; then
+      TARGET="$CMD"
+    elif printf '%s' "$SCAN_CMD" | grep -Eq 'record-tests[.]sh' \
+         && ! printf '%s' "$RAW_CMD" | grep -Eq '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:-]*record-tests[.]sh"?[[:space:]]*$'; then
+      # The test run is evidence only as the bare command: a prefix can swap the tools it runs.
+      TARGET="$CMD"
+    elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(update-ref|symbolic-ref)[[:space:]][^;&|]*refs/remotes|(^|[;&|(][[:space:]]*)git[[:space:]]+fetch[[:space:]][^;&|]*:refs/remotes'; then
+      # A remote branch made by hand would move where exloom thinks this branch started.
       # Only Claude Code runs this hook, with the person's own answer; run by hand it would forge one.
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq '[.]claude/reviews' \

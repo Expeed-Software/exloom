@@ -14,7 +14,7 @@ Matching is text-based and binds this session only. A benign command containing 
 | | Guarantee | Met by | A person may accept instead |
 |---|---|---|---|
 | G1 | A person approved the spec | their click on `Approve spec <path>?`, for the spec as it is now | no: a quick fix, bug fix or change to existing code needs none |
-| G2 | The final code was reviewed | every required reviewer's own recorded APPROVED; `l1-reviewer`'s must cover the pushed code | yes: one click per open finding |
+| G2 | The final code was reviewed | every required reviewer's own recorded APPROVED; `l1-reviewer`'s must cover the pushed code, the others the risky code | yes: one click per open finding |
 | G3 | The tests pass | `record-tests.sh` running the pinned command on the pushed code, exit 0; or the repository hands tests to CI in `.claude/exloom-ci` | only "no test is proved to catch this risky change", by click |
 
 `exloom_guarantees <checklist> <tip>` prints each as `met`, `accepted` or `not met`, with the reason. The report in `.claude/reviews/<branch>.md` shows the same lines, so a reader of the pull request sees which were accepted and by which click.

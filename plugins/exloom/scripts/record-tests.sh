@@ -27,6 +27,7 @@ tail -60 "$OUT" | tr -d '\r' > "$VDIR/tests.out"
 printf '{"check":"tests","head":"%s","cmd":"%s","cmd_hash":"%s","exit":%s,"output":"tests.out","at":"%s"}\n' \
   "$HEAD_SHA" "$(printf '%s' "$TESTCMD" | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)" \
   "$(git rev-parse HEAD:.claude/exloom-test-command)" "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" >> "$VDIR/tests.json"
+exloom_sync_receipts "$BRANCH"
 cat "$VDIR/tests.out"
 echo "exloom: recorded the test run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/tests.json" >&2
 exit "$rc"

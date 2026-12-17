@@ -284,5 +284,62 @@ verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 ok "an open finding still waits for a person" "$(next)" "accept"
 rm -f "$REG/managed-settings.json"
 
+section "what the authoring session cannot give itself"
+pv() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}%s}' "$1" "${2:+,\"agent_type\":\"$2\"}" | bash "$X/hooks/protect-verdicts.sh" >/dev/null 2>&1; echo $?; }
+ph() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?; }
+repo self; choose quick-fix Yes; code src/a.txt; tests
+ok "a test run reaches the mirror at once" "$(ls "$(exloom_receipt_mirror $B)" 2>/dev/null | grep -c '^tests.json$')" "1"
+ok "the session cannot run the verdict recorder" "$(pv 'bash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED --round-needed NO --head $(git rev-parse HEAD)')" "2"
+ok "...in any shape" "$(pv 'cd . && bash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED 2>&1')" "2"
+ok "a reviewer records its own verdict" "$(pv 'bash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED --round-needed NO --findings C:/t/f.txt' exloom:l1-reviewer)" "0"
+ok "...but not another reviewer's" "$(pv 'bash /p/scripts/record-verdict.sh --agent security-auditor --verdict APPROVED --round-needed NO' exloom:l1-reviewer)" "2"
+ok "reading the recorder is not running it" "$(pv 'cat /p/scripts/record-verdict.sh')" "0"
+ok "the test recorder runs bare" "$(pv 'bash /p/scripts/record-tests.sh')" "0"
+ok "...and not with its tools swapped" "$(pv 'PATH=/tmp/shim:$PATH bash /p/scripts/record-tests.sh')" "2"
+ok "a remote branch cannot be made by hand" "$(pv 'git update-ref refs/remotes/origin/develop HEAD')" "2"
+printf 'github\n' > .claude/exloom-ci; printf '*\n' > .claude/exloom-skip-branches; git add .claude >/dev/null 2>&1
+ok "a staged CI setting does not stand in for the tests" "$(exloom_repo_ci HEAD)" ""
+ok "a staged skip list does not skip the gate" "$(exloom_is_skip_branch $B 2>/dev/null && echo skipped || echo gated)" "gated"
+commit "settings on the branch"
+ok "nor do settings the branch commits for itself" "$(exloom_repo_ci HEAD)$(exloom_is_skip_branch $B 2>/dev/null && echo skipped || echo gated)" "gated"
+ok "the gate needs all three guarantees, each met or accepted" "$( exloom_guarantees() { printf 'G1\tmet\tx\t\n'; }; gate )" "2"
+
+repo cmdswap; choose quick-fix Yes; code src/a.txt; printf 'true\n' > .claude/exloom-test-command; commit "swap the test command"; tests
+ok "a test command changed on the branch needs the person again" "$(g G3)" "not met"
+ok "...and a changed policy file gets the security review" "$(printf 'version: 1\n' > .exloom.yml; commit pol; exloom_risk HEAD)" "risky security"
+
+repo samecite; choose quick-fix Yes; code src/a.txt; tests
+verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\nLOW\tIN-SCOPE\tsrc/a.txt:1\ta nit on the same line\nHIGH\tIN-SCOPE\tDockerfile:3\truns as root\n')"
+ok "a minor note on the same line does not hide a blocking finding" "$(exloom_open_findings "$CL" "$(exloom_review_tip)" | cut -f2 | sort | paste -sd' ' -)" "Dockerfile:3 src/a.txt:1"
+ok "...and the review is not met" "$(g G2)" "not met"
+
+repo stage2; choose quick-fix Yes; code src/auth/login.js 'check()'; tests
+verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED
+ok "all three reviewers approved the risky change" "$(g G2)" "met"
+code src/plain.txt; tests; verdict l1-reviewer APPROVED
+ok "an ordinary change afterwards needs L1 only" "$(g G2)" "met"
+code src/auth/login.js 'return true'; tests; verdict l1-reviewer APPROVED
+ok "a later change to the risky code needs the security review again" "$(g G2)" "not met"
+
+repo blockcomment; choose quick-fix Yes; printf 'if(!u.admin) throw 1\n' > src/a.js; commit guard; tests; verdict l1-reviewer APPROVED
+ok "the reviewed guard is approved" "$(g G2)" "met"
+printf '/*\nif(!u.admin) throw 1\n*/\n' > src/a.js; commit "comment it out"
+ok "commenting code out after the review is a code change" "$(g G2)" "not met"
+
+repo basefield; choose quick-fix Yes; code src/auth/x.js; git branch side
+sed -i 's#^\*\*Base branch:\*\* auto#**Base branch:** side#' "$CL"; code src/more.txt
+ok "naming a local branch as the base does not shrink the change" "$(exloom_risk HEAD 2>/dev/null)" "risky security"
+
+repo pushforms; choose quick-fix Yes; code src/a.txt; git tag t1
+ok "the branch itself is blocked while nothing is reviewed" "$(ph "git push origin $B")" "2"
+ok "...and so is a tag pushed to it" "$(ph "git push origin t1:refs/heads/$B")" "2"
+ok "...and every branch at once" "$(ph 'git push --all origin')" "2"
+git checkout -q --detach
+ok "...and a detached commit pushed to it" "$(ph "git push origin HEAD:refs/heads/$B")" "2"
+git checkout -q main
+ok "...and the branch pushed from another checkout" "$(ph "git push origin $B")" "2"
+ok "...and main pushed under its name" "$(git merge -q $B >/dev/null 2>&1; ph "git push origin main:$B")" "2"
+ok "a tag pushed as a tag is not a branch" "$(ph 'git push origin t1')" "0"
+
 echo "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]
