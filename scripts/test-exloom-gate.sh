@@ -3889,6 +3889,10 @@ printf -- '---\nref: F-001\nstatus: draft\n---\n\nR-1 · event\n  AC-1 · unit\n
 printf '# c\n**Spec:** docs/F-001-s.md\n' > .claude/reviews/feat/f.md; git add -A; git commit -qm spec
 for e in PreToolUse PostToolUse; do printf '{"hook_event_name":"%s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Approve spec docs/F-001-s.md?","options":[{"label":"Approve"}]}]},"tool_response":{"answers":{"Approve spec docs/F-001-s.md?":"Approve"}}}' "$e" | bash "$HOOKS_ABS/record-person-input.sh"; done; FPC=.claude/reviews/feat/f.md; FPK="$(git rev-parse HEAD)"
 ok "a person's Approve of the spec as committed counts" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "yes"
+exloom_render_report feat/f >/dev/null 2>&1
+ok "...and the report shows a reader who approved it" "$(grep -c '^- Spec `docs/F-001-s.md`: approved by a person at ' "$FPC")" "1"
+ok "...with the branch summary" "$(grep -c '^### Summary' "$FPC")" "1"
+git checkout -q -- "$FPC" 2>/dev/null || printf '# c\n**Spec:** docs/F-001-s.md\n' > "$FPC"
 sed -i 's/^status: draft$/status: approved/' docs/F-001-s.md; git add -A; git commit -qm approved
 ok "...and any edit after it, even to the status line, voids it" "$(_exloom_person_spoke_after "$FPC" HEAD 1 docs/F-001-s.md && echo yes || echo no)" "no"
 ok "line endings alone do not change a fingerprint" "$(printf 'a\r\nb\r\n' | exloom_spec_fingerprint)" "$(printf 'a\nb\n' | exloom_spec_fingerprint)"
@@ -4188,6 +4192,11 @@ ok "...the report says how the smoke test ran" "$(grep -c '^e2e: ' "$SMC")" "1"
 printf '<p>more</p>\n' >> web/page.html; git add -A >/dev/null 2>&1; git commit -qm ui2 >/dev/null 2>&1
 ok "...but not once the UI changed after it" "$(exloom_check_smoke "$SMC" HEAD "$(git rev-parse HEAD)" test 1 2>&1 | grep -c "end-to-end test or a pasted result")" "1"
 ok "an unknown method is refused" "$(bash "$SMOKE" --method looked -- true >/dev/null 2>&1; echo $?)" "2"
+printf 'echo ok\n' > "$REG/outside-smoke.sh"
+ok "a smoke script outside the repository is refused" "$(bash "$SMOKE" -- bash "$REG/outside-smoke.sh" >/dev/null 2>&1; echo $?)" "2"
+printf 'echo ok\n' > inside-smoke.sh
+ok "...and one inside it runs" "$(bash "$SMOKE" -- bash inside-smoke.sh >/dev/null 2>&1; echo $?)" "0"
+rm -f inside-smoke.sh
 sm3() { git add -A >/dev/null 2>&1; git commit -qm e >/dev/null 2>&1
   exloom_check_smoke "$SMC" HEAD "$(git rev-parse HEAD)" test 3 2>&1 | grep -c 'Tier 3 change needs a person'; }
 ok "at Tier 3 a plain agent receipt does not cover a UI change" "$(bash "$SMOKE" -- true >/dev/null 2>&1; sm3)" "1"

@@ -1912,6 +1912,30 @@ _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> 
 # Writes .claude/reviews/<branch>.md: the human part (Base branch, Lane, Rulings)
 # is created once and kept; the block between the report markers is rebuilt
 # from receipts on every call, from the working tree so it can be committed.
+# Who approved what, from the recorded answers, so a reader of the pull request sees it.
+_exloom_approvals_lines() {   # <checklist> <spec>
+  local log v fp at
+  log="$(_exloom_person_log "$1" HEAD 1)"; v="$(exloom_verdict_dir "$1")"
+  _at() { sed -n 's/.*"at":"\([^"]*\)".*/\1/p' | tail -1; }
+  if [[ -n "$2" && "$2" != none && -f "$2" ]]; then
+    fp="$(exloom_spec_fingerprint "$2")"
+    at="$(printf '%s\n' "$log" | grep -F "\"spec\":\"$fp\"" | _at)"
+    if [[ -n "$at" ]]; then printf -- '- Spec `%s`: approved by a person at %s\n' "$2" "$at"
+    elif grep -qsF "\"what\":\"spec\",\"fingerprint\":\"$fp\"" "$v/headless.jsonl"; then printf -- '- Spec `%s`: headless stand-in (managed settings), not a person\n' "$2"
+    else printf -- '- Spec `%s`: not approved as it is now\n' "$2"; fi
+  fi
+  if [[ -f .claude/exloom-test-command ]]; then
+    fp="$(exloom_spec_fingerprint .claude/exloom-test-command)"
+    at="$(printf '%s\n' "$log" | grep -F "\"key\":\"test-command\",\"answer\":\"$fp\"" | _at)"
+    [[ -n "$at" ]] && printf -- '- Test command: confirmed by a person at %s\n' "$at"
+  fi
+  fp="$(exloom_smoke_fingerprint "$v" 2>/dev/null)"
+  if [[ -n "$fp" ]]; then
+    at="$(printf '%s\n' "$log" | grep -F "\"key\":\"smoke\",\"answer\":\"$fp\"" | _at)"
+    [[ -n "$at" ]] && printf -- '- Smoke result: confirmed by a person at %s\n' "$at"
+  fi
+  return 0
+}
 exloom_render_report() {   # exloom_render_report <branch>
   local branch="$1" file human tier drc reasons tip fork vdir spec a line v h m mode models=""
   file=".claude/reviews/${branch}.md"; vdir="$(exloom_verdict_dir "$file")"
@@ -1934,7 +1958,9 @@ exloom_render_report() {   # exloom_render_report <branch>
     if [[ $drc -eq 1 ]]; then printf '**Derived tier:** unknown — no base branch; set **Base branch:** above\n'
     else printf '**Derived tier:** %s\n' "$tier"; fi
     [[ -n "$reasons" ]] && printf '%s\n' "$reasons"
-    printf 'Reviewed code commit: %s\n\n### Criteria\n\n' "$tip"
+    printf 'Reviewed code commit: %s\n\n### Approvals\n\n' "$tip"
+    _exloom_approvals_lines "$file" "$spec"
+    printf '\n### Criteria\n\n' 
     _exloom_matrix_table "$(grep -F '"result":"PROVED"' "${vdir}/proof.json" 2>/dev/null | tail -1 \
       | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p')" "$spec"
     printf '\n### Reviewers\n\n| Reviewer | Verdict | Commit | Mode | Model |\n|---|---|---|---|---|\n'
@@ -1965,6 +1991,7 @@ exloom_render_report() {   # exloom_render_report <branch>
         "$(grep -F '"scope":"IN-SCOPE"' "${vdir}/${a}.findings.jsonl" | grep -vcF '"severity":"LOW"')" \
         "$(grep -cF -e '"severity":"LOW"' -e '"scope":"OUT-OF-SCOPE"' -e '"scope":"PRE-EXISTING"' "${vdir}/${a}.findings.jsonl")"
     done
+    printf '\n### Summary\n\n%s\n' "$(exloom_branch_summary "$branch")"
     printf '\n## Provenance\n- AI-assisted: yes\n- Model(s): %s\n- Directed by: %s\n- Base commit: %s\n- Policy fingerprint: %s\n<!-- /exloom:report -->\n' \
       "${models:-not recorded}" "$(git config user.name 2>/dev/null || echo unknown)" "${fork:-unknown}" \
       "$(exloom_policy_fingerprint 2>/dev/null || echo none)"
