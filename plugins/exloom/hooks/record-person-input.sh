@@ -67,7 +67,7 @@ _exloom_mark_spec_approved() {   # a draft spec inside the repository, not a lin
   t="$(mktemp "$(dirname "$f")/.exloom-tmp.XXXXXX")" || return 0
   awk 'NR==1 && /^---[ \t\r]*$/ {fm=1; print; next} fm && /^---[ \t\r]*$/ {fm=0}
        fm && !done && /^status:[ \t]*draft/ {sub(/draft/, "approved"); done=1} {print}' "$f" > "$t" 2>/dev/null \
-    && ! cmp -s "$f" "$t" && mv -f "$t" "$f"
+    && ! cmp -s "$f" "$t" && chmod "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" "$t" 2>/dev/null && mv -f "$t" "$f"
   rm -f "$t"
 }
 pend="$(tr -d '\r' < "$v/person-input.pending" 2>/dev/null)"; rm -f "$v/person-input.pending"
