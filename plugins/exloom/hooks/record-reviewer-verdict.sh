@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # exloom — PostToolUse hook (reviewer dispatch log).
 #
-# OPT-IN: does nothing unless the repo created `.claude/exloom-gate.enabled`.
+# Does nothing unless exloom gates this branch (exloom_gate_active).
 #
 # Records that a reviewer was LAUNCHED. It does not record what the reviewer
 # concluded: the reviewer writes its own verdict through scripts/record-verdict.sh,

@@ -2,7 +2,7 @@
 # exloom — PreToolUse hook. Denies hand-writing a verdict receipt, which is what
 # makes a receipt evidence rather than another author-written artifact.
 #
-# OPT-IN: no-op unless `.claude/exloom-gate.enabled` exists.
+# No-op unless exloom gates this branch (exloom_gate_active).
 # Exit 0 = allow (including any parse failure), 2 = deny. Bypass: EXLOOM_REVIEW_SKIP=1.
 #
 # Matches the obvious write forms only; an obfuscated command can still get
