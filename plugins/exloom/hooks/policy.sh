@@ -338,6 +338,7 @@ exloom_policy_tier() {
   return 0
 }
 
+exloom_policy_reasons() { printf '%s' "${_EXLOOM_POL_REASONS:-}"; }
 
 # Reviewers the repository requires for these files, beyond whatever the tier
 # already asks for. ADDITIVE only — there is no key that removes a reviewer the
