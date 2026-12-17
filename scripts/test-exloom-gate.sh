@@ -1322,8 +1322,9 @@ ok "...and none tells the user to change their git config" \
 ok "the README answers the error the developer will actually see" "$(grep -c "command not found" "$RDM")" "1"
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "Never dispatch it again" "$XLM")" "1"
-ok "...its gaps reach the person as numbered questions, then the one approval question the gate counts" \
-   "$(grep -c 'open spec-review gaps as numbered questions.*Ask `Approve spec <path>?` (`Approve`, `Change it`).*never edit the spec after an Approve.*Headless, stop' "$XLM")" "1"
+ok "...its gaps reach the person as questions to click, then the path, the synopsis and the one approval question the gate counts" \
+   "$(grep -c 'each open spec-review gap as its own question.*absolute path and a synopsis.*asking `Approve spec <path>?` (`Approve`, `Change it`).*never edit the spec after an Approve.*Headless, stop' "$XLM")" "1"
+ok "no question is asked as plain text" "$(grep -c 'is asked with AskUserQuestion, never as plain text' "$XLM")" "1"
 LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
 ok "the spec lint warns when a spec names source files, and only real ones" \
    "$(bash "$(dirname "$LIB_ABS")/../scripts/lint-spec.sh" "$LSF" 2>&1 | grep -c 'names a source file')" "1"

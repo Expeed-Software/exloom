@@ -59,6 +59,9 @@ case "$ev" in
         printf '%s\n' "$open" | awk -F'\t' -v c="$c" '$2==c {print "finding\t" c "\t" $3}'
       else printf 'ask\t%s\n' "$q"; fi
     done; } > "$PEND" 2>/dev/null
+    # The dialog can hide the agent's last message, so the person is told where the spec is.
+    [[ -n "$qspec" ]] && printf '%s\n' "$out" | sed 1d | cut -f1 | grep -qxF "$qspec" \
+      && printf '{"systemMessage":"exloom: the spec to approve is %s"}\n' "$(printf '%s/%s' "$top" "$spec" | sed 's/[\\"]/\\&/g')"
     exit 0 ;;
   PostToolUse) ;;
   *) exit 0 ;;

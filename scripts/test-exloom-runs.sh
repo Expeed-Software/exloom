@@ -408,5 +408,10 @@ ok "...and links the project" "$(exloom_pr_note $B | tail -1)" "https://github.c
 printf 'off\n' > .claude/exloom-pr-note; commit "no note"
 ok "a repository can switch it off" "$(exloom_pr_note $B)" ""
 
+section "the approval dialog says where the spec is"
+repo specpath; mkdir -p docs; printf 'R-1 a\n' > docs/s.md; sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/s.md#' "$CL"; commit spec
+ok "the person is shown the spec's full path" "$(ask "Approve spec docs/s.md?" Approve | grep -c "\"systemMessage\":\"exloom: the spec to approve is $(git rev-parse --show-toplevel)/docs/s.md\"")" "1"
+ok "another question shows nothing" "$(ask "Quick fix for branch $B?" No | wc -c | tr -d ' ')" "0"
+
 echo "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]
