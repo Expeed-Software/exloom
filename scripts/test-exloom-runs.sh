@@ -413,5 +413,16 @@ repo specpath; mkdir -p docs; printf 'R-1 a\n' > docs/s.md; sed -i 's#^\*\*Spec:
 ok "the person is shown the spec's full path" "$(ask "Approve spec docs/s.md?" Approve | grep -c "\"systemMessage\":\"exloom: the spec to approve is $(git rev-parse --show-toplevel)/docs/s.md\"")" "1"
 ok "another question shows nothing" "$(ask "Quick fix for branch $B?" No | wc -c | tr -d ' ')" "0"
 
+section "a worktree left behind by a merged branch is found"
+repo wtmain; WTP="$REG/wtmain-w"; rm -rf "$WTP"; git worktree add -q "$WTP" -b feat/w >/dev/null 2>&1
+ok "a worktree whose branch is not merged is not listed" "$(exloom_merged_worktrees)" ""
+( cd "$WTP" && mkdir -p .claude/reviews/feat && printf '# c\n' > .claude/reviews/feat/w.md && git add -A >/dev/null 2>&1 && git commit -qm w )
+ok "...nor while its checklist is only on the branch" "$(exloom_merged_worktrees)" ""
+git update-ref refs/remotes/origin/main refs/heads/feat/w
+ok "once the main line holds its checklist it is listed with its branch" "$(exloom_merged_worktrees | cut -f2)" "feat/w"
+ok "...and a new session is told" "$(printf '{}' | bash "$X/hooks/session-start.sh" | grep -c 'Merged work is still checked out in a worktree')" "1"
+git worktree remove "$WTP" >/dev/null 2>&1
+ok "nothing is listed once it is removed" "$(exloom_merged_worktrees)" ""
+
 echo "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]

@@ -216,6 +216,7 @@ Every loop is bounded:
 - **Re-review checks the fix, not the branch.** A verify pass reads its earlier findings and the fix range only.
 - **Minor, out-of-scope and pre-existing findings go to a ledger**, `<branch>.ledger.md`, and never start another round.
 - **A separate fixer** makes the smallest fix at the cited line.
+- **Several features at once.** At the start `/exloom` asks whether to work in this checkout or in a separate worktree, so each feature can have its own session. A new worktree needs its own dependency install. Once a branch is merged, a new session says a worktree is left over and `/review-cleanup` removes it.
 - **Nothing after the review changes code.** Tests, and the proof and smoke test where switched on, run before it, and none of them commits anything.
 - **Merging main costs no review.** A merge of the base branch alone keeps the L1 approval and the test result.
 - **Reference docs are warned on, never blocked.** When code behind an existing `docs/db/`, `docs/api/` or `docs/data-model/` changes without the doc, the push shows a warning. A commit touching only document files in the doc folders (`.md`, `.mmd`, `.txt`, `.adoc`, `.rst`, Office files, `.pdf`, `.drawio`, images, plus `.claude/exloom-doc-patterns`) keeps the L1 approval; anything else there, such as an OpenAPI or SQL file, needs review.
