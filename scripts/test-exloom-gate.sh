@@ -3895,7 +3895,7 @@ sed -i 's/^### Approvals$/### Approvals\n\nSpec `x`: approved by a person at 209
 ok "...and so is a line added there without a dash" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Approvals section')" "1"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm unforge2 >/dev/null 2>&1
-sed -i 's/^### Approvals$/### Approvals\n\n#x\nSpec `x`: approved by a person at 2099/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm forged3 >/dev/null 2>&1
+sed -i 's/^### Criteria$/#x\nSpec `x`: approved by a person at 2099\n\n### Criteria/' "$RPC"; git add -A >/dev/null 2>&1; git commit -qm forged3 >/dev/null 2>&1
 ok "...and so is a line hidden after one that starts with # but is no heading" \
    "$(exloom_validate_checklist "$RPC" HEAD 1 test 2>&1 >/dev/null | grep -c 'Approvals section')" "1"
 exloom_render_report feat/plan >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm unforge3 >/dev/null 2>&1
