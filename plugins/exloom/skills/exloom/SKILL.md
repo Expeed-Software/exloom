@@ -28,7 +28,7 @@ Every question to the person is asked with AskUserQuestion, never as plain text,
 
 | Step | Do |
 |---|---|
-| `setup` | The repository has option files from exloom 6. Run `/exloom-setup`, which converts them. |
+| `setup` | Run `exloom_config convert --commit`; say what it moved. Exit 3: ask "Drop <options>?"; on yes add `--drop-gone`. |
 | `branch` | Run `exloom:isolating-execution`. |
 | `init` | Unless `exloom_gate_active` or `exloom_set_up` (the repository has its options committed), ask once "Use exloom on this branch?"; on no, write nothing and stop. Follow `/review-init`, which commits the checklist. Then ask in one call: `Quick fix for branch <branch>?` (`Yes`, `No`), `Work type for branch <branch>?` (`New feature`, `Bug fix`, `Change to existing code`), `Review each task on branch <branch>?` (`Yes`, `No`; recommend `No`), `Smoke test for branch <branch>?` (`Run it`, `Waive it`; recommend `Run it` when the change can be run). A bug fix runs `exloom:fixing-bugs`. A change to existing code gets a change note in `**Spec:**` (`exloom:brainstorming`'s change-note mode); one task records `**Plan:** none`. With neither `test_command` nor `no_tests` in the committed `.exloom.yml`, pin a command as `/exloom-setup` step 2 does. |
 | `commit` | Commit the checklist with any test command `init` pinned. |

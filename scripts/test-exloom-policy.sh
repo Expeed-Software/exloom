@@ -354,7 +354,15 @@ ok "...and none of them is read" "$(exloom_test_command HEAD)|$(exloom_opt manda
 ok "the option file of exloom 6 does not parse, so the gate stays on until it is converted" "$(exloom_gate_active main && echo on || echo off)" "on"
 ok "/exloom goes to setup" "$(exloom_next_step feat/x)" "setup"
 ok "a push is refused until they are converted" "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push origin feat/x"}}' | bash "$HOOKS_ABS/block-unverified-push.sh" 2>&1 >/dev/null | grep -c 'Run /exloom-setup')" "1"
-bash "$CFG" convert >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm convert >/dev/null 2>&1
+printf 'scratch\n' > unrelated.txt; git add unrelated.txt
+before="$(git rev-parse HEAD)"
+bash "$CFG" convert --commit > "$WORK/conv.out" 2>&1; crc=$?
+ok "an option with no successor stops the conversion" "$crc|$(grep -c 'would be dropped: .claude/exloom-lane' "$WORK/conv.out")" "3|1"
+ok "...and nothing is changed" "$(git rev-parse HEAD | grep -c "$before")|$(ls .claude | grep -c '^exloom-')" "1|6"
+bash "$CFG" convert --commit --drop-gone >/dev/null 2>&1
+ok "once that is accepted it converts and commits by itself" "$(git log -1 --format=%s)" "chore(exloom): move the exloom 6 options into .exloom.yml"
+ok "...leaving other staged work out of that commit" "$(git show --stat --format= HEAD | grep -c unrelated.txt)$(git status --short | grep -c '^A  unrelated.txt')" "01"
+git reset -q unrelated.txt; rm -f unrelated.txt
 unset _EXLOOM_POL_LOADED _EXLOOM_POL_HEAD _EXLOOM_FP _EXLOOM_FP_TIP
 ok "convert leaves no old file" "$(exloom_legacy_options | grep -c .)$(ls .claude | grep -c '^exloom-')" "00"
 ok "...and carries each option over" "$(exloom_test_command HEAD)|$(exloom_opt mandatory)|$(exloom_opt smoke_test)|$(exloom_max_rounds)|$(exloom_opt protected_branches)|$(exloom_opt risk.security.paths)" "npm test|true|true|4|release/*|**/identity/**"
