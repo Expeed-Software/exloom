@@ -150,7 +150,7 @@ On a risky change, anything but `PROVED`, `PROVED_BY_MUTATION`, `TESTS_ONLY` or 
 
 **Upgrading from 6.x:**
 
-- Options live in one committed file, `.exloom.yml`. The `.claude/exloom-*` files of exloom 6 are no longer read: until they are converted, `/exloom` names `setup` as the next step and a push is refused. Run `/exloom-setup` once per repository; it moves every option across, removes the old files and lists any option that has no successor.
+- Options live in one committed file, `.exloom.yml`. The `.claude/exloom-*` files of exloom 6 are no longer read: until they are converted, `/exloom` names `setup` as the next step and a push is refused. `/exloom` does the conversion itself, once per repository: it moves every option across, removes the old files and commits that on the branch, with no question unless an old option has no successor.
 - Tiers, lanes, strict mode, the minimum tier, rulings written in the checklist and the signed checklist commit are gone.
 - After the spec is approved the work runs as one scripted job, in its own worktree beside the repository. It needs the Workflow tool of a current Claude Code.
 - The proof and the smoke test are off unless the repository switches them on; the smoke test is asked at the start of each branch.
