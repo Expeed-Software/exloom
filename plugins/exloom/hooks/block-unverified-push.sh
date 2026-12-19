@@ -86,7 +86,7 @@ except Exception:
   CMD_MATCH="${CMD//$'\n'/ }"; CMD_MATCH="${CMD_MATCH//$'\r'/ }"; CMD_MATCH="${CMD_MATCH//$'\t'/ }"
   # A publish is looked for one line at a time, with a continued line joined to the next and the quotes
   # and backslashes the shell would drop taken out; `git stash push` is not one.
-  _d="${CMD//$'\\\n'/ }"; [[ "$CMD" == "$HOOK_INPUT" ]] && { _d="${_d//\\\\\\n/ }"; _d="${_d//\\n/$'\n'}"; }
+  _d="${CMD//$'\\\n'/}"; [[ "$CMD" == "$HOOK_INPUT" ]] && { _d="${_d//\\\\\\n/}"; _d="${_d//\\n/$'\n'}"; }
   _d="${_d//\$\{IFS\}/ }"; _d="${_d//\$IFS/ }"; _d="${_d//$'\t'/ }"; _d="${_d//\\/}"; _d="${_d//\"/}"; _d="${_d//\'/}"
   if printf '%s\n' "$_d" | sed -E 's/(^|[^[:alnum:]_])git[[:space:]]+stash[[:space:]]+push/\1git stash save/g' | grep -aEiq "$_PUBRE"; then
     IS_PUBLISH=1
@@ -172,7 +172,7 @@ _gate_somewhere() {
 }
 if [[ -n "$REFUSE" ]]; then
   _gate_somewhere || exit 0
-  _exloom_block "push" "$REFUSE"
+  printf 'exloom: blocked — %s\n' "$REFUSE" >&2   # in full: /exloom does not help here, the form does
   exit 2
 fi
 
