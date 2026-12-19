@@ -46,8 +46,9 @@ exloom:step-next)
   tip="$(exloom_review_tip 2>/dev/null)"; head="$(git rev-parse HEAD)"; base="$(exloom_fork_point HEAD 2>/dev/null)"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
-  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; docs=""
+  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; docs=""; asked=""
   if [[ -f "$CL" ]]; then
+    asked="$(tr -d '\r' < "$CL" | awk '/^## Instructions[[:space:]]*$/{on=1; next} /^## |^<!-- exloom:report/{on=0} on && NF' | cut -c1-500 | head -20)"
     exloom_task_review "$CL" "$tip" 2>/dev/null && treview=true
     round="$(exloom_round_count "$CL" "$tip" 2>/dev/null)"; [[ "$round" =~ ^[0-9]+$ ]] || round=0
     reason="$(exloom_guarantees "$CL" "$tip" 2>/dev/null | awk -F'\t' '$2=="not met"{printf "%s%s", (n++?"; ":""), $3}')"
@@ -55,7 +56,7 @@ exloom:step-next)
   if [[ "$step" == build && -n "$plan" && "$plan" != none && -f "$plan" ]]; then
     if [[ "$treview" == true ]]; then
       donelist="$(grep -F '"verdict":"APPROVED"' "$V/l1-reviewer.tasks.json" 2>/dev/null | sed -n 's/.*"task":"\([^"]*\)".*/\1/p')"
-    else donelist="$(tr -d '\r' < ".claude/reviews/$B.tasks" 2>/dev/null)"; fi
+    else donelist="$(tr -d '\r' 2>/dev/null < ".claude/reviews/$B.tasks")"; fi
     while IFS= read -r line; do
       id="$(printf '%s' "$line" | sed -nE 's/^### Task ([0-9][0-9A-Za-z.-]*).*/\1/p')"; id="${id%.}"; id="${id%:}"
       [[ -n "$id" ]] || continue
@@ -74,7 +75,7 @@ exloom:step-next)
       finds="${finds:+$finds,}{\"agent\":\"$a\",\"cite\":\"$(_js "$c")\",\"severity\":\"$sev\",\"reason\":\"$(_js "$why")\"}"
     done < <(exloom_open_findings "$CL" "$tip" 2>/dev/null)
   fi
-  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"docs\":\"$(_js "$docs")\",\"reviewers\":[$revs],\"findings\":[$finds]}"
+  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"docs\":\"$(_js "$docs")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds]}"
   ;;
 exloom:step-tests)
   out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?
@@ -150,6 +151,7 @@ exloom:builder)
   [[ $rc -eq 0 ]] || _deny "$(printf '%s' "$msg" | tail -3) Correct the structured output and return it again."
   rcpt="$V/$agent.json"; [[ -n "$task" ]] && rcpt="$V/$agent.tasks.json"
   rec="$(grep -F '"verdict":' "$rcpt" 2>/dev/null | tail -1 | sed -n 's/.*"verdict":"\([A-Z]*\)".*/\1/p')"
+  [[ -n "$report" ]] && printf '## %s%s at %s: %s\n\n%s\n\n' "${mode:-full}" "${task:+, task $task}" "$(printf '%s' "$head" | tr -cd 'a-f0-9' | cut -c1-12)" "${rec:-$verdict}" "$report" >> "$V/$agent.report.md"
   _back "${rec:-$verdict}" true "$(printf '%s' "$msg" | tail -2)"
   ;;
 esac

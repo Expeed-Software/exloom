@@ -43,7 +43,7 @@ fi
 _tool_input() { exloom_tool_input "$HOOK_INPUT" "$1"; }
 
 _only_reads() {   # one plain read, stage or commit, optionally piped to head, tail or wc
-  printf '%s' "$1" | grep -qE '^[[:space:]]*(cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit))([[:space:]][^;&|`$<>]*)?(\|[[:space:]]*(head|tail|wc)([[:space:]]+-[A-Za-z0-9]+)*([[:space:]]+[0-9]+)?[[:space:]]*)?$'
+  printf '%s' "$1" | grep -qE '^[[:space:]]*((cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit))([[:space:]][^;&|`$<>]*)?|sed[[:space:]]+-n[[:space:]]+[0-9]+(,[0-9]+)?p([[:space:]]+[A-Za-z0-9_./][A-Za-z0-9_./-]*)+)(\|[[:space:]]*(head|tail|wc)([[:space:]]+-[A-Za-z0-9]+)*([[:space:]]+[0-9]+)?[[:space:]]*)?$'
 }
 _runs_record_verdict() {   # the raw command: any mention that is not one plain read
   local c="$1"
