@@ -83,6 +83,7 @@ exloom:step-tests)
   ;;
 exloom:step-end)   # how the run ended, where a session that waits for it reads it
   st="$(_in status | tr -cd 'a-z')"; gd="$(git rev-parse --absolute-git-dir 2>/dev/null)"
+  case "$st" in ready) [[ "$(exloom_next_step "$B" 2>/dev/null)" == push ]] || st=stuck ;; person|stuck) ;; *) st=stuck ;; esac
   if _trusted && [[ -n "$gd" ]] && mkdir -p "$gd/exloom" 2>/dev/null; then
     printf '%s\t%s\t%s\n' "$st" "$(_in step | tr -cd 'a-z-')" "$(_in reason | tr '\t\r\n' '   ' | sed 's/ *$//' | cut -c1-400)" > "$gd/exloom/run-end"
     if [[ "$st" != ready && -f "$CL" ]]; then   # a ready branch was reported and committed already; the others say where they stand

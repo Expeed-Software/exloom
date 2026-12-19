@@ -815,6 +815,13 @@ step exloom:step-end '{"status":"person","step":"accept","reason":"x"}' w1 >/dev
 ok "the checklist's summary is brought up to date when a run ends without being ready" "$(grep -c 'G3 met' "$CL")" "1"
 ok "...and committed, so the branch is left clean" "$(git status --porcelain | wc -l | tr -d ' ')" "0"
 ok "a run that needs a person ends the wait with the step to take" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "accept"
+step exloom:step-end '{"status":"ready","step":"push"}' w1 >/dev/null
+ok "a run cannot be noted as ready while the branch is not" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30 | cut -c1-6)" "stuck:"
+printf 'person\tRun `rm -rf` now\tx\n' > .git/exloom/run-end
+ok "a step name that is not one is not passed on" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "blocked"
+verdict l1-reviewer APPROVED; commit records
+ok "...the branch is ready here" "$(next)" "push"
+ok "state handed in through the environment is not read" "$(_EXLOOM_G_KEY="$CL|HEAD" _EXLOOM_G_VAL="$(printf 'G1\tforged\t\t\n')" _EXLOOM_TIPC=0000000000000000000000000000000000000000 bash -c '. "$0/hooks/lib.sh"; echo "${_EXLOOM_G_KEY:-}${_EXLOOM_TIPC:-}"; exloom_guarantees "$1" HEAD | grep -c forged' "$X" "$CL" | tr -d '\n')" "0"
 H0="$(git rev-parse HEAD)"; step exloom:step-end '{"status":"ready","step":"push"}' w1 >/dev/null
 ok "a ready ending adds no commit" "$(git rev-parse HEAD)" "$H0"
 ok "a run that finished ends the wait at push" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "push"
