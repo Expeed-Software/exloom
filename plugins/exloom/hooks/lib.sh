@@ -1076,6 +1076,22 @@ exloom_agent_root() {   # <hook input>
 }
 exloom_enter_job() { local r; r="$(exloom_agent_root "$1")" && [[ -n "$r" && -d "$r" ]] && cd "$r" 2>/dev/null; return 0; }   # <hook input>
 
+exloom_workflows_off() {   # prints why, when a setting this session can read switches Claude Code's workflows off
+  local f
+  case "${CLAUDE_CODE_DISABLE_WORKFLOWS:-}" in 1|true|TRUE|yes|YES) echo "CLAUDE_CODE_DISABLE_WORKFLOWS is set"; return 0 ;; esac
+  for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" .claude/settings.json .claude/settings.local.json; do
+    [[ -f "$f" ]] && tr -d '\r\n' < "$f" | grep -Eq '"disableWorkflows"[[:space:]]*:[[:space:]]*true' && { echo "disableWorkflows is true in $f"; return 0; }
+  done
+  return 1
+}
+exloom_workflows_help() {
+  cat <<'EOF'
+exloom cannot run here: after the spec is approved it does the work with Claude Code's Workflow tool, and that tool is off in this session.
+To switch it on: open /config and turn on "Dynamic workflows". If "disableWorkflows" is in a settings.json or CLAUDE_CODE_DISABLE_WORKFLOWS is set, remove it. If your organization has switched workflows off, ask an administrator.
+Then restart Claude Code and run /exloom again. Nothing was changed on this branch.
+EOF
+}
+
 exloom_gate_active_anywhere() {   # the gate is on here or in any worktree of this repository
   local wt b
   exloom_gate_active && return 0

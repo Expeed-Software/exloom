@@ -152,7 +152,7 @@ On a risky change, anything but `PROVED`, `PROVED_BY_MUTATION`, `TESTS_ONLY` or 
 
 - Options live in one committed file, `.exloom.yml`. The `.claude/exloom-*` files of exloom 6 are no longer read: until they are converted, `/exloom` names `setup` as the next step and a push is refused. `/exloom` does the conversion itself, once per repository: it moves every option across, removes the old files and commits that on the branch, with no question unless an old option has no successor.
 - Tiers, lanes, strict mode, the minimum tier, rulings written in the checklist and the signed checklist commit are gone.
-- After the spec is approved the work runs as one scripted job, in its own worktree beside the repository. It needs the Workflow tool of a current Claude Code.
+- After the spec is approved the work runs as one scripted job, in its own worktree beside the repository. It needs Claude Code's Workflow tool ("Dynamic workflows" in `/config`); where that is off, `/exloom` says how to switch it on and stops before asking anything.
 - The proof and the smoke test are off unless the repository switches them on; the smoke test is asked at the start of each branch.
 - A branch in flight keeps its recorded approvals and verdicts and continues from the step `/exloom` names.
 - 7.0 is the gate on the developer's machine. The check on the server, which reads the same committed records in CI, is planned as the first step of level 2 (see ROADMAP.md).

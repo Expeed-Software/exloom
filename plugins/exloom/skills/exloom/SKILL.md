@@ -18,7 +18,7 @@ If `exloom_hooks_are_crlf`, stop: tell the user to run `claude plugin update exl
 
 **`/exloom status`:** run `exloom_status_line "$B"; exloom_jobs; exloom_config show`; print the line, the jobs and the options as tables, and stop.
 
-Otherwise run `exloom_next_step "$B"` and act on it, then run it again. Stop at `push`, at a question only the person can answer, or when a step repeats unchanged. Then print `exloom_status_line "$B"`.
+Otherwise, if `exloom_workflows_off` prints anything or you have no Workflow tool, print `exloom_workflows_help` and stop. Run `exloom_next_step "$B"` and act on it, then run it again. Stop at `push`, at a question only the person can answer, or when a step repeats unchanged. Then print `exloom_status_line "$B"`.
 
 ## Steps that belong to this conversation
 
@@ -50,9 +50,9 @@ A job starts only once the steps above are done: `exloom_job_start` refuses befo
 F="$(exloom_job_start "$B")"; echo "folder: ${F:-this folder}"
 ```
 
-That prints the job's folder: a worktree beside the repository, with this folder back on the main line. Call the Workflow tool with `name: "exloom:run"` and `args: {"folder": "<F>"}`. With no folder printed, pass none: the job runs here, so start no other until it ends. If the person or the skill that called `/exloom` gave rules for the plan, add `"plan_rules": "<their text>"`; pass nothing else. Say the job has started and that another feature can be started now, then end your turn: never wait for it.
+That prints the job's folder: a worktree beside the repository, with this folder back on the main line. Call the Workflow tool with `name: "exloom:run"` and `args: {"folder": "<F>"}`. With no folder printed, pass none: the job runs here, so start no other until it ends. If the person or the skill that called `/exloom` gave rules for the plan, add `"plan_rules": "<their text>"`; pass nothing else. Say the job has started and another feature can be started now, then end your turn; never wait.
 
-The run plans, builds, runs the tests and the smoke test, reviews and fixes. It reports back with its `branch`, its `folder` and a `status`:
+The run plans, builds, tests, reviews and fixes. It reports back with its `branch`, its `folder` and a `status`:
 
 - `ready`: print its summary; the branch may be pushed with `git push origin <branch>`.
 - `person`: say which branch asks, and take the step it names from the table above. Every `exloom_` call for a job runs in its folder: `cd "<folder>"` first, in the same command. After the answer, start the run again with the same folder.
@@ -60,4 +60,4 @@ The run plans, builds, runs the tests and the smoke test, reviews and fixes. It 
 
 On the main line, `exloom_jobs` lists each job's branch, folder and next step. `/exloom` there offers to start the run again for a job no run of this session is working on.
 
-Never do a job's work here: this conversation does not plan, build, run the tests, dispatch a reviewer or a fixer, or record anything. If the Workflow tool is not available, say so and stop.
+Never do a job's work here: this conversation does not plan, build, run the tests, dispatch a reviewer or a fixer, or record anything.
