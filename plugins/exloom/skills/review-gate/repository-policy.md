@@ -1,4 +1,4 @@
-# Repository policy — `.exloom.yml`
+# Path rules in `.exloom.yml`
 
 ## Why it exists
 
@@ -6,23 +6,21 @@ The risk rule matches built-in words: `auth`, `oauth`, `tenant`, `secret`, `cryp
 A repository that calls the same thing `identity`, `membership` or
 `access-control` gets a normal review for a change that should get the security one.
 
-`.exloom.yml` is repository **policy**, and only policy. The operational
-settings — gate on or off, review passes, test command — stay in their marker
-files under `.claude/`. This file answers one question: what does risk look like
-in *this* codebase.
+`.exloom.yml` holds every exloom option for the repository; `/exloom-setup` writes it
+and lists them. This page covers the two that take path rules: `risk` and `reviewers`.
 
 ## The file
 
 ```yaml
-version: 1
+version: 2
 
 risk:
-  tier3:
+  security:
     paths:
       - "**/identity/**"
       - "**/membership/**"
       - "**/access-control/**"
-  tier2:
+  risky:
     paths:
       - "**/integration/**"
 
@@ -35,9 +33,8 @@ reviewers:
 
 | Key | The change is |
 |---|---|
-| `risk.tier3` | risky security: L1, adversarial and security review |
-| `risk.tier2` | risky: L1 and adversarial review |
-| `risk.tier1` | normal; listed only for completeness |
+| `risk.security` | risky security: L1, adversarial and security review |
+| `risk.risky` | risky: L1 and adversarial review |
 
 Commit it at the repository root. **Policy is read from `HEAD`, never from the
 working tree** — an uncommitted edit is not in force. Without that rule a
@@ -48,7 +45,7 @@ team agreed on would never have applied to the one change that needed it.
 
 **Repository policy may only escalate.** Built-in rules always run. The
 effective risk is the highest anything matched, and reviewers are added, never
-removed. A `risk.tier1` rule over a path the built-ins call risky security
+removed. A `risk.risky` rule over a path the built-ins call risky security
 leaves it risky security.
 
 There is no downgrade key, and no flag reserving one — a configuration that can
@@ -64,19 +61,19 @@ has none.
 | Invalid `.exloom.yml` | the gate refuses to run until it is fixed |
 
 Falling back to the defaults on a parse error is the worst outcome available: an
-author writes a `tier3` rule for their identity module, a typo means it never
+author writes a `security` rule for their identity module, a typo means it never
 loads, the built-ins call the change normal, and everybody believes a rule is
 in force that never ran.
 
-An unknown key is an error for the same reason. `risk.teir3` does not get
+An unknown key is an error for the same reason. `risk.secuirty` does not get
 ignored; it stops the gate and names the likely fix.
 
 ## The format is deliberately tiny
 
 This is a strict format that happens to look like YAML — not YAML.
 
-**Supported:** `version:` with an integer; the fixed keys above; lists of
-double-quoted glob strings; whole-line `#` comments; two-space indentation.
+**Supported:** `version: 2`; the fixed keys; `true`/`false`, whole numbers, commands in
+single quotes, lists of double-quoted strings; whole-line `#` comments; two-space indentation.
 
 **Rejected, with an error naming the line:** tabs; three-space indent; trailing
 comments; unquoted values; inline arrays (`paths: ["a", "b"]`); inline maps;
@@ -125,10 +122,9 @@ property a review gate may have.
 
 ## Docs are still docs
 
-A markdown file under a `tier3` path stays normal. The docs-only check runs
+A markdown file under a `security` path stays normal. The docs-only check runs
 before any path rule, and a glob matching a `.md` file does not make it code.
 
 ## Seeing what it does
 
-`/exloom-setup` prints the effective configuration: the reviewers by risk, the
-risk of the current diff, and the policy fingerprint.
+`/exloom status` prints every option and whether it is set or the default.

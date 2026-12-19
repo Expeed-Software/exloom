@@ -38,7 +38,7 @@ Follow this repo's existing conventions, plus these Flutter-specific rules:
 - **Unit and widget tests:** `test/`, files named `<name>_test.dart`.
 - **Integration tests:** `integration_test/`, run on a device or emulator.
 - **Fakes:** fake only what you don't own (HTTP, platform channels, the clock).
-- **Pinned proof command:** commit `.claude/exloom-test-command` as `flutter test`, which runs `test/` without a device.
+- **Pinned proof command:** set `test_command` in `.exloom.yml` to `flutter test`, which runs `test/` without a device.
 
 ## Running Locally
 

@@ -14,12 +14,12 @@ Matching is text-based and binds this session only. A benign command containing 
 | | Guarantee | Met by | A person may accept instead |
 |---|---|---|---|
 | G1 | A person approved the spec | their click on `Approve spec <path>?`, for the spec as it is now | no: a quick fix, bug fix or change to existing code needs none |
-| G2 | The final code was reviewed | every required reviewer's own recorded APPROVED; `l1-reviewer`'s must cover the pushed code, the others the risky code | yes: one click per open finding |
-| G3 | The tests pass | `record-tests.sh` running the pinned command on the pushed code, exit 0; or the repository hands tests to CI in `.claude/exloom-ci` | only "no test is proved to catch this risky change", by click |
+| G2 | The final code was reviewed | every required reviewer's APPROVED, recorded by the run's hook; `l1-reviewer`'s must cover the pushed code, the others the risky code | yes: one click per open finding |
+| G3 | The tests pass | `record-tests.sh` running the pinned command on the pushed code, exit 0; or the repository hands tests to CI (`ci` in `.exloom.yml`) | only "no test is proved to catch this risky change", by click |
 
 `exloom_guarantees <checklist> <tip>` prints each as `met`, `accepted` or `not met`, with the reason. The report in `.claude/reviews/<branch>.md` shows the same lines, so a reader of the pull request sees which were accepted and by which click.
 
-Every one is read from a recorded event: a person's click, a reviewer's own verdict, a test run. Nothing you write in the checklist is read. Records only grow: one removed or cut back blocks the push.
+Every one is read from a recorded event: a person's click, a reviewer's verdict returned to the run, a test run. Nothing you write in the checklist is read. Records only grow: one removed or cut back blocks the push.
 
 ## Risk — derived from the diff, never declared or lowered
 
@@ -33,7 +33,7 @@ A repository can teach the rule its own vocabulary in `.exloom.yml`: [repository
 
 ## Optional checks, off by default
 
-Switched on by a committed `.claude/exloom-proof.enabled` or `.claude/exloom-smoke.enabled`.
+The smoke test runs when the person chose it at the start of the branch, or `smoke_test` in `.exloom.yml` makes it the default. The proof is switched on by `proof.enabled`.
 
 - **The proof**: `scripts/prove-change-is-tested.sh` runs the tests at the base (must pass), at the base with your tests (must fail), and with both (must pass), and reports `n of m criteria proved`. It blocks only a risky change with nothing proved, until a person accepts that.
 - **The smoke test**: the command run and what it printed, recorded by `record-smoke.sh`. Nothing is committed for it.
@@ -46,4 +46,4 @@ The gate proves a reviewer ran, never that the review was good.
 
 ## Entry points
 
-`/exloom` is the only one to start: `/review-init`, `/smoke-test` and `/review-complete` are its steps, and doing them by hand produces no records. `/exloom-setup` sets a repository up once.
+`/exloom` is the only one to start: `/review-init`, `/smoke-test` and `/review-complete` are its steps, and doing them by hand produces no records: a verdict counts only from the `exloom:run` script that `/exloom` starts. `/exloom-setup` sets a repository up once.

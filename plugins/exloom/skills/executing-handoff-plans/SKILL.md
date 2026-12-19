@@ -1,9 +1,11 @@
 ---
 name: executing-handoff-plans
-description: Use when you have a written plan to execute — runs tasks in order, flags any deviation inline, and refuses to improvise.
+description: Use when you have a written plan to execute by hand, outside /exloom — runs tasks in order, flags any deviation inline, and refuses to improvise.
 ---
 
 # Executing Handoff Plans
+
+Inside `/exloom` the plan is executed by the `exloom:run` script, one task per `exloom:builder`; this skill is for executing a plan by hand.
 
 **Flag deviations, don't improvise.** When reality diverges from the plan, log it and pause for the author. The rules are the same whether or not you wrote the plan.
 
@@ -23,28 +25,10 @@ description: Use when you have a written plan to execute — runs tasks in order
 4. **Log every divergence**, however small, in the format below.
    - **Self-resolve** when there is exactly one mechanical answer (the plan says `rate-limiter.js`, the project is all TypeScript). Log it as Resolved.
    - **Pause for the author** when there are two valid options, the plan's intent changes, or a file outside the plan must change. The test: would two reasonable developers make the same choice?
-5. **Tick the task and commit**, one commit per task, naming the plan and task: `plan:payments-rate-limit task-3: add Redis configuration for rate limiter`. Then add the task number on its own line to `.claude/reviews/<branch>.tasks`, which is how `/exloom` knows the build is done.
-6. **Review the task, only when the person chose it.** Run `exloom_task_review ".claude/reviews/<branch>.md" "$(exloom_review_tip)"`; when it fails, skip this step: the whole-branch review covers the task. Otherwise dispatch `exloom:l1-reviewer` with exactly:
-
-   ```
-   Review task <n> of <plan path>. Diff: git diff <commit before the task>..<task commit>
-   Task text:
-   <the task's text, verbatim>
-   ```
-
-   It returns a spec verdict (`MATCHES`, `MISSING`, `EXTRA`, `MISUNDERSTOOD`) and quality findings. EXTRA means remove the code the task does not ask for, or log it as a deviation. Blocking findings go to `exloom:fixer`, verbatim (prompt in `/review-complete`); you do not fix them yourself. Then verify:
-
-   ```
-   Verify fixes for task <n> on branch <branch>. Fix range: <last-reviewed-sha>..<sha>
-   Previous findings:
-   <its finding lines, verbatim>
-   ```
-
-   After two fix rounds on a task, stop fixing it and carry on: what is left goes to the whole-branch review, which runs once, from `/exloom`.
-
+5. **Tick the task and commit**, one commit per task, naming the plan and task: `plan:payments-rate-limit task-3: add Redis configuration for rate limiter`.
 ## After the last task
 
-Run `exloom:auditing-plan-fidelity`; do not repeat its checks by hand. Say plainly if a deviation was logged and never settled: a paused deviation is not a resolved one. Then return to `/exloom`.
+Run `exloom:auditing-plan-fidelity`; do not repeat its checks by hand. Say plainly if a deviation was logged and never settled: a paused deviation is not a resolved one. Then run `/exloom`, which tests and reviews the branch.
 
 ## Deviation Log
 

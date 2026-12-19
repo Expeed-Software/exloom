@@ -1,6 +1,6 @@
 ---
 name: smoke-test
-description: Used by /exloom at its tests step, before the review; do not start it directly. Boot the system, perform the user action, record what was observed. Nothing is committed for it.
+description: Used by /exloom's run once the tests pass, before the review, when the person chose the smoke test; do not start it directly. Boot the system, perform the user action, record what was observed. Nothing is committed for it.
 ---
 
 # /smoke-test
@@ -35,4 +35,4 @@ If the spec has an approved UI mock, compare the result with it and list each di
 
 ## 3. Read the result
 
-A non-zero exit, or a step that does not show the expected result, is a failed smoke test: fix the change, commit, and let `/exloom` run its `tests` step again. Otherwise hand back to `/exloom`; the push step commits the record.
+A non-zero exit, or a step that does not show the expected result, is a failed smoke test: fix the change and commit; the run tests the new code and smoke-tests it again. Otherwise say it passed; the run commits the record.

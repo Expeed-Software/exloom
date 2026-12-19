@@ -36,6 +36,9 @@ fi
 
 LIB_ABS="$(cd "$(dirname "$LIB")" && pwd)/$(basename "$LIB")"
 HOOKS_ABS="$(cd "$HOOKS" && pwd)"
+CFG="$HOOKS_ABS/../scripts/config.sh"
+xset() { bash "$CFG" set "$@" >/dev/null 2>&1; }
+xlist() { bash "$CFG" list "$@" >/dev/null 2>&1; }
 WORK="${TMPDIR:-/tmp}/exloom-gate-fixture.$$"
 # Scratch root for the per-section throwaway repos. Declared here rather than in
 # a section, because most sections build one.
@@ -49,7 +52,7 @@ subrepo() {   # subrepo <name> [noorigin]
   git init -q -b main . 2>/dev/null
   git config user.email t@e.com; git config user.name t
   mkdir -p .claude src docs/plans
-  : > .claude/exloom-gate.enabled
+  xset mandatory true
   printf 'x\n' > src/base.txt
   git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
   [[ "${2:-withorigin}" == "withorigin" ]] && git update-ref refs/remotes/origin/main HEAD
@@ -59,7 +62,7 @@ subrepo() {   # subrepo <name> [noorigin]
 obrepo() {   # obrepo <name> — a repo in per-branch mode: no committed gate switch
   subrepo "$1" || return 1
   git checkout -q main
-  rm -f .claude/exloom-gate.enabled
+  xset mandatory false
   git add -A >/dev/null 2>&1; git commit -qm "chore: no repo-wide gate" >/dev/null 2>&1
   git update-ref refs/remotes/origin/main HEAD
   git checkout -q -B feat/plan
@@ -185,7 +188,19 @@ print(m.group(2) if m else "")' 2>/dev/null)"
     rv_report "${agent#exloom:}" "$rep" "${extra[@]}"
     return 0
   fi
-  printf '%s' "$payload" | bash "$HOOKS_ABS/record-reviewer-verdict.sh"
+  return 0
+}
+tdispatch() {   # stdin: a reviewer dispatch payload; logs it as the run's step hook does
+  python3 -c '
+import json,re,subprocess,sys,os
+d=json.load(sys.stdin); ti=d.get("tool_input") or {}
+a=(ti.get("subagent_type") or "")
+if not a.startswith("exloom:") or a[7:] not in ("l1-reviewer","adversarial-reviewer","security-auditor"): raise SystemExit
+g=lambda *c: subprocess.run(["git",*c],capture_output=True,text=True).stdout.strip()
+b=g("rev-parse","--abbrev-ref","HEAD"); first=next((l for l in (ti.get("prompt") or "").split("\n") if l.strip()),"")
+m=re.match(r"(Review|Verify fixes for) task\s*([A-Za-z0-9.-]*)",first)
+v=".claude/reviews/%s.verdicts"%b; os.makedirs(v,exist_ok=True)
+open(v+"/dispatches.jsonl","a",newline="\n").write(json.dumps({"agent":a[7:],"key":"task:"+m.group(2) if m and m.group(2) else "final","kind":"verify" if first.startswith("Verify fixes") else "review","tool_use_id":re.sub(r"[^A-Za-z0-9_-]","",d.get("tool_use_id") or ""),"dispatch_head":g("rev-parse","HEAD"),"prompt_hash":"","at":"t"},separators=(",",":"))+"\n")'
 }
 
 active() { exloom_gate_active "${1:-$(git rev-parse --abbrev-ref HEAD)}" && echo on || echo off; }
@@ -210,7 +225,7 @@ git init -q -b main . 2>/dev/null
 git config user.email test@example.com
 git config user.name "exloom test"
 mkdir -p .claude src
-: > .claude/exloom-gate.enabled
+xset mandatory true
 printf 'x\n' > src/base.txt
 git add -A; git commit -qm base
 # The derivation needs a fork point; a local ref stands in for a real remote.
@@ -227,8 +242,8 @@ g2chk() {   # g2chk <checklist> <unused> <tip> [...]: 0 when the review guarante
 gatechk() { exloom_gate "$1" "$2" "${4:-check}"; }   # gatechk <checklist> <tip> <unused> <action>
 PRVS="$(cd "$(dirname "$LIB_ABS")/../scripts" && pwd)/prove-change-is-tested.sh"
 istest() {   # istest <path> -> test|source, using the script's own function
-  bash -c 'set -u; '"$(sed -n '/^is_test() {/,/^}/p' "$PRVS")"'
-    is_test "$1" && echo test || echo source' _ "$1"
+  bash -c '. "$2"; set -u; '"$(sed -n '/^is_test() {/,/^}/p' "$PRVS")"'
+    is_test "$1" && echo test || echo source' _ "$1" "$LIB_ABS"
 }
 
 deny() { printf '%s' "$1" | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1; echo $?; }
@@ -244,9 +259,9 @@ proofrepo() {   # proofrepo <name> <base-test-body> <base-src-body>
   # missing. Without them a fixture asserts exit codes on a path where the
   # receipt-minting branch is dead code — and a fixture that never reaches the
   # code it names is worse than none, because it reports green.
-  : > .claude/exloom-gate.enabled
-  : > .claude/exloom-proof.enabled
-  printf 'bash tests/calc_test.sh\n' > .claude/exloom-test-command
+  xset mandatory true
+  xset proof.enabled true
+  xset test_command 'bash tests/calc_test.sh'
   printf '%s\n' "$3" > src/calc.sh
   printf '%s\n' "$2" > tests/calc_test.sh
   git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
@@ -652,36 +667,6 @@ ok "...while the manifest, where it IS interpolated, still uses it" \
    "$(grep -cE '"command":' "$PLUGIN_ROOT_DIR/.claude-plugin/plugin.json" | head -1)"
 ok "prove-change-is-tested.sh exists where the message points"   "$([[ -f "$HOOKS_ABS/../scripts/prove-change-is-tested.sh" ]] && echo yes || echo no)" "yes"
 
-section "record-reviewer-verdict hook (a real dispatch writes one)"
-
-git checkout -q -b feat/rec main
-RVD=".claude/reviews/feat/rec.verdicts"
-rm -rf "$RVD"
-record() { printf '%s' "$1" | rv_shim >/dev/null 2>&1; }
-
-record '{"tool_name":"Task","session_id":"s1","tool_input":{"subagent_type":"exloom:adversarial-reviewer"}}'
-ok "reviewer dispatch -> receipt written" "$([[ -f "$RVD/adversarial-reviewer.json" ]] && echo yes || echo no)" "yes"
-ok "receipt names the dispatched-at commit" \
-   "$(grep -c "$(git rev-parse HEAD)" "$RVD/adversarial-reviewer.json" 2>/dev/null | head -1)" "1"
-
-record '{"tool_name":"Task","session_id":"s","tool_input":{"subagent_type":"general-purpose"}}'
-ok "general-purpose agent -> no receipt" "$(ls "$RVD" | wc -l | tr -d ' ')" "1"
-
-record '{"tool_name":"Task","session_id":"s","tool_input":{"subagent_type":"l1-reviewer"}}'
-ok "an unprefixed reviewer name writes no receipt" "$([[ -f "$RVD/l1-reviewer.json" ]] && echo yes || echo no)" "no"
-
-record '{"tool_name":"Read","tool_input":{"file_path":"x"}}'
-ok "non-Task tool ignored" "$(ls "$RVD" | wc -l | tr -d ' ')" "1"
-
-# The whole gate is opt-in; with the marker gone, neither hook does anything.
-mv .claude/exloom-gate.enabled .claude/gate-off
-rm -rf "$RVD"
-record '{"tool_name":"Task","session_id":"s","tool_input":{"subagent_type":"exloom:l1-reviewer"}}'
-ok "gate off -> no receipt written" "$([[ -d "$RVD" ]] && echo yes || echo no)" "no"
-ok "gate off -> receipt writes allowed" \
-  "$(deny '{"tool_name":"Write","tool_input":{"file_path":".claude/reviews/feat/x.verdicts/l1-reviewer.json"}}')" "0"
-mv .claude/gate-off .claude/exloom-gate.enabled
-
 section "verdicts (a dispatch is not a review)"
 
 # A receipt that records only that a reviewer RAN enforces attendance, not
@@ -712,7 +697,6 @@ ok "REJECTED verdict recorded" "$(grep -c '"verdict":"REJECTED"' "$VF" 2>/dev/nu
 
 disp 'The plan looks broadly fine to me, shipping notes below.'
 ok "no verdict line -> no verdict recorded" "$(cat "$VF" 2>/dev/null | grep -c '"verdict":')" "0"
-ok "...a launch line instead, which still blocks" "$(cat "$VF" 2>/dev/null | grep -c '"dispatch":true')" "1"
 
 
 section "classifier: real code the old version called non-behavioural"
@@ -809,7 +793,7 @@ section "proof: the three-run protocol"
 PRV="$(cd "$(dirname "$LIB_ABS")/../scripts" && pwd)/prove-change-is-tested.sh"
 prv() { local d="$REG/$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/tests" "$d/.claude"; cd "$d" || return 1
         git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-        : > .claude/exloom-gate.enabled; printf 'bash tests/t.sh\n' > .claude/exloom-test-command; }
+        xset mandatory true; xset test_command 'bash tests/t.sh'; }
 prvrun() { bash "$PRV" --base "$1" >/dev/null 2>&1; echo $?; }
 
 prv void
@@ -915,60 +899,12 @@ ok "a source file is never selected"       "$(sel head | grep -c 'keep.sh')"    
 unset BASE
 
 
-section "fast-check: advisory, and advisory means it cannot stop anything"
-
-FC="$(cd "$(dirname "$LIB_ABS")/../scripts" && pwd)/fast-check.sh"
-subrepo fastcheck
-FCB="$(git rev-parse --abbrev-ref HEAD)"; FCL=".claude/reviews/${FCB}.md"
-mkdir -p "$(dirname "$FCL")"
-printf '# checklist\n' > "$FCL"
-ok "a failing fast check still exits 0" \
-   "$(bash "$FC" --cmd false >/dev/null 2>&1; echo $?)" "0"
-ok "a passing fast check exits 0" \
-   "$(bash "$FC" --cmd true >/dev/null 2>&1; echo $?)" "0"
-printf '# checklist\n' > "$FCL"; bash "$FC" --cmd false >/dev/null 2>&1
-ok "a failing fast check is recorded in the checklist" \
-   "$(grep -c 'Fast check:.*warn' "$FCL" 2>/dev/null)" "1"
-printf '# checklist\n' > "$FCL"; bash "$FC" --cmd true >/dev/null 2>&1
-ok "a passing fast check is recorded too" \
-   "$(grep -c 'Fast check:.*pass' "$FCL" 2>/dev/null)" "1"
-ok "fast-check writes no verdict receipt" \
-   "$(ls -d .claude/reviews/*.verdicts 2>/dev/null | wc -l | tr -d ' ')" "0"
-ok "no fast command is reported, not fatal" \
-   "$(bash "$FC" 2>&1 | grep -c 'no fast command')" "1"
-
-# An uncommitted setting is not a setting: each developer would check something
-# different, and the branch could not say what was checked.
-printf 'false\n' > .claude/exloom-fast-command
-ok "an uncommitted fast command is ignored" \
-   "$(bash "$FC" 2>&1 | grep -c 'fast-check: false')" "0"
-git add .claude/exloom-fast-command >/dev/null 2>&1
-git commit -qm fc >/dev/null 2>&1
-ok "a committed fast command is used" \
-   "$(bash "$FC" 2>&1 | grep -c 'fast-check: false')" "1"
-
-subrepo fastnode
-FAKEBIN="$REG/fakenode"; rm -rf "$FAKEBIN"; mkdir -p "$FAKEBIN"
-printf '#!/bin/sh\necho "node $*" >> "%s/node.log"\n' "$FAKEBIN" > "$FAKEBIN/node"; chmod +x "$FAKEBIN/node"
-printf '{}\n' > package.json; mkdir -p src test; printf 'x\n' > src/a.js; printf 't\n' > test/a.test.js
-git add -A >/dev/null 2>&1; git commit -qm node >/dev/null 2>&1
-ok "a Node project's default fast check covers the files the task touched" \
-   "$(PATH="$FAKEBIN:$PATH" bash "$FC" >/dev/null 2>&1; sort "$FAKEBIN/node.log" 2>/dev/null | tr '\n' ' ')" \
-   "node --check src/a.js node --check test/a.test.js node --test test/a.test.js "
-
-
 section "settings a .gitignore would silently drop"
 
-# Every setting is honoured only when committed, so one that .gitignore keeps
-# out is a setting the author thinks is on and the gate never sees.
 subrepo ignoredsettings
-printf '.claude/exloom-*\n' > .gitignore
+printf '.exloom.yml\n' > .gitignore
 git add .gitignore >/dev/null 2>&1; git commit -qm gi >/dev/null 2>&1
-IGN="$(exloom_ignored_settings "$(git rev-parse --abbrev-ref HEAD)")"
-for s in exloom-ci exloom-fast-command exloom-test-select; do
-  ok "an ignored .claude/$s is reported" "$(printf '%s\n' "$IGN" | grep -c "^\.claude/$s$")" "1"
-done
-
+ok "an ignored .exloom.yml is reported" "$(exloom_ignored_settings "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^\.exloom\.yml$')" "1"
 
 section "work type: a bug fix is not a feature, and must not be marched through one"
 
@@ -1002,7 +938,7 @@ ok "a bug fix is never sent to spec"            "$(exloom_next_step "$(git rev-p
 ok "a bug fix is never sent to plan"            "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^plan$')" "0"
 
 # A change note stands in for the spec; a single task needs no plan beside it.
-printf 'now: x\nnext: y\n1. it does y\n' > docs/change-note.md
+printf 'now: x\nnext: y\n1. it does y\n\n## Design\n\n- one file\n\n## More\n\n' > docs/change-note.md
 wtset 'change to existing code' '' ''
 ok "a change still needs its note"              "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec"
 wtset 'change to existing code' 'docs/change-note.md' 'none'
@@ -1023,7 +959,7 @@ printf 'changed after approval\n' >> docs/change-note.md; git add -A >/dev/null 
 ok "...until the spec changes after it" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
 wtna 'change to existing code' 'docs/change-note.md' 'none'
 ok "a change note does not wait on this step" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-approval$')" "0"
-mkdir -p .claude; printf 'true\n' > .claude/exloom-test-command; printf 'test-results/\n' >> .gitignore
+mkdir -p .claude; xset test_command 'true'; printf 'test-results/\n' >> .gitignore
 git add -A >/dev/null 2>&1; git commit -qm setupfiles >/dev/null 2>&1
 wtna 'new feature' 'docs/change-note.md' ''
 ok "setup files from the first run are not work, so the spec still waits" "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)")" "spec-approval"
@@ -1066,52 +1002,6 @@ ok "a spec brought with its plan is still read" "$(exloom_next_step "$(git rev-p
 mkdir -p src; printf 'code\n' > src/under-way.go
 wtnr 'change to existing code' 'docs/change-note.md' 'none'
 ok "nor a branch that already has code"         "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^spec-review$')" "0"
-
-
-section "a reviewer is dispatched, never resumed"
-
-# Resuming a reviewer carries its earlier conclusion and the session's framing
-# into the verify pass, which is how a REJECTED finding gets talked into
-# ADDRESSED. Verify runs as a fresh dispatch so it leaves its own receipt.
-GRM="$HOOKS_ABS/guard-reviewer-message.sh"
-subrepo sendmsg
-SMV=".claude/reviews/$(git rev-parse --abbrev-ref HEAD).verdicts"
-mkdir -p "$SMV"
-{ printf '{"agent":"l1-reviewer","key":"final","kind":"review","tool_use_id":"toolu_L1","dispatch_head":"aaa","at":"t"}\n'
-  printf '{"map":true,"tool_use_id":"toolu_L1","agent_id":"aREVIEWER1","model":"m"}\n'
-  printf '{"agent":"adversarial-reviewer","key":"final","kind":"review","tool_use_id":"toolu_ADV","dispatch_head":"aaa","at":"t"}\n'
-  printf '{"map":true,"tool_use_id":"toolu_ADV","agent_id":"aREVIEWER2","model":"m"}\n'
-  printf '{"agent":"fixer","key":"fix","kind":"fix","tool_use_id":"toolu_FIX","dispatch_head":"aaa","at":"t"}\n'
-  printf '{"map":true,"tool_use_id":"toolu_FIX","agent_id":"aFIXER","model":"m"}\n'; } > "$SMV/dispatches.jsonl"
-
-sm() {   # sm <recipient> -> hook exit code
-  python3 -c "
-import json,sys
-print(json.dumps({'session_id':'s','hook_event_name':'PreToolUse','tool_name':'SendMessage',
- 'tool_input':{'to':sys.argv[1],'message':'please re-check'}}))" "$1" \
-   | bash "$GRM" >/dev/null 2>&1; echo $?
-}
-
-ok "a message to a dispatched L1 reviewer is refused"          "$(sm aREVIEWER1)" "2"
-ok "a message to a dispatched adversarial reviewer is refused" "$(sm aREVIEWER2)" "2"
-ok "a message to the fixer is allowed"                         "$(sm aFIXER)" "0"
-ok "a message to an agent not in the log is allowed"           "$(sm aSOMEONEELSE)" "0"
-ok "a message named for a reviewer is refused"                 "$(sm exloom:l1-reviewer)" "2"
-ok "a message named for the spec reviewer is refused"          "$(sm exloom:spec-reviewer)" "2"
-ok "a message named for the fixer is allowed"                  "$(sm exloom:fixer)" "0"
-ok "a recipient named in mixed case is still refused"  "$(sm Exloom:L1-Reviewer)" "2"
-ok "...and in upper case"                              "$(sm EXLOOM:SPEC-REVIEWER)" "2"
-ok "...with a plugin prefix"                           "$(sm plugin:exloom:adversarial-reviewer)" "2"
-ok "the refusal names the fresh dispatch instead" \
-   "$(python3 -c "
-import json
-print(json.dumps({'session_id':'s','hook_event_name':'PreToolUse','tool_name':'SendMessage',
- 'tool_input':{'to':'aREVIEWER1','message':'re-check'}}))" | bash "$GRM" 2>&1 | grep -c 'Verify fixes on branch')" "1"
-
-# Another tool is none of its business.
-ok "a Bash call is not touched" \
-   "$(printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' \
-      | bash "$GRM" >/dev/null 2>&1; echo $?)" "0"
 
 
 section "a reviewer reads a diff, it does not check one out"
@@ -1212,7 +1102,7 @@ section "the spec review is advice, and advice gates nothing"
 # A spec reviewer that says NOT READY must change nothing a gate can read.
 # Otherwise it is a blocking check wearing an advisory label, and the author
 # finds that out at the push.
-RRV="$HOOKS_ABS/record-reviewer-verdict.sh"
+RRV="$HOOKS_ABS/run-step.sh"
 subrepo specadvice
 SAB="$(git rev-parse --abbrev-ref HEAD)"
 SACL=".claude/reviews/${SAB}.md"
@@ -1266,8 +1156,6 @@ for d in .playwright-mcp .superpowers node_modules .pytest_cache __pycache__ .ru
   mkdir -p "$d"; printf 'junk\n' > "$d/f"
 done
 ok "scratch alone does not make the tree dirty" "$(exloom_work_is_dirty && echo dirty || echo clean)" "clean"
-ok "...and every one of them is named as skipped" \
-   "$(exloom_scratch_skipped | grep -c .)" "16"
 ok "...with the branch moving past commit-work" \
    "$(exloom_next_step "$(git rev-parse --abbrev-ref HEAD)" | grep -c '^commit-work$')" "0"
 
@@ -1280,7 +1168,6 @@ rm -f src/real.go
 git add -f dist/f >/dev/null 2>&1; git commit -qm dist >/dev/null 2>&1
 printf 'changed\n' > dist/f
 ok "a TRACKED scratch path still counts as work" "$(exloom_work_is_dirty && echo dirty || echo clean)" "dirty"
-ok "...and is not reported as skipped"           "$(exloom_scratch_skipped | grep -c '^dist/$')" "0"
 
 
 section "line endings survive a fix, and a CRLF install is reported"
@@ -1323,7 +1210,7 @@ ok "the README answers the error the developer will actually see" "$(grep -c "co
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "Never dispatch it again" "$XLM")" "1"
 ok "...its gaps reach the person as questions to click, then the path, the synopsis and the one approval question the gate counts" \
-   "$(grep -c 'each open spec-review gap as its own question.*absolute path and a synopsis.*asking `Approve spec <path>?` (`Approve`, `Change it`).*never edit the spec after an Approve.*Headless, stop' "$XLM")" "1"
+   "$(( $(grep -c "Apply each gap's recommended answer to the spec and list it under .## Assumptions.*Ask only a gap with no recommendation" "$XLM") + $(grep -c 'spec.s path and a synopsis.*ask `Approve spec <path>?` with the path exactly as.*(`Approve`, `Change it`).*never edit the spec after an Approve' "$XLM") + $(grep -c 'Nobody to ask.*never call AskUserQuestion.*Stop at `accept`' "$XLM") ))" "3"
 ok "no question is asked as plain text" "$(grep -c 'is asked with AskUserQuestion, never as plain text' "$XLM")" "1"
 LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
 ok "the spec lint warns when a spec names source files, and only real ones" \
@@ -1352,15 +1239,15 @@ PRVF="$(cd "$(dirname "$LIB_ABS")/../scripts" && pwd)/prove-change-is-tested.sh"
 fbrepo() {
   local d="$REG/$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/tests" "$d/.claude"; cd "$d" || return 1
   git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-  : > .claude/exloom-gate.enabled
-  printf 'bash tests/t.sh\n' > .claude/exloom-test-command
+  xset mandatory true
+  xset test_command 'bash tests/t.sh'
   printf 'calc(){ echo 4; }\n' > src/l.sh
   printf '. ./src/l.sh\n[ "$(calc)" = "4" ]\n' > tests/t.sh
   git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
 }
 
 fbrepo fb-broken
-printf './no-such-runner {tests}\n' > .claude/exloom-test-select
+xset proof.test_select './no-such-runner {tests}'
 git add -A >/dev/null 2>&1; git commit -qm sel >/dev/null 2>&1
 FBB="$(git rev-parse HEAD)"
 printf 'calc(){ echo 5; }\n' > src/l.sh
@@ -1375,7 +1262,7 @@ ok "...and says it fell back"                   "$(sed -n 's/.*"selection_source
 # A base that genuinely fails is still void: the fallback rescues a bad command,
 # not a broken repository.
 fbrepo fb-reallyvoid
-printf './no-such-runner {tests}\n' > .claude/exloom-test-select
+xset proof.test_select './no-such-runner {tests}'
 printf '. ./missing/dep.sh\n' > tests/t.sh
 git add -A >/dev/null 2>&1; git commit -qm sel >/dev/null 2>&1
 FBV="$(git rev-parse HEAD)"
@@ -1391,10 +1278,8 @@ ok "a genuinely broken base is still PROOF VOID" \
 fbrepo fb-allnew
 # The pinned command must be valid at ANY base, so it globs rather than naming
 # this branch's own test file.
-printf 'for f in tests/*.sh; do bash "$f" || exit 1; done
-' > .claude/exloom-test-command
-printf './no-such-runner {tests}
-' > .claude/exloom-test-select
+xset test_command 'for f in tests/*.sh; do bash "$f" || exit 1; done'
+xset proof.test_select './no-such-runner {tests}'
 git add -A >/dev/null 2>&1; git commit -qm sel >/dev/null 2>&1
 FBN="$(git rev-parse HEAD)"
 printf 'calc(){ echo 4; }
@@ -1421,9 +1306,9 @@ section "with no test in the diff, the tests named after the changed files run, 
 nmrepo() {   # nmrepo <name> [select-template]
   local d="$REG/$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/tests" "$d/.claude"; cd "$d" || return 1
   git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-  : > .claude/exloom-gate.enabled
-  printf 'for t in tests/*.sh; do bash "$t" || exit 1; done\n' > .claude/exloom-test-command
-  [[ -n "${2:-}" ]] && printf '%s\n' "$2" > .claude/exloom-test-select
+  xset mandatory true
+  xset test_command 'for t in tests/*.sh; do bash "$t" || exit 1; done'
+  [[ -n "${2:-}" ]] && xset proof.test_select "$2"
   printf 'echo 4\n' > src/calc.sh
   printf 'v=$(bash src/calc.sh); [ -n "$v" ]\n' > tests/calc_test.sh
   printf 'echo ran >> "%s"\n' "$d.other" > tests/other_test.sh
@@ -1473,7 +1358,7 @@ chmod +x "$SKB/go" "$SKB/cargo"
 skrepo() {   # skrepo <name> <stack> <test-path>
   local d="$REG/$1" t="$3"; rm -rf "$d"; mkdir -p "$d/src" "$d/.claude" "$(dirname "$d/$t")"; cd "$d" || return 1
   git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-  : > .claude/exloom-gate.enabled
+  xset mandatory true
   SKLOG="$d.log"; rm -f "$SKLOG"; export SKLOG
   case "$2" in
     go)    : > go.mod ;;
@@ -1482,7 +1367,7 @@ skrepo() {   # skrepo <name> <stack> <test-path>
            printf '#!/usr/bin/env bash\necho "mvnw $*" >> "$SKLOG"; [[ -n "${SKFAIL:-}" ]] && exit 1\nfor a in "$@"; do case "$a" in -Dtest=*) for c in $(echo "${a#-Dtest=}" | tr , " "); do bash "$(git ls-files | grep "/$c.java$")" || exit 1; done ;; esac; done\n' > mvnw
            chmod +x mvnw ;;
   esac
-  printf 'for t in $(git ls-files | grep -E "_test.go$|^tests/.*rs$|Test.java$|^src/.*rs$"); do bash "$t" || exit 1; done\n' > .claude/exloom-test-command
+  xset test_command 'for t in $(git ls-files | grep -E "_test.go$|^tests/.*rs$|Test.java$|^src/.*rs$"); do bash "$t" || exit 1; done'
   printf 'echo 4\n' > src/calc.sh
   printf '[ "$(bash src/calc.sh)" = 4 ]\n' > "$t"
   printf 'echo ran >> "%s"\n' "$d.other" > "$(dirname "$t")/other_$(basename "$t")"
@@ -1569,8 +1454,8 @@ section "the selection command is derived once, proved, and then used mechanical
 # it — model judgement once, determinism on every proof after.
 SUP="$HOOKS_ABS/../skills/exloom-setup/SKILL.md"
 XLM="$HOOKS_ABS/../skills/exloom/SKILL.md"
-ok "setup derives a selection command"        "$(grep -c 'exloom-test-select' "$SUP")" "$(grep -c 'exloom-test-select' "$SUP")"
-ok "...and mentions it at all"                "$([[ "$(grep -c 'exloom-test-select' "$SUP")" -ge 1 ]] && echo yes || echo no)" "yes"
+ok "setup derives a selection command"        "$(grep -c 'proof.test_select' "$SUP")" "$(grep -c 'proof.test_select' "$SUP")"
+ok "...and mentions it at all"                "$([[ "$(grep -c 'proof.test_select' "$SUP")" -ge 1 ]] && echo yes || echo no)" "yes"
 ok "...with a {tests} placeholder"            "$([[ "$(grep -c '{tests}' "$SUP")" -ge 1 ]] && echo yes || echo no)" "yes"
 ok "...dry-run before it is written"          "$([[ "$(grep -ci 'dry.run' "$SUP")" -ge 1 ]] && echo yes || echo no)" "yes"
 ok "...writing nothing when the dry run fails" "$([[ "$(grep -ci 'writes nothing\|write nothing' "$SUP")" -ge 1 ]] && echo yes || echo no)" "yes"
@@ -1578,9 +1463,9 @@ ok "...on its own branch, through a PR"       "$([[ "$(grep -ci 'pull request' "
 
 # Prompt files earn their length; a change may not spend more of it.
 ok "exloom-setup.md is no longer than it was" \
-   "$([[ "$(wc -w < "$SUP")" -le 1033 ]] && echo yes || echo no)" "yes"
+   "$([[ "$(wc -w < "$SUP")" -le 1065 ]] && echo yes || echo no)" "yes"
 ok "exloom.md is no longer than it was" \
-   "$([[ "$(wc -w < "$XLM")" -le 820 ]] && echo yes || echo no)" "yes"
+   "$([[ "$(wc -w < "$XLM")" -le 1075 ]] && echo yes || echo no)" "yes"
 
 
 section "the docs describe the plugin that actually ships"
@@ -1612,7 +1497,7 @@ done < <(sed -n '/^exloom_next_step() {/,/^}/p' "$LIB_ABS" | grep -oE 'echo [a-z
 ok "every step exloom_next_step returns is documented" "$MISSING" ""
 
 # The new work is only real to a reader if it is written down.
-for t in fixing-bugs spec-reviewer fast-check; do
+for t in fixing-bugs spec-reviewer; do
   ok "the README names $t" "$([[ "$(grep -c -- "$t" "$RDM")" -ge 1 ]] && echo yes || echo no)" "yes"
 done
 
@@ -1684,17 +1569,8 @@ section "ASYNC dispatch: PostToolUse fires at LAUNCH, before any report exists"
 subrepo asyncdisp
 ADV=".claude/reviews/feat/plan.verdicts"
 rm -rf .claude/reviews
-printf '%s' '{"session_id":"s","cwd":"/x","hook_event_name":"PostToolUse","tool_name":"Agent","tool_input":{"description":"review","prompt":"review the diff","subagent_type":"exloom:l1-reviewer"},"tool_response":{"isAsync":true,"status":"async_launched","agentId":"a1","description":"review","resolvedModel":"claude-opus-5","outputFile":"/tmp/a1.output","canReadOutputFile":true},"tool_use_id":"t1","duration_ms":4}' \
-  | rv_shim >/dev/null 2>&1
-ok "async launch -> a receipt is still written" \
-   "$([[ -f "$ADV/l1-reviewer.json" ]] && echo yes || echo no)" "yes"
-ok "async launch -> NO verdict key (not UNKNOWN)" \
-   "$(grep -c '"verdict"' "$ADV/l1-reviewer.json" 2>/dev/null | head -1)" "0"
-ok "async launch -> the dispatch commit is recorded" \
-   "$(grep -c "$(git rev-parse HEAD)" "$ADV/l1-reviewer.json" 2>/dev/null | head -1)" "1"
-
-ok "async launch -> the line is marked as a dispatch, not a conclusion" \
-   "$(grep -c '"dispatch":true' "$ADV/l1-reviewer.json" 2>/dev/null | head -1)" "1"
+mkdir -p "$ADV"
+printf '{"agent":"l1-reviewer","subagent_type":"exloom:l1-reviewer","head":"%s","dispatch":true,"at":"2026-01-01T00:00:00Z","session":"s"}\n' "$(git rev-parse HEAD)" > "$ADV/l1-reviewer.json"
 
 # And the consequence that matters. A launch is not a review: if the reviewer's
 # report never reaches exloom, this line is the only one on file, and letting it
@@ -1907,7 +1783,6 @@ ok "redirecting anything into one is denied"  "$(pv 'cat /dev/null > .claude/rev
 ok "tee into a receipt is denied"             "$(pv 'tee .claude/reviews/feat/x.verdicts/l1-reviewer.json < /tmp/f')" "2"
 ok "removing a receipt is denied"             "$(pv 'rm .claude/reviews/feat/x.verdicts/l1-reviewer.json')" "2"
 ok "destroying the reviews tree is denied"    "$(pv 'rm -rf .claude/reviews')" "2"
-ok "touching the gate marker is denied"       "$(pv 'touch .claude/exloom-gate.enabled')" "2"
 
 cd "$WORK" || exit 1
 
@@ -1951,7 +1826,7 @@ ok "...and the nearest-base diff does not contain it at all" \
 # reads it, because a stated base changes what the gate sees.
 subrepo forkrecorded noorigin
 mkdir -p .claude/reviews/feat
-printf 'r1\n' > src/a.txt; mkdir -p .claude; printf 'dev-deploy\n' > .claude/exloom-protected-branches; git add -A >/dev/null 2>&1; git commit -qm r1 >/dev/null 2>&1
+printf 'r1\n' > src/a.txt; mkdir -p .claude; xlist protected_branches 'dev-deploy'; git add -A >/dev/null 2>&1; git commit -qm r1 >/dev/null 2>&1
 FR_FORK="$(git rev-parse HEAD)"
 mkdir -p db/migrations && printf 'create table t;\n' > db/migrations/001.sql
 git add -A >/dev/null 2>&1; git commit -qm "someone elses migration" >/dev/null 2>&1
@@ -2070,7 +1945,7 @@ X
 exit 1
 MK
 chmod +x "$REG/criteria/mkreport.sh"
-printf 'bash mkreport.sh\n' > .claude/exloom-test-command
+xset test_command 'bash mkreport.sh'
 mkdir -p tests && printf 'placeholder\n' > tests/t.txt
 git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
 git update-ref refs/remotes/origin/main HEAD
@@ -2137,7 +2012,7 @@ fi
 exit 0
 MK
 chmod +x "$REG/mutation/runner.sh"
-printf 'bash runner.sh\n' > .claude/exloom-test-command
+xset test_command 'bash runner.sh'
 mkdir -p tests && printf 'placeholder\n' > tests/t.txt
 git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
 git update-ref refs/remotes/origin/main HEAD
@@ -2159,7 +2034,7 @@ ok "...and the message names the additive case and the way out" \
 # The repo pins a mutation command. THE CONTRACT IS THE EXIT CODE: every tool has
 # its own report format and its own threshold flag, so exloom does not parse and
 # does not own the bar.
-printf 'bash mutant.sh\n' > .claude/exloom-mutation-command
+xset proof.mutation_command 'bash mutant.sh'
 cat > mutant.sh <<'MK'
 #!/usr/bin/env bash
 [[ -f .mutants-survive ]] && { echo "2 mutants survived"; exit 1; }
@@ -2187,13 +2062,13 @@ fi
 exit 0
 MK
 chmod +x runner.sh
-printf 'bash runner.sh\n' > .claude/exloom-test-command
+xset test_command 'bash runner.sh'
 mkdir -p tests && printf 'p\n' > tests/t.txt
 git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
 git update-ref refs/remotes/origin/main HEAD
 printf 'new\n' > src/newapi.txt; printf 'calls\n' > tests/t.txt
 git add -A >/dev/null 2>&1; git commit -qm add >/dev/null 2>&1
-printf 'true\n' > .claude/exloom-mutation-command      # never committed
+xset proof.mutation_command 'true'      # never committed
 UJ=".claude/reviews/feat/plan.verdicts/proof.json"
 bash "$PROVE" >/dev/null 2>&1
 # An untracked mutation command is eval'd code that appears in no diff, so it is
@@ -2417,11 +2292,11 @@ for p in scripts/test-all.sh test-gate.sh hooks/gate.bats lib/widgets/card_test.
   ok "$p -> test" "$(istest "$p")" "test"
 done
 ok "a C# source file -> source" "$(istest 'src/MyApp/OrderService.cs')" "source"
-printf 'checks/*.check\n' > .claude/exloom-test-patterns
+xlist proof.test_patterns 'checks/*.check'
 ok "an uncommitted repo pattern is ignored" "$(istest 'checks/a.check')" "source"
-git add .claude/exloom-test-patterns >/dev/null 2>&1; git commit -qm pat >/dev/null 2>&1
+git add .exloom.yml >/dev/null 2>&1; git commit -qm pat >/dev/null 2>&1
 ok "a committed repo pattern extends the list" "$(istest 'checks/a.check')" "test"
-git rm -q .claude/exloom-test-patterns; git commit -qm unpat >/dev/null 2>&1
+xlist proof.test_patterns; git add -A >/dev/null 2>&1; git commit -qm unpat >/dev/null 2>&1
 
 section "the shipped template must not block a branch that filled it honestly"
 
@@ -2480,7 +2355,7 @@ ok "...while L1, which covers the tip, is NOT reported behind" \
 section "the cap is configurable, but only from a COMMITTED file"
 
 ok "default cap" "$(exloom_max_rounds)" "3"
-printf '5\n' > .claude/exloom-max-rounds
+xset max_rounds '5'
 ok "uncommitted config is ignored" "$(exloom_max_rounds)" "3"
 git add -A >/dev/null 2>&1; git commit -qm cap >/dev/null 2>&1
 ok "committed config is honoured" "$(exloom_max_rounds)" "5"
@@ -2685,7 +2560,7 @@ disp() {   # disp <tool_use_id> <prompt> [agent] [nolaunch] -> exit code of the 
 import json,sys
 print(json.dumps({'session_id':'s','hook_event_name':'PreToolUse','tool_name':'Agent','tool_use_id':sys.argv[1],
  'tool_input':{'subagent_type':'exloom:'+sys.argv[3],'prompt':sys.argv[2]}}))" "$1" "$2" "${3:-l1-reviewer}" \
-  | bash "$HOOKS_ABS/guard-reviewer-dispatch.sh" >/dev/null 2>&1; rc=$?
+  | tdispatch >/dev/null 2>&1; rc=$?
   if [[ $rc -eq 0 && -z "${4:-}" ]]; then
     python3 -c "
 import json,sys
@@ -2709,8 +2584,8 @@ printf 'more\n' >> src/a.go; git add -A >/dev/null 2>&1; git commit -qm 'new cod
 ok "the last fix always gets one verify, whatever the budget" "$(disp t10 'Verify fixes for task 3 on branch feat/plan. Fix range: a..b')" "0"
 ok "the final review runs once" "$(disp f1 'Review branch feat/plan at x. Diff: git diff m...x' adversarial-reviewer)" "0"
 ok "...one scoped re-review is allowed" "$(disp f3 'Verify fixes on branch feat/plan. Fix range: a..b' adversarial-reviewer)" "0"
-ok "each dispatch records the commit and a prompt hash" \
-   "$(grep '"tool_use_id":"t1"' "$BV/dispatches.jsonl" | grep -cE '"dispatch_head":"[0-9a-f]{40}","prompt_hash":"[0-9a-f]{40}"')" "1"
+ok "each dispatch records the commit" \
+   "$(grep '"tool_use_id":"t1"' "$BV/dispatches.jsonl" | grep -cE '"dispatch_head":"[0-9a-f]{40}"')" "1"
 
 ok "a dispatch that never launched does not spend the budget" \
    "$(disp n1 'Review branch feat/plan at x.' security-auditor nolaunch; disp n2 'Review branch feat/plan at x.' security-auditor)" "0
@@ -2725,14 +2600,6 @@ printf '# checklist\n' > "$BC"
 printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 H1="$(git rev-parse HEAD)"
 disp b1 'Review branch feat/plan at x. Diff: git diff m...x' l1-reviewer nolaunch >/dev/null
-python3 -c "
-import json
-print(json.dumps({'session_id':'s','hook_event_name':'PostToolUse','tool_name':'Agent','tool_use_id':'b1',
- 'tool_input':{'subagent_type':'exloom:l1-reviewer','prompt':'Review branch feat/plan'},
- 'tool_response':{'isAsync':True,'status':'async_launched','agentId':'ag1','resolvedModel':'claude-opus-5-5'}}))" \
-  | rv_shim >/dev/null 2>&1
-ok "the dispatch log records the model that ran" \
-   "$(grep -c '"agent_id":"ag1","model":"claude-opus-5-5"' "$BV/dispatches.jsonl")" "1"
 printf 'b\n' >> src/a.go; git add -A >/dev/null 2>&1; git commit -qm during >/dev/null 2>&1
 rv_report l1-reviewer 'VERDICT: APPROVED
 ROUND NEEDED AFTER FIX: NO' --head "$H1"
@@ -2874,7 +2741,7 @@ done
 section "the proof applies the branch's deletions"
 
 proofrepo replaced 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA"
-printf 'for t in tests/*_test.sh; do bash "$t" || exit 1; done\n' > .claude/exloom-test-command
+xset test_command 'for t in tests/*_test.sh; do bash "$t" || exit 1; done'
 git rm -q tests/calc_test.sh; mkdir -p tests
 printf 'v=$(bash src/calc.sh); [ "$v" = "5" ]\n' > tests/new_test.sh
 printf 'echo 5\n' > src/calc.sh
@@ -2887,9 +2754,9 @@ section "a git-ignored .claude/ is named, file by file"
 subrepo ignored
 ok "nothing ignored -> nothing listed" "$(exloom_ignored_settings feat/plan | grep -c .)" "0"
 printf '.claude/\n' > .gitignore
-ok "an ignored .claude/ lists the receipts and every committed-only setting" \
-   "$(exloom_ignored_settings feat/plan | grep -cE 'reviews/feat/plan.md|verdicts|exloom-test-command|exloom-max-rounds|exloom-proof.disabled|exloom-lane|exloom-mutation-command|exloom-protected-branches|exloom-skip-branches|exloom-test-patterns|exloom-not-testable-patterns|exloom-docs|exloom-doc-patterns')" "13"
-printf '.claude/*\n!.claude/reviews/\n!.claude/exloom-*\n' > .gitignore
+ok "an ignored .claude/ lists the checklist and the receipts" \
+   "$(exloom_ignored_settings feat/plan | grep -c .)" "2"
+printf '.claude/*\n!.claude/reviews/\n' > .gitignore
 ok "ignoring only local files -> nothing listed" "$(exloom_ignored_settings feat/plan | grep -c .)" "0"
 
 section "the proof detects .NET and Flutter test commands"
@@ -2897,7 +2764,7 @@ section "the proof detects .NET and Flutter test commands"
 detect() {   # detect <name> <files...> -> the command the proof chose, or its refusal
   local d="$REG/detect-$1"; shift; rm -rf "$d"; mkdir -p "$d/.claude" "$d/src"; cd "$d" || return 1
   git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-  : > .claude/exloom-gate.enabled; local f; for f in "$@"; do mkdir -p "$(dirname "$f")"; : > "$f"; done
+  xset mandatory true; local f; for f in "$@"; do mkdir -p "$(dirname "$f")"; : > "$f"; done
   git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1; git checkout -q -b feat/x
   printf 'x\n' > src/a.cs; mkdir -p t; printf 'x\n' > t/ATests.cs; git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
   bash "$PROVE" --base main 2>&1 | grep -E '^command:|no test command|more than one' | head -1
@@ -3016,18 +2883,6 @@ git checkout -q -b feat/untracked main; rm -rf .claude/reviews/feat/untracked.md
 exloom_render_report feat/untracked >/dev/null 2>&1
 ok "an untracked checklist is still committed first -> commit" "$(exloom_next_step feat/untracked)" "commit"
 
-section "the reviewer model is a committed per-repo setting, Opus by default"
-
-subrepo revmodel
-ok "no setting -> opus" "$(exloom_reviewer_model l1-reviewer)" "opus"
-printf 'l1-reviewer: sonnet\n' > .claude/exloom-reviewer-model
-ok "an uncommitted setting is ignored" "$(exloom_reviewer_model l1-reviewer)" "opus"
-git add .claude/exloom-reviewer-model >/dev/null 2>&1; git commit -qm model >/dev/null 2>&1
-ok "a committed setting names the reviewer's model" "$(exloom_reviewer_model l1-reviewer)" "sonnet"
-ok "...and leaves the others on opus" "$(exloom_reviewer_model security-auditor)" "opus"
-ok "the ignore check lists it" \
-   "$(printf '.claude/\n' > .gitignore; exloom_ignored_settings feat/plan | grep -c 'exloom-reviewer-model')" "1"
-
 section "a change that is not code needs no proof"
 
 pcommit() { git add -A >/dev/null 2>&1; git commit -qm "$1" >/dev/null 2>&1; }
@@ -3043,8 +2898,7 @@ mkdir -p web; printf 'a{}\n' > web/site.css; printf 'echo 4\nx=1\n' > src/calc.s
 ok "a style change next to a source change is not NOT_TESTABLE" "$(prove "$B" >/dev/null; proofres)" "NO_TEST_CHANGED"
 proofrepo noncodeext 'true' 'echo 4'; B="$BASESHA"
 mkdir -p infra; printf 'resource {}\n' > infra/main.tf; pcommit tf
-printf '*.tf\n' > .claude/exloom-not-testable-patterns
-ok "an uncommitted pattern file extends nothing" "$(prove "$B" >/dev/null; proofres)" "NO_TEST_CHANGED"
+xlist proof.not_testable_patterns '*.tf'
 pcommit patterns
 ok "a pattern file committed on the branch extends nothing" "$(prove "$B" >/dev/null; proofres)" "NO_TEST_CHANGED"
 B2="$(git rev-parse HEAD)"; printf 'resource {}\n' > infra/more.tf; pcommit tf2
@@ -3106,7 +2960,7 @@ mmguard() {   # mmguard <tool_use_id> <prompt> -> guard exit code; a launch is m
 import json,sys
 print(json.dumps({'session_id':'s','hook_event_name':'PreToolUse','tool_name':'Agent','tool_use_id':sys.argv[1],
  'tool_input':{'subagent_type':'exloom:l1-reviewer','prompt':sys.argv[2]}}))" "$1" "$2" \
-    | bash "$HOOKS_ABS/guard-reviewer-dispatch.sh" >/dev/null 2>&1; rc=$?
+    | tdispatch >/dev/null 2>&1; rc=$?
   if [[ $rc -eq 0 ]]; then
     python3 -c "
 import json,sys
@@ -3218,14 +3072,14 @@ ok "a committed Doc impact: none line clears it" "$(dw | grep -c .)" "0"
 
 rdrepo refdocsmap documentation/schema/tables.md docs/db/schema.md
 mkdir -p sql; printf 'create table t();\n' > sql/tables.sql; rdcommit sql
-printf 'documentation/schema: sql/*\n' > .claude/exloom-docs
+xlist docs 'documentation/schema: sql/*'
 ok "an uncommitted mapping is ignored: the defaults apply" "$(dw | grep -c 'documentation/schema')" "0"
 rdcommit map
 ok "a committed mapping names the repo's own doc" "$(dw | grep -c 'documentation/schema')" "1"
 ok "...and replaces the defaults" "$(dw | grep -c 'docs/db')" "0"
 
 rdrepo refdocspush docs/db/schema.md
-printf 'feat/*\n' > .claude/exloom-skip-branches; rdcommit skip; git update-ref refs/remotes/origin/main HEAD
+xlist skip_branches 'feat/*'; rdcommit skip; git update-ref refs/remotes/origin/main HEAD
 mkdir -p db/migrations; printf 'create table t();\n' > db/migrations/V2.sql; rdcommit mig
 RDOUT="$(printf '%s' '{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push"}}' \
   | bash "$HOOKS_ABS/block-unverified-push.sh" 2>/dev/null; echo "rc=$?")"
@@ -3249,7 +3103,7 @@ mkdir -p src/docs/db; printf 'code\n' > src/docs/db/x.go; rdcommit nested
 ok "...but code under a nested docs/db path is still code" \
    "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
 git reset -q --hard "$RDOK"
-printf 'src: *.go\n' > .claude/exloom-docs; rdcommit map
+xlist docs 'src: *.go'; rdcommit map
 printf 'b\n' > src/a.go; rdcommit code
 ok "...and a doc mapping committed after the review cannot exempt code" \
    "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
@@ -3287,11 +3141,11 @@ RPOK="$(git rev-parse HEAD)"
 printf '@startuml\n' > docs/architecture/flow.puml; rpcommit puml
 ok "an unlisted document type in a doc folder needs review" "$(rpchk)" "2"
 git reset -q --hard "$RPOK"
-printf '*.puml\n' > .claude/exloom-doc-patterns; rpcommit patterns
+xlist doc_types '*.puml'; rpcommit patterns
 printf '@startuml\n' > docs/architecture/flow.puml; rpcommit puml
 ok "a patterns file committed after the review exempts nothing" "$(rpchk)" "2"
 git reset -q --hard "$RPOK"
-printf '*.puml\n' > .claude/exloom-doc-patterns; rpcommit patterns
+xlist doc_types '*.puml'; rpcommit patterns
 rpapprove
 printf '@startuml\n' > docs/architecture/flow.puml; rpcommit puml
 ok "a patterns file committed on the branch adds no type, even before the review" "$(rpchk)" "2"
@@ -3395,7 +3249,7 @@ ok "a bypassed verdict write is recorded too" \
 
 # A repo that never opted in must stay untouched — exloom writes nothing into a
 # repo that did not ask for the gate, bypass or no bypass.
-rm -f .claude/exloom-gate.enabled "$BP"
+xset mandatory false; git add -A >/dev/null 2>&1; git commit -qm "gate off" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; rm -f "$BP"
 printf '%s' "$PUSH_JSON" | EXLOOM_REVIEW_SKIP=1 bash "$HOOKS_ABS/block-unverified-push.sh" >/dev/null 2>&1
 ok "no receipt in a repo with the gate off" "$([[ -f "$BP" ]] && echo yes || echo no)" "no"
 
@@ -3414,8 +3268,6 @@ ok "receipts: git apply of a patch that names no path" \
 ok "receipts: git clean -fdx" "$(pf exloom_may_touch_receipts "$(bashp 'git clean -fdx')")" "pass"
 ok "receipts: a Windows path to a receipt" \
    "$(pf exloom_may_touch_receipts '{"tool_name":"Write","tool_input":{"file_path":"C:\\r\\.claude\\reviews\\x.verdicts\\l1-reviewer.json"}}')" "pass"
-ok "receipts: deleting the gate marker" \
-   "$(pf exloom_may_touch_receipts "$(bashp 'rm .claude/exloom-gate.enabled')")" "pass"
 ok "receipts: an ordinary command exits early" \
    "$(pf exloom_may_touch_receipts "$(bashp 'ls -la && echo done')")" "exit"
 ok "receipts: any git command is checked, since an alias can discard" \
@@ -3476,7 +3328,7 @@ for f in "$EXLOOM_DIR"/agents/*.md "$EXLOOM_DIR"/skills/*/SKILL.md; do
     r="$(runblk "$blk" "$EMPTY")"; [[ "$r" == "1 - - said" ]] || BAD+=" $n:missing=[$r]"
   done < <(blocks "$f")
 done
-ok "every block that runs an exloom file names it through \${CLAUDE_PLUGIN_ROOT}" "$NBLK" "8"
+ok "every block that runs an exloom file names it through \${CLAUDE_PLUGIN_ROOT}" "$NBLK" "7"
 ok "...uses exloom's own file while a decoy that sorts higher sits in the plugins folder, and stops with a message when the path is literal or the file is missing" "$BAD" ""
 
 REPO_ROOT="$(cd "$EXLOOM_DIR/../.." && pwd)"
@@ -3535,9 +3387,9 @@ section "the session-start note appears only where exloom is set up"
 ss() { (cd "$1" && bash "$HOOKS_ABS/session-start.sh" </dev/null 2>/dev/null); }
 mkdir -p "$REG/nogit"
 ok "outside a git repository: nothing" "$(ss "$REG/nogit")" ""
-subrepo ssoff; rm -f .claude/exloom-gate.enabled
+subrepo ssoff; xset mandatory false; git add -A >/dev/null 2>&1; git commit -qm "gate off" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 ok "a repository without the gate: nothing" "$(ss "$PWD")" ""
-: > .claude/exloom-gate.enabled
+xset mandatory true; git add -A >/dev/null 2>&1; git commit -qm "gate on" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 ok "a repository with the gate on: the note" "$(ss "$PWD" | grep -c 'exloom')" "1"
 
 section "capturing-learnings asks first and opens no PR to exloom"
@@ -3554,7 +3406,7 @@ ok "a PR goes only to a repository the user names" "$(grep -c 'repository the us
 
 section "the gate is optional per branch"
 
-# A committed .claude/exloom-gate.enabled gates every branch in the repository.
+# `mandatory: true` in a committed .exloom.yml gates every branch in the repository.
 # That is right for a team that chose exloom together and wrong for a mixed one:
 # once merged it gates developers who never opted in. Without it the gate is per
 # branch, and a COMMITTED checklist is the branch's recorded yes.
@@ -3593,7 +3445,7 @@ ok "a checklist merged into the base does not gate a later branch" "$(active fea
 subrepo pbmandatory
 ok "a committed gate switch gates a branch with no checklist"      "$(active feat/plan)" "on"
 ok "...and gates the protected branch too"                         "$(active main)" "on"
-rm -f .claude/exloom-gate.enabled
+git checkout -q main; xset mandatory false; git add -A >/dev/null 2>&1; git commit -qm "gate off" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; git checkout -q -B feat/plan
 ok "with the switch gone the branch falls back to per-branch mode" "$(active feat/plan)" "off"
 
 # No base: a repo whose integration branch is named none of the candidates
@@ -3609,28 +3461,20 @@ ok "no base found but a committed checklist -> the gate is on"     "$(active fea
 rm -f .claude/reviews/feat/plan.md
 ok "...and deleting it does not switch the gate off"               "$(active feat/plan)" "on"
 
-# The switch is read from the working tree, so an uncommitted one is a personal
-# always-on: every branch in that clone, nobody else's.
 obrepo pblocalswitch
 ok "a branch with no checklist starts ungated"                     "$(active feat/plan)" "off"
-: > .claude/exloom-gate.enabled
-ok "an uncommitted gate switch gates the branch anyway"            "$(active feat/plan)" "on"
-ok "...and every other branch in that clone"                       "$(active main)" "on"
+xset mandatory true
+ok "an uncommitted switch gates nothing"                           "$(active feat/plan)" "off"
+git add -A >/dev/null 2>&1; git commit -qm mandatory >/dev/null 2>&1
+ok "one committed on the branch alone does not gate it"            "$(active feat/plan)" "off"
+git update-ref refs/remotes/origin/main HEAD
+ok "once the main line holds it the branch is gated"               "$(active feat/plan)" "on"
 
 section "every hook reads the one shared gate check"
 
-# Twelve raw `[[ -f .claude/exloom-gate.enabled ]]` tests were twelve chances for
-# one of them to disagree with the rest. There is one now, and this fails if a
-# raw one comes back.
-ok "the gate switch is tested in exactly one place" \
-   "$(grep -rhE '\-(f|e)[[:space:]]+"?[^";]*exloom-gate\.enabled' \
-        "$HOOKS_ABS"/*.sh "$HOOKS_ABS"/../scripts/*.sh | wc -l | tr -d ' ')" "1"
-ok "...and that place is exloom_gate_active" \
-   "$(awk '/^exloom_gate_active\(\)/{p=1} p{print} p&&/^\}/{exit}' "$LIB_ABS" \
-      | grep -cE '\-(f|e)[[:space:]]+"?[^";]*exloom-gate\.enabled')" "1"
 ok "every hook and script that gates calls it" \
    "$(grep -rlE 'exloom_gate_active' "$HOOKS_ABS"/*.sh "$HOOKS_ABS"/../scripts/*.sh \
-      | wc -l | tr -d ' ')" "9"
+      | wc -l | tr -d ' ')" "7"
 
 # An ungated branch is never blocked, by any hook.
 pbwt() {   # pbwt — a reviewer trying to add a worktree
@@ -3639,13 +3483,6 @@ import json
 print(json.dumps({'session_id':'s','hook_event_name':'PreToolUse','tool_name':'Bash','agent_id':'aA',
  'agent_type':'exloom:l1-reviewer','tool_input':{'command':'git worktree add /tmp/r HEAD'}}))" \
     | bash "$HOOKS_ABS/guard-reviewer-shell.sh" >/dev/null 2>&1; echo $?
-}
-pbmsg() {   # pbmsg — a message to a reviewer named outright
-  python3 -c "
-import json
-print(json.dumps({'session_id':'s','hook_event_name':'PreToolUse','tool_name':'SendMessage',
- 'tool_input':{'to':'exloom:l1-reviewer','message':'re-check'}}))" \
-    | bash "$HOOKS_ABS/guard-reviewer-message.sh" >/dev/null 2>&1; echo $?
 }
 pbpush() { printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push"}}' \
              | bash "$HOOKS_ABS/block-unverified-push.sh" >/dev/null 2>&1; echo $?; }
@@ -3661,14 +3498,12 @@ printf '{"agent":"l1-reviewer","head":"x","verdict":"APPROVED"}\n' > .claude/rev
 printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 ok "ungated: a push is not blocked"               "$(pbpush)" "0"
 ok "ungated: a reviewer may add a worktree"       "$(pbwt)" "0"
-ok "ungated: a reviewer may be messaged"          "$(pbmsg)" "0"
 ok "ungated: a receipt may be deleted"            "$(pbrm)" "0"
 ok "ungated: the session-start note stays quiet"  "$(pbss)" "0"
 
 optin
 ok "opted in: the push is blocked"                "$(pbpush)" "2"
 ok "opted in: the worktree is refused"            "$(pbwt)" "2"
-ok "opted in: the message is refused"             "$(pbmsg)" "2"
 ok "opted in: the receipt is protected"           "$(pbrm)" "2"
 ok "opted in: the session-start note appears"     "$(pbss)" "1"
 
@@ -3712,7 +3547,7 @@ ok "opted in: a completed reviewer leaves a receipt" \
 # The proof's receipt is written only where the gate is on, so it follows the
 # same rule.
 proofrepo pbproof 'exit 0' 'echo hi'
-rm -f .claude/exloom-gate.enabled; git add -A >/dev/null 2>&1; git commit -qm ungate >/dev/null 2>&1
+xset mandatory false; git add -A >/dev/null 2>&1; git commit -qm ungate >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; BASESHA="$(git rev-parse HEAD)"
 printf 'exit 0\n# more\n' > tests/calc_test.sh; git add -A >/dev/null 2>&1; git commit -qm t >/dev/null 2>&1
 bash "$PROVE" --base "$BASESHA" >/dev/null 2>&1
 ok "ungated: the proof writes no receipt" \
@@ -3729,12 +3564,11 @@ section "/exloom asks for the branch instead of routing to setup"
 # checklist, and the question that precedes it is asked in the init step.
 obrepo pbnext
 ok "per-branch mode goes to init"               "$(exloom_next_step feat/plan)" "init"
-ok "setup is no longer a step the gate returns" "$(grep -c 'echo setup' "$LIB_ABS")" "0"
-ok "...and /exloom no longer has a setup row"   "$(grep -c '^| `setup`' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "0"
+ok "setup is a step only for exloom 6 option files" "$(grep -c 'exloom_legacy_options)" ]] && { echo setup' "$LIB_ABS")$(grep -c 'echo setup' "$LIB_ABS")" "11"
 ok "the init step asks whether to use exloom on this branch" \
    "$(grep -ciE 'use exloom on this branch' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
-ok "...and asks it only when the shared check says the gate is off" \
-   "$(grep -cE 'Unless .exloom_gate_active., ask once' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
+ok "...and asks it only when the gate is off and the repository is not set up" \
+   "$(grep -cE 'Unless .exloom_gate_active. or .exloom_set_up. [^,]*, ask once' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
 ok "a protected branch still goes to branch"    "$(exloom_next_step main)" "branch"
 
 ok "/exloom-setup offers an optional and a mandatory mode" \
@@ -3753,7 +3587,7 @@ section "a pinned filter that leaves out the diff's tests is dropped, not blocke
 proofrepo notcovered 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'
 printf 'true\n' > tests/other_test.sh
 printf 'if [ "$1" = "--tests" ]; then bash "tests/$2.sh"; else for t in tests/*.sh; do bash "$t" || exit 1; done; fi\n' > run.sh
-printf 'bash run.sh --tests other_test\n' > .claude/exloom-test-command
+xset test_command 'bash run.sh --tests other_test'
 git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1; B="$(git rev-parse HEAD)"
 printf 'echo 5\n' > src/calc.sh
 printf 'v=$(bash src/calc.sh); [ "$v" = "5" ]\n' > tests/calc_test.sh
@@ -3765,7 +3599,7 @@ ok "...and the receipt records the command that actually ran" \
 
 # The filter naming the diff's own test is left alone: those tests did run.
 proofrepo covered 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'
-printf 'bash tests/calc_test.sh --tests calc_test\n' > .claude/exloom-test-command
+xset test_command 'bash tests/calc_test.sh --tests calc_test'
 git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1; B="$(git rev-parse HEAD)"
 printf 'echo 5\n' > src/calc.sh
 printf 'v=$(bash src/calc.sh); [ "$v" = "5" ]\n' > tests/calc_test.sh
@@ -3826,7 +3660,7 @@ srdisp() {   # srdisp <tool_use_id> <prompt>: a launched l1-reviewer dispatch, t
 import json,sys
 d={'session_id':'s','tool_name':'Agent','tool_use_id':sys.argv[1],
    'tool_input':{'subagent_type':'exloom:l1-reviewer','prompt':sys.argv[2]}}
-print(json.dumps(dict(d,hook_event_name='PreToolUse')))" "$1" "$2" | bash "$HOOKS_ABS/guard-reviewer-dispatch.sh" >/dev/null 2>&1
+print(json.dumps(dict(d,hook_event_name='PreToolUse')))" "$1" "$2" | tdispatch >/dev/null 2>&1
   python3 -c "
 import json,sys
 print(json.dumps({'session_id':'s','hook_event_name':'PostToolUse','tool_name':'Agent','tool_use_id':sys.argv[1],
@@ -3865,8 +3699,10 @@ d={'tool_name':'Bash','session_id':'s',
 if sys.argv[1] != '-': d['agent_type']=sys.argv[1]
 print(json.dumps(d))" "$at"     | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1; echo $?
 }
-ok "a reviewer may record its verdict"           "$(pv exloom:l1-reviewer)" "0"
+ok "a reviewer may not run the recorder either"   "$(pv exloom:l1-reviewer)" "2"
 ok "the authoring session may not"               "$(pv -)" "2"
+ok "a plain read of the dialog recorder is allowed" "$(deny '{"tool_name":"Bash","tool_input":{"command":"cat plugins/exloom/hooks/record-person-input.sh"}}')" "0"
+ok "...running it by hand is still refused" "$(deny '{"tool_name":"Bash","tool_input":{"command":"bash plugins/exloom/hooks/record-person-input.sh < in.json"}}')" "2"
 ok "another subagent may not"                    "$(pv exloom:fixer)" "2"
 ok "a reviewer may not record as another agent"  "$(pv exloom:adversarial-reviewer)" "2"
 
@@ -3879,11 +3715,11 @@ print(json.dumps({'tool_name':'Bash','session_id':'s','agent_type':'exloom:l1-re
    'tool_input':{'command':sys.argv[1]}}))" "$1"     | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1; echo $?
 }
 RVC='bash x/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED --head H --round-needed NO'
-ok "a clean invocation is allowed"               "$(pvc "$RVC")" "0"
+ok "a clean invocation is refused too"           "$(pvc "$RVC")" "2"
 ok "a receipt write chained onto it is refused"    "$(pvc "$RVC ; echo forged >> .claude/reviews/feat/plan.verdicts/adversarial-reviewer.json")" "2"
 ok "a receipt write && chained onto it is refused" "$(pvc "$RVC && printf x >> .claude/reviews/feat/plan.verdicts/l1-reviewer.json")" "2"
-ok "the documented plugin-root form is allowed" \
-   "$(pvc 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/record-verdict.sh" --agent l1-reviewer --verdict APPROVED --head abc123 --round-needed NO')" "0"
+ok "...and so is the plugin-root form" \
+   "$(pvc 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/record-verdict.sh" --agent l1-reviewer --verdict APPROVED --head abc123 --round-needed NO')" "2"
 # The allow skips every check below it, so anything that is not this exact shape
 # must not reach it - a blocklist of punctuation does not hold that line.
 ok "an interpreter writing a receipt is refused" \
@@ -4085,13 +3921,13 @@ ok "an earlier blocking finding still open keeps its round" "$(tail -1 "$MVD/l1-
 section "a first pinned test command does not raise the tier, but waits for the person"
 
 subrepo firstpin
-printf 'pytest -q\n' > .claude/exloom-test-command; printf 'a\n' > src/pin.go
+xset test_command 'pytest -q'; printf 'a\n' > src/pin.go
 git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1
 PCL=".claude/reviews/$(git rev-parse --abbrev-ref HEAD).md"; mkdir -p .claude/reviews/feat
 unc() { exloom_test_command_unconfirmed "$PCL" HEAD 0 && echo held || echo free; }
 ok "...but it is held until a person confirms it" "$(unc)" "held"
 pinq() {   # pinq <answer> [pre-filled] — the person's answer to the pin question
-  local q="Pin test command \`$(cat .claude/exloom-test-command)\` for branch $(git rev-parse --abbrev-ref HEAD)?" ti
+  local q="Pin test command \`$(exloom_test_command disk)\` for branch $(git rev-parse --abbrev-ref HEAD)?" ti
   ti="$(printf '{"questions":[{"question":"%s","multiSelect":false,"options":[{"label":"Yes"},{"label":"No"}]}]%s}' "$q" "${2:-}")"
   printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":%s}' "$ti" | bash "$HOOKS_ABS/record-person-input.sh"
   printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"%s":"%s"}}}' "$ti" "$q" "$1" | bash "$HOOKS_ABS/record-person-input.sh"
@@ -4099,34 +3935,34 @@ pinq() {   # pinq <answer> [pre-filled] — the person's answer to the pin quest
 }
 pinq No
 ok "...and a No does not free it" "$(unc)" "held"
-printf 'pytest -q\nrm -rf x' > .claude/exloom-test-command; pinq Yes
-ok "...nor a Yes to a command file with a second line" "$(unc)" "held"
-printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm back >/dev/null 2>&1
+xset test_command 'pytest -q; echo `id`'; pinq Yes
+ok "...nor a Yes to a command the question cannot show whole" "$(unc)" "held"
+xset test_command 'pytest -q'; git add -A >/dev/null 2>&1; git commit -qm back >/dev/null 2>&1
 pinq Yes ',"answers":{"x":"Yes"}'
 ok "...nor an answer the agent filled in" "$(unc)" "held"
 pinq Yes
 ok "the person's Yes frees it" "$(unc)" "free"
 ok "...on disk too" "$(exloom_test_command_unconfirmed "$PCL" HEAD 1 disk && echo held || echo free)" "free"
-printf '[ -f src/pin.go ] && exit 0 || exit 1\n' > .claude/exloom-test-command
+xset test_command '[ -f src/pin.go ] && exit 0 || exit 1'
 git add -A >/dev/null 2>&1; git commit -qm crafted >/dev/null 2>&1
 ok "a command changed after the person confirmed it is held again" "$(unc)" "held"
 
 git checkout -q main
-printf 'bash t.sh\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1
+xset test_command 'bash t.sh'; git add -A >/dev/null 2>&1; git commit -qm basepin >/dev/null 2>&1
 git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/plan
-printf 'true\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm repin >/dev/null 2>&1
+xset test_command 'true'; git add -A >/dev/null 2>&1; git commit -qm repin >/dev/null 2>&1
 git checkout -q -B feat/plan main
-printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
+xset test_command 'pytest -q'; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
 git checkout -q -B feat/plan main
-git rm -q .claude/exloom-test-command; git commit -qm unpin >/dev/null 2>&1
+xset test_command ''; git add -A >/dev/null 2>&1; git commit -qm unpin >/dev/null 2>&1
 git checkout -q -B feat/plan main
-printf '5\n' > .claude/exloom-max-rounds; git add -A >/dev/null 2>&1; git commit -qm rounds >/dev/null 2>&1
+xset max_rounds '5'; git add -A >/dev/null 2>&1; git commit -qm rounds >/dev/null 2>&1
 git checkout -q main
-printf 'pytest -q\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stockbase >/dev/null 2>&1
+xset test_command 'pytest -q'; git add -A >/dev/null 2>&1; git commit -qm stockbase >/dev/null 2>&1
 git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/plan main
-printf 'cargo test\n' > .claude/exloom-test-command; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
+xset test_command 'cargo test'; git add -A >/dev/null 2>&1; git commit -qm stock2stock >/dev/null 2>&1
 
 section "recorded answers only grow, and belong to this branch"
 

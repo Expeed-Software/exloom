@@ -34,6 +34,7 @@ exloom_may_touch_receipts "$HOOK_INPUT" || exit 0
 # shellcheck source=/dev/null
 . "$SCRIPT_DIR/lib.sh"
 
+exloom_enter_job "$HOOK_INPUT"
 TOOL="$(exloom_json_field "$HOOK_INPUT" tool_name)"
 if [[ "$TOOL" == "Bash" ]]; then
   ( cd "$(git rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && exloom_sync_receipts "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" )
@@ -41,24 +42,6 @@ fi
 
 _tool_input() { exloom_tool_input "$HOOK_INPUT" "$1"; }
 
-# A reviewer recording its OWN verdict is the one write this hook permits, and
-# only from inside a reviewer subagent: a PreToolUse payload raised there carries
-# agent_type, which the authoring session's calls do not. The session still
-# cannot write its own approval, which is the property that makes a receipt
-# evidence. A reviewer naming an agent other than itself is denied too.
-_is_record_verdict_call() {
-  # The WHOLE command must be one invocation of this script with flag/value
-  # pairs - matched by shape, not by banning punctuation. A blocklist leaves
-  # the allow open to any single command that merely mentions the script, and
-  # the allow skips every check below it: `python3 -I -c ...record-verdict.sh...`
-  # writing a receipt directly would have been permitted.
-  #
-  # The path token may carry ${CLAUDE_PLUGIN_ROOT}, which is how the reviewer
-  # agents are told to call it, so $ { } are allowed THERE and nowhere else.
-  local c="$1"
-  [[ "$c" == *$'\n'* ]] && return 1
-  printf '%s' "$c" | grep -qE '^[[:space:]]*(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:\\-]*record-verdict[.]sh"?([[:space:]]+--[a-z-]+[[:space:]]+("[A-Za-z0-9._/:\\ -]+"|[A-Za-z0-9._/:\\-]+))*[[:space:]]*$'
-}
 _only_reads() {   # one plain read, stage or commit, optionally piped to head, tail or wc
   printf '%s' "$1" | grep -qE '^[[:space:]]*(cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit))([[:space:]][^;&|`$<>]*)?(\|[[:space:]]*(head|tail|wc)([[:space:]]+-[A-Za-z0-9]+)*([[:space:]]+[0-9]+)?[[:space:]]*)?$'
 }
@@ -83,26 +66,19 @@ _writes_remote_refs() {   # the command names remote-tracking refs and some part
 }
 if [[ "$TOOL" == "Bash" ]] && _runs_record_verdict "$(_tool_input command)"; then
   _CALLER="$(exloom_json_field "$HOOK_INPUT" agent_type)"
-  _CLAIMED="$(printf '%s' "$(_tool_input command)" \
-    | grep -oE -- '--agent[[:space:]]+[A-Za-z0-9-]+' | head -1 | awk '{print $2}')"
-  if _is_record_verdict_call "$(_tool_input command)"; then
-    case "$_CALLER" in
-      exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor)
-        [[ "exloom:${_CLAIMED}" == "$_CALLER" ]] && exit 0 ;;
-    esac
-  fi
   REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
   cd "$REPO_ROOT" 2>/dev/null || exit 0
-  exloom_gate_active || exit 0
-  printf '%s
-'     'exloom review gate: DENIED — only a reviewer subagent may record a verdict.'     ''     "Caller: ${_CALLER:-the authoring session}"     "Claimed: ${_CLAIMED:-none}"     ''     'record-verdict.sh is the reviewer own last action, and the receipt it writes is'     'the one piece of review evidence the authoring session does not author. Dispatch'     'the reviewer for real instead:'     '  exloom:l1-reviewer'     '  exloom:adversarial-reviewer | exloom:security-auditor' >&2
+  exloom_gate_active_anywhere || exit 0
+  printf '%s\n' 'exloom review gate: DENIED — no session or agent records a verdict by hand.' '' \
+    "Caller: ${_CALLER:-the authoring session}" '' \
+    'A reviewer returns its verdict to the exloom:run script, and a hook records it.' \
+    'Run /exloom, which starts that run.' >&2
   exit 2
 fi
 
 # Bare `.verdicts/` rather than the full `.claude/reviews/` prefix: an absolute
-# Windows path uses backslashes. `exloom-gate.enabled` is included because
-# deleting it disables every other hook.
-VERDICT_RE='\.verdicts([^A-Za-z0-9_-]|$)|\.git[/\\]+([^[:space:]]*[/\\]+)?exloom([^A-Za-z0-9_.-]|$)|\.claude[/\\]reviews[/\\].*\.state([^A-Za-z0-9]|$)|\.claude[/\\]+exloom-gate'
+# Windows path uses backslashes.
+VERDICT_RE='\.verdicts([^A-Za-z0-9_-]|$)|\.git[/\\]+([^[:space:]]*[/\\]+)?exloom([^A-Za-z0-9_.-]|$)|\.claude[/\\]reviews[/\\].*\.state([^A-Za-z0-9]|$)'
 
 # A patch names its targets inside the file, not on the command line.
 _patch_writes_receipts() {
@@ -141,7 +117,7 @@ case "$TOOL" in
     # position and the path must be named: a search whose pattern happens to be
     # `rm` is read-only, and a bare-verb heuristic denies any command line that
     # removes an unrelated file first.
-    if printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input'; then
+    if printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input' && ! _only_reads "$RAW_CMD"; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq 'record-tests[.]sh' \
          && ! _only_reads "$RAW_CMD" \
@@ -194,7 +170,7 @@ esac
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 [[ -n "$REPO_ROOT" ]] || exit 0
 cd "$REPO_ROOT" || exit 0
-exloom_gate_active || exit 0
+exloom_gate_active_anywhere || exit 0
 
 printf '%s\n' \
   'exloom review gate: DENIED — cannot write a reviewer verdict receipt by hand.' \

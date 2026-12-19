@@ -56,11 +56,9 @@ side can read it, and until one exists, that side is unguarded.
   does not fix does not prove the system stays coherent *while* traffic is split
   across both paths. That is a property of a running deployment; only a staged
   rollout with real traffic observation surfaces it.
-- **Code that lands after the adversarial pass.** Adversarial must approve
-  somewhere on the branch, not on the tip, so fix commits made after it are
-  never seen by it — and those are the commits most likely to touch the seam it
-  exists to catch. Deliberate: requiring it to re-approve every fix is what
-  makes a branch never converge. Still a real gap.
+- **A small fix after the adversarial pass.** The adversarial reviewer and the
+  security auditor read the branch again only when the commits made after their
+  review are themselves risky. A fix that is not is read by L1 alone.
 - **Security vulnerabilities in *unchanged* code.** The security review covers
   this change's security surface, not the pre-existing system. Audit the whole
   codebase separately.

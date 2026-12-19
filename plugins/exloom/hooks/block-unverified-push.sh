@@ -31,6 +31,7 @@ fi
 exloom_may_publish "$HOOK_INPUT" || exit 0
 # shellcheck source=/dev/null
 . "$SCRIPT_DIR/lib.sh"
+exloom_enter_job "$HOOK_INPUT"
 
 # ---------- which tool fired? ----------
 TOOL="$(exloom_json_field "$HOOK_INPUT" tool_name)"
@@ -116,14 +117,18 @@ Push each feature branch by its own name: git push origin <branch>"
 fi
 
 # ---------- validate each branch being pushed ----------
+LEGACY="$(exloom_legacy_options | tr '\n' ' ')"
 for br in "${VBRANCHES[@]}"; do
+  # Old option files are not read, so a repository that still has them is refused, never run on defaults.
+  if [[ -n "${LEGACY// /}" ]] && ! exloom_is_protected_branch "$br" && { exloom_gate_active "$br" || [[ " $LEGACY" == *" .claude/exloom-gate.enabled "* ]]; }; then
+    _exloom_block "push / open a PR for '$br'" "This repository still has option files from exloom 6, which exloom no longer reads: ${LEGACY}
+Run /exloom-setup: it moves them into .exloom.yml."
+    exit 2
+  fi
   exloom_gate_active "$br" || continue
   exloom_is_protected_branch "$br" && continue
   exloom_is_skip_branch "$br" && continue
 
-  # A committed floor turns the gate off below it. Capped at 2, ignored under
-  # Certified and strict, and never silent: the receipt names the tier, the
-  # floor, and who set it where, so a reader of the branch sees the skip.
   if [[ "$br" == "$CURRENT_BRANCH" ]]; then
     UNCOMMITTED="$(git status --porcelain -- ".claude/reviews/${br}.*" 2>/dev/null)"
     if [[ -n "$UNCOMMITTED" ]]; then

@@ -1,0 +1,165 @@
+export const meta = {
+  name: 'run',
+  description: 'exloom: plan, build, test, review and fix this branch until it is ready to push or a person has to decide',
+  whenToUse: 'Started by /exloom once the person has answered the start questions and approved the spec. Do not start it directly.',
+  phases: [{ title: 'Plan' }, { title: 'Build' }, { title: 'Tests' }, { title: 'Review' }, { title: 'Fix' }, { title: 'Report' }],
+}
+
+const str = { type: 'string' }
+const obj = (properties, required) => ({ type: 'object', properties, required })
+const NEXT = obj({
+  step: str, branch: str, head: str, base: str, root: str, folder: str, spec: str, plan: str, task: str, task_title: str,
+  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, docs: str,
+  reviewers: { type: 'array', items: obj({ agent: str, mode: str, from: str }, ['agent', 'mode']) },
+  findings: { type: 'array', items: obj({ agent: str, cite: str, severity: str, reason: str }, ['cite', 'reason']) },
+}, ['step'])
+const TESTS = obj({ passed: { type: 'boolean' }, exit_code: { type: 'integer' }, output: str }, ['passed'])
+const COMMIT = obj({ committed: { type: 'boolean' }, note: str, step: str, head: str, status: str, summary: str }, ['committed'])
+const BUILT = obj({ task: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, commit: str, recorded: { type: 'boolean' } }, ['status', 'note'])
+const PLANNED = obj({ plan: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, recorded: { type: 'boolean' } }, ['plan', 'status', 'note'])
+const DONE = obj({ status: { type: 'string', enum: ['done', 'blocked'] }, note: str }, ['status', 'note'])
+const VERDICT = obj({
+  verdict: { type: 'string', enum: ['APPROVED', 'REJECTED'] }, round_needed: { type: 'string', enum: ['YES', 'NO'] },
+  head: str, mode: { type: 'string', enum: ['full', 'verify'] }, from: str, task: str,
+  findings: { type: 'array', items: obj({
+    severity: { type: 'string', enum: ['HIGH', 'MED', 'LOW'] }, scope: { type: 'string', enum: ['IN-SCOPE', 'PRE-EXISTING', 'ADDRESSED'] },
+    cite: str, reason: str }, ['severity', 'scope', 'cite', 'reason']) },
+  report: str, recorded: { type: 'boolean' }, note: str,
+}, ['verdict', 'round_needed', 'head', 'mode', 'findings'])
+
+const PERSON = ['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'accept', 'accept-unproved', 'blocked']
+const NOBODY = 'Nobody is there to answer a question: never ask one. '
+const folder = args && typeof args === 'object' && typeof args.folder === 'string' ? args.folder : ''
+const where = folder ? `\n\nThis job works in its own folder, ${folder}: a fresh checkout of the branch, where nothing is installed yet. Every command you run starts there. Install the project's dependencies before the first command that needs them.` : ''
+const work = (prompt, opts) => agent(prompt + where, opts)
+const next = () => agent('Return the structured output with step "pending".', { agentType: 'exloom:step-next', schema: NEXT, label: 'next step', effort: 'low' })
+const tests = () => agent('Return the structured output with passed false.', { agentType: 'exloom:step-tests', schema: TESTS, label: 'tests', phase: 'Tests', effort: 'low' })
+const commit = (phase) => agent('Return the structured output with committed false.', { agentType: 'exloom:step-commit', schema: COMMIT, label: 'commit records', phase, effort: 'low' })
+const lines = (fs) => fs.map(f => `- ${f.cite}: ${f.reason}`).join('\n')
+const blocking = (v) => ((v && v.findings) || []).filter(f => f.scope === 'IN-SCOPE' && f.severity !== 'LOW')
+const stop = (status, n, reason) => ({ status, step: n ? n.step : '', branch: n ? n.branch : '', folder, reason: reason || (n && n.reason) || '' })
+
+function reviewPrompt(n, r, known) {
+  if (r.mode === 'verify') {
+    const prev = n.findings.filter(f => f.agent === r.agent)
+    return `Verify fixes on branch ${n.branch}. Fix range: ${r.from}..${n.head}\nPrevious findings:\n${prev.length ? lines(prev) : 'none'}\n\nReturn every previous finding with its cite exactly as written above, even when the line has moved, with scope ADDRESSED or IN-SCOPE.\nReturn head ${n.head}, mode verify, from ${r.from}.`
+  }
+  let p = `Review branch ${n.branch} at ${n.head}. Diff: git diff ${n.base}...${n.head}\n`
+  if (n.spec && n.spec !== 'none') p += `Spec: ${n.spec}\n`
+  if (known.length) p += `\nL1 already reported and these are being handled, so do not re-report them:\n${lines(known)}\n`
+  return p + `\nReturn head ${n.head}, mode full.`
+}
+const review = (n, r, known) => work(reviewPrompt(n, r, known), { agentType: `exloom:${r.agent}`, schema: VERDICT, label: `${r.agent} (${r.mode})`, phase: 'Review' })
+
+async function buildTask(n) {
+  const what = n.task
+    ? `Execute task ${n.task}${n.task_title ? ` (${n.task_title})` : ''} of the plan ${n.plan} on branch ${n.branch}. Spec: ${n.spec}.`
+    : `Make the change that ${n.spec && n.spec !== 'none' ? `the spec ${n.spec} describes` : `the checklist .claude/reviews/${n.branch}.md describes`} on branch ${n.branch}, with its tests, and commit it.`
+  const b = await work(`${what}\nReturn task "${n.task}".`, { agentType: 'exloom:builder', schema: BUILT, label: n.task ? `task ${n.task}` : 'build', phase: 'Build' })
+  if (!b || b.status !== 'done') return stop('person', n, `task ${n.task || ''} is blocked: ${b ? b.note : 'the builder did not finish'}`)
+  if (!n.task || !n.task_review) return null
+  let v = await work(`Review task ${n.task} of ${n.plan}. Diff: git diff ${n.head}..${b.commit}\n\nReturn head ${b.commit}, mode full, task "${n.task}".`,
+    { agentType: 'exloom:l1-reviewer', schema: VERDICT, label: `l1-reviewer task ${n.task}`, phase: 'Review' })
+  for (let round = 1; v && v.verdict === 'REJECTED' && round <= 2; round++) {
+    const from = v.head
+    await work(`Fix these review findings on branch ${n.branch}, round ${round}. Findings, verbatim:\n${lines(blocking(v))}\nRulings that allow more than a minimal fix:\nnone`,
+      { agentType: 'exloom:fixer', label: `fix task ${n.task}, round ${round}`, phase: 'Fix' })
+    v = await work(`Verify fixes for task ${n.task} on branch ${n.branch}. Fix range: ${from}..HEAD\nPrevious findings:\n${lines(blocking(v))}\n\nReturn head as the commit git rev-parse HEAD prints, mode verify, from ${from}, task "${n.task}".`,
+      { agentType: 'exloom:l1-reviewer', schema: VERDICT, label: `l1-reviewer task ${n.task} (verify)`, phase: 'Review' })
+  }
+  return null
+}
+
+const planRules = (typeof args === 'string' ? args : (args && typeof args.plan_rules === 'string' ? args.plan_rules : '')).slice(0, 4000).trim()
+let docsTried = false
+let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, fixedAt = '', fixerSaid = ''
+for (let i = 0; i < 120; i++) {
+  const n = await next()
+  if (n && folder && n.folder !== folder) return stop('stuck', n, `this run was started for the folder ${folder} but its steps are read from ${n.folder || 'the session folder'}; run /exloom again`)
+  if (!n || !n.step || n.step === 'pending') return stop('stuck', n, 'exloom could not read the next step; run /exloom to see why')
+  const key = `${n.step}|${n.head}|${n.task || ''}|${n.round || 0}`
+  repeats = key === last ? repeats + 1 : 0; last = key
+  if (repeats >= 2) return stop('stuck', n, `the step "${n.step}" did not move the branch forward: ${n.reason}`)
+  if (PERSON.includes(n.step)) return { ...stop('person', n), findings: n.findings || [] }
+
+  if (n.step === 'commit') { await commit('Report'); continue }
+  if (n.step === 'commit-work') {
+    phase('Build')
+    await work(`Commit the uncommitted changes on branch ${n.branch} that are outside .claude/reviews, staging files by name, with a message that says what they are. Leave scratch and build folders uncommitted. ${NOBODY}`, { schema: DONE, label: 'commit work', phase: 'Build', effort: 'low' })
+    continue
+  }
+  if (n.step === 'plan') {
+    phase('Plan')
+    const p = await work(`Write the plan for the spec ${n.spec} on branch ${n.branch}.${planRules ? `\nRules for this plan, from the person or the skill that called exloom:\n${planRules}` : ''}`, { agentType: 'exloom:planner', schema: PLANNED, label: 'plan', phase: 'Plan' })
+    if (!p || p.status !== 'done' || !p.recorded) return stop('person', n, `no plan was recorded: ${p ? p.note : 'the planner did not finish'}`)
+    continue
+  }
+  if (n.step === 'build') {
+    phase('Build')
+    const halted = await buildTask(n)
+    if (halted) return halted
+    continue
+  }
+  if (n.step === 'tests') {
+    phase('Tests')
+    const t = await tests()
+    if (t && t.passed) { failedTests = 0; continue }
+    if (++failedTests > 3) return stop('person', n, `the pinned tests still fail after three attempts:\n${t ? t.output : ''}`)
+    const b = await work(`The pinned test command failed on branch ${n.branch}. Its output ends:\n${t ? t.output : '(none)'}\n\nFind the cause, fix it and commit. If there are uncommitted changes, commit them first. Do not weaken or delete a test to make it pass.\nReturn task "".`,
+      { agentType: 'exloom:builder', schema: BUILT, label: 'fix failing tests', phase: 'Tests' })
+    if (!b || b.status !== 'done') return stop('person', n, `the pinned tests fail and could not be fixed: ${b ? b.note : ''}\n${t ? t.output : ''}`)
+    last = ''
+    continue
+  }
+  if (n.step === 'smoke') {
+    phase('Tests')
+    if (++failedSmoke > 3) return stop('person', n, 'the smoke test still fails after three attempts')
+    await work(`Load the skill exloom:smoke-test with the Skill tool and follow it for branch ${n.branch} (spec ${n.spec}). The recorder is ${n.root}/scripts/record-smoke.sh. ${NOBODY}If the smoke test fails, fix the cause in the code, commit, and say so.`, { schema: DONE, label: 'smoke test', phase: 'Tests' })
+    last = ''
+    continue
+  }
+  if (n.step === 'proof') {
+    phase('Tests')
+    await work(`Run exactly: bash "${n.root}/scripts/prove-change-is-tested.sh"\nIt writes its own record. Change no file and commit nothing. Return status done with the result line it printed.`, { schema: DONE, label: 'proof', phase: 'Tests', effort: 'low' })
+    continue
+  }
+  if (n.step === 'review') {
+    if (n.docs && !docsTried) {
+      docsTried = true
+      phase('Build')
+      await work(`The code on branch ${n.branch} changed but these reference docs did not:\n${n.docs}\nLoad the skill exloom:maintaining-reference-docs with the Skill tool and update what the change made untrue in them, then commit as "docs: <what changed>". If nothing in them is untrue, change nothing and say why in note.\nReturn task "".`,
+        { agentType: 'exloom:builder', schema: BUILT, label: 'reference docs', phase: 'Build' })
+      last = ''
+      continue
+    }
+    phase('Review')
+    const l1 = n.reviewers.find(r => r.agent === 'l1-reviewer')
+    const rest = n.reviewers.filter(r => r.agent !== 'l1-reviewer')
+    if (!l1 && !rest.length) return stop('stuck', n, `a review is needed but no reviewer has anything to read: ${n.reason}`)
+    const first = l1 ? await review(n, l1, []) : null
+    if (l1 && !first) return stop('stuck', n, 'l1-reviewer did not return a verdict')
+    if (first && !first.recorded) return stop('stuck', n, `the l1-reviewer verdict was not recorded: ${first.note || ''}`)
+    const known = first ? blocking(first) : []
+    await parallel(rest.map(r => () => review(n, r, r.mode === 'full' ? known : [])))
+    continue
+  }
+  if (n.step === 'fix') {
+    phase('Fix')
+    if (!n.findings.length) return stop('stuck', n, `a fix is needed but no open finding is recorded: ${n.reason}`)
+    if (fixedAt === n.head) return { ...stop('stuck', n, `the fixer changed nothing for a finding the reviewer still holds open. The fixer said:\n${fixerSaid}`), findings: n.findings }
+    fixedAt = n.head
+    fixerSaid = await work(`Fix these review findings on branch ${n.branch}, round ${n.round}. Findings, verbatim:\n${lines(n.findings)}\nRulings that allow more than a minimal fix:\nnone`,
+      { agentType: 'exloom:fixer', label: `fix, round ${n.round}`, phase: 'Fix', ...(n.round >= 3 ? { model: 'opus' } : {}) })
+    fixerSaid = String(fixerSaid || '').slice(0, 1500)
+    last = ''
+    continue
+  }
+  if (n.step === 'push') {
+    phase('Report')
+    const c = await commit('Report')
+    if (c && c.step && c.step !== 'push') { last = ''; continue }
+    return { status: 'ready', step: 'push', branch: n.branch, folder, reason: '', summary: c ? c.summary : '', line: c ? c.status : '' }
+  }
+  return stop('stuck', n, `exloom:run has no rule for the step "${n.step}"`)
+}
+return { status: 'stuck', step: '', branch: '', folder, reason: 'the run reached its step limit' }

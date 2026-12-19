@@ -35,22 +35,32 @@
         ]
       },
       {
-        "matcher": "Task|Agent",
+        "matcher": "Workflow",
         "hooks": [
           {
             "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/record-reviewer-verdict.sh"
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/run-registry.sh"
           }
         ]
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "Task|Agent",
+        "matcher": "StructuredOutput",
         "hooks": [
           {
             "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard-reviewer-dispatch.sh"
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/run-step.sh",
+            "timeout": 3900
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/place-job.sh"
           }
         ]
       },
@@ -87,15 +97,6 @@
           {
             "type": "command",
             "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard-reviewer-shell.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "SendMessage",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard-reviewer-message.sh"
           }
         ]
       }
