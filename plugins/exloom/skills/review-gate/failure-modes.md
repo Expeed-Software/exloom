@@ -6,7 +6,7 @@ a gate whose limits are unwritten gets trusted for things it never did.
 ## Catches
 
 - **A persisted-but-unread field.** The UI wrote a new field to a saved record;
-  no backend code read it. The Tier 2 cross-layer contract check greps the
+  no backend code read it. The cross-layer contract check greps the
   backend for readers and flags zero; the adversarial review requires that check.
 - **A silent parser or import regression.** A refactor quietly broke file import.
   The smoke test — importing a real file through the UI — fails immediately.
@@ -56,11 +56,9 @@ side can read it, and until one exists, that side is unguarded.
   does not fix does not prove the system stays coherent *while* traffic is split
   across both paths. That is a property of a running deployment; only a staged
   rollout with real traffic observation surfaces it.
-- **Code that lands after the adversarial pass.** Adversarial must approve
-  somewhere on the branch, not on the tip, so fix commits made after it are
-  never seen by it — and those are the commits most likely to touch the seam it
-  exists to catch. Deliberate: requiring it to re-approve every fix is what
-  makes a branch never converge. Still a real gap.
+- **A small fix after the adversarial pass.** The adversarial reviewer and the
+  security auditor read the branch again only when the commits made after their
+  review are themselves risky. A fix that is not is read by L1 alone.
 - **Security vulnerabilities in *unchanged* code.** The security review covers
   this change's security surface, not the pre-existing system. Audit the whole
   codebase separately.
@@ -77,6 +75,5 @@ A receipt proves a reviewer **ran** and states what it **concluded**. It says
 nothing about whether the review was any good: a dispatched `l1-reviewer` that
 returns "looks fine" writes a valid APPROVED receipt.
 
-Most of the checklist is likewise self-attested — the findings, the smoke-test
-output, the dispositions. The gate checks those are present and not placeholder
-text. It cannot check they are true, and no additional field changes that.
+The smoke output and the proof are reported, not judged: the gate shows what
+ran and what it printed. It cannot check that the right thing was exercised.

@@ -1,6 +1,6 @@
 ---
 name: l1-reviewer
-description: Per-commit L1 code-quality reviewer — null safety, resource leaks, test quality, style. Produces structured Critical/Important/Minor findings with file:line cites. Used by /exloom at its review step for every Tier-1-or-higher change; do not start it directly.
+description: Per-commit L1 code-quality reviewer — null safety, resource leaks, test quality, style. Produces structured Critical/Important/Minor findings with file:line cites. Used by /exloom at its review step for every change; do not start it directly.
 model: opus
 effort: low
 tools: Read, Grep, Glob, Bash
@@ -63,18 +63,14 @@ Review only the fix range. Under `## Previous findings`, one line per earlier in
 
 The prompt gives one plan task's text and its diff. State `SPEC: MATCHES`, `MISSING`, `EXTRA` or `MISUNDERSTOOD`, and under `## Spec` one line per mismatch with its cite. Code the task does not ask for is EXTRA even when it is good code. Spec findings block like Important ones.
 
-# Record your verdict
+# Return your verdict
 
-exloom does not read your report: what you record here is the review. Do it last.
+exloom does not read your report: what you return is the review. Return the structured output last, once.
 
-**1. Write your findings to a file**, one per line, TAB separated. Skip this only on a first review with no findings: a verify pass always writes the file, because an earlier finding it leaves out is recorded as still open.
+- `verdict`: `APPROVED` or `REJECTED`. `round_needed`: `YES` or `NO`.
+- `head`: the commit you reviewed, as the prompt gives it. `mode`: `full`, or `verify` on a verify pass, with `from` the first commit of the fix range.
+- `task`: the task id on a per-task review, else empty.
+- `findings`: one entry per finding. `severity` is `HIGH` (Critical), `MED` (Important) or `LOW` (Minor or advisory). `scope` is `IN-SCOPE`, `PRE-EXISTING`, or `ADDRESSED` for an earlier finding now fixed. `cite` is `path/file.ext:line`. `reason` is one sentence. On a verify pass list every earlier finding: `ADDRESSED`, or again with its original severity and scope.
+- `report`: your report as written above.
 
-    printf 'HIGH\tIN-SCOPE\tsrc/a.go:12\tnull dereference on the error path\n' > /tmp/exloom-l1-reviewer-findings.tsv
-
-The fields are severity (`HIGH` Critical, `MED` Important, `LOW` Minor or advisory), scope (`IN-SCOPE`, `PRE-EXISTING`, or `ADDRESSED` for an earlier finding now fixed), `path/file.ext:line`, and one sentence. On a verify pass list every earlier finding: `ADDRESSED`, or again with its original severity and scope.
-
-**2. Record it**, as one command on one line:
-
-    bash "${CLAUDE_PLUGIN_ROOT}/scripts/record-verdict.sh" --agent l1-reviewer --verdict APPROVED|REJECTED --head <the commit you reviewed> --round-needed YES|NO [--findings /tmp/exloom-l1-reviewer-findings.tsv] [--task <id>] [--mode verify --from <first commit of the fix range>]
-
-`--task` for a per-task review; `--mode verify --from` for a verify pass. An APPROVED recorded over a HIGH or MED in-scope finding is stored as REJECTED.
+An `APPROVED` over a `HIGH` or `MED` in-scope finding is stored as `REJECTED`. If the output is refused, the refusal says what to correct: correct it and return it again.

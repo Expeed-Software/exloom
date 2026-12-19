@@ -7,12 +7,8 @@
 #
 # If they still pass, the tests do not test the change.
 #
-# NOT A SANDBOX. Everything runs in a throwaway `git worktree`, so your working
-# tree is never modified — that is ALL it protects. A worktree isolates git
-# state, not the process: `eval "$TESTCMD"` runs with your full filesystem,
-# network and credential access, and $TESTCMD may come from a committed
-# `.claude/exloom-test-command`. Only run this on a branch you would already be
-# willing to run `npm test` on.
+# NOT A SANDBOX. It runs in a throwaway `git worktree`, which protects your working tree and
+# nothing else: the test command runs with your full filesystem, network and credential access.
 #
 # Usage:
 #   bash prove-change-is-tested.sh [--base <ref>] [--cmd "<test command>"]
@@ -21,16 +17,8 @@
 #           default branch, else HEAD~1)
 #   --cmd   the test command (default: auto-detected, see below)
 #
-# Repo config, all committed:
-#   .claude/exloom-test-command      the test command, pinned
-#   .claude/exloom-test-report       where the runner writes JUnit XML, as a path
-#                                    glob relative to the repo root (e.g.
-#                                    build/test-results/**). Only needed when the
-#                                    reports are somewhere unconventional; the
-#                                    usual locations are found without it.
-#   .claude/exloom-mutation-command  proves a purely additive change, which the
-#                                    three-run proof cannot. Must exit 0 when your
-#                                    mutation threshold is met.
+# Repository options, in .exloom.yml: test_command, and under proof: test_report, test_select,
+# test_patterns, not_testable_patterns, mutation_command.
 #
 # Three results, and they are not the same claim:
 #
@@ -82,6 +70,7 @@ cd "$ROOT" || exit 2
 # test class under review does not exist there at all, the control run reports
 # "No tests found", and the proof is VOID with a message that blames the test
 # filter instead.
+[[ -n "$BASE" ]] || BASE="$(exloom_fork_point HEAD 2>/dev/null || true)"
 if [[ -z "$BASE" ]]; then
   _best=""; _best_dist=""
   for r in origin/main origin/master origin/dev origin/develop \
@@ -104,7 +93,7 @@ BASE="$(git rev-parse --verify --quiet "${BASE}^{commit}" 2>/dev/null || true)"
 [[ -n "$BASE" ]] || { echo "--base does not resolve to a commit in this repo" >&2; exit 2; }
 
 # ---------- classify the diff ----------
-CHANGED="$(git diff --name-only "$BASE" -- . 2>/dev/null; git diff --name-only --cached "$BASE" -- . 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null)"
+CHANGED="$(git diff --no-ext-diff --no-textconv --name-only "$BASE" -- . 2>/dev/null; git diff --no-ext-diff --no-textconv --name-only --cached "$BASE" -- . 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null)"
 CHANGED="$(printf '%s\n' "$CHANGED" | sed '/^$/d' | sort -u)"
 [[ -n "$CHANGED" ]] || { echo "no changes against ${BASE:0:12}" >&2; exit 2; }
 
@@ -123,16 +112,12 @@ is_test() {
     test-*.sh|*/test-*.sh|*.bats|*_test.dart) return 0 ;;
     *Test.cs|*Tests.cs|*.*Tests/*|*.Test/*) return 0 ;;
   esac
-  # A repo adds its own globs, one per line, in a COMMITTED file.
   local pat
-  if [[ -f .claude/exloom-test-patterns ]] && git ls-files --error-unmatch .claude/exloom-test-patterns >/dev/null 2>&1; then
-    while IFS= read -r pat; do
-      pat="${pat%$'\r'}"
-      [[ -z "$pat" || "$pat" == \#* ]] && continue
-      # shellcheck disable=SC2254
-      case "$1" in $pat) return 0 ;; esac
-    done < .claude/exloom-test-patterns
-  fi
+  while IFS= read -r pat; do
+    [[ -z "$pat" ]] && continue
+    # shellcheck disable=SC2254
+    case "$1" in $pat) return 0 ;; esac
+  done < <(exloom_opt proof.test_patterns "${BASE:-HEAD}" 2>/dev/null)
   return 1
 }
 
@@ -222,7 +207,7 @@ out("unknown")
 # the change, so it is selected nowhere.
 _selected_tests() {   # _selected_tests <base|head>
   local side="${1:-head}" status old new
-  git diff --find-renames --name-status "$BASE" HEAD 2>/dev/null \
+  git diff --no-ext-diff --no-textconv --find-renames --name-status "$BASE" HEAD 2>/dev/null \
   | while IFS=$'\t' read -r status old new; do
       case "$status" in
         R*) [[ "$side" == base ]] && { is_test "$old" && printf '%s\n' "$old"; } \
@@ -314,16 +299,13 @@ _narrow_cmd() {   # _narrow_cmd <adapter> <paths…>
   esac
 }
 
-# Everything the runner wrote that a machine can read, in one file. A committed
-# .claude/exloom-test-report wins, because the repo knows where its runner puts
-# reports better than any guess here.
+# Everything the runner wrote that a machine can read, in one file. The repository's own
+# proof.test_report wins: it knows where its runner puts reports.
 _report_blob() {   # _report_blob <adapter> <stdout-file>
   local a="$1" out="$2" blob="$WT/.exloom-report" declared=""
   : > "$blob" 2>/dev/null || { printf ''; return 0; }
-  declared="$(head -1 .claude/exloom-test-report 2>/dev/null | tr -d '\r')"
-  if [[ -n "$declared" ]] && git ls-files --error-unmatch .claude/exloom-test-report >/dev/null 2>&1; then
-    cat "$WT/$declared" >> "$blob" 2>/dev/null
-  fi
+  declared="$(exloom_opt proof.test_report HEAD 2>/dev/null | head -1)"
+  [[ -n "$declared" ]] && cat "$WT/$declared" >> "$blob" 2>/dev/null
   case "$a" in
     gradle)  find "$WT" -path '*/test-results/*' -name '*.xml' -exec cat {} + >> "$blob" 2>/dev/null ;;
     maven)   find "$WT" -path '*/surefire-reports/*' -name '*.xml' -exec cat {} + >> "$blob" 2>/dev/null ;;
@@ -335,17 +317,6 @@ _report_blob() {   # _report_blob <adapter> <stdout-file>
   [[ -s "$blob" ]] && printf '%s' "$blob" || printf ''
 }
 
-# Certified says a narrow proof is not enough, and strict mode puts every branch
-# on Certified. Both are honoured only when committed.
-_wide_lane() {
-  local v=""
-  if [[ -f .claude/exloom-strict ]] && git ls-files --error-unmatch .claude/exloom-strict >/dev/null 2>&1; then return 0; fi
-  if [[ -f .claude/exloom-lane ]] && git ls-files --error-unmatch .claude/exloom-lane >/dev/null 2>&1; then
-    v="$(head -1 .claude/exloom-lane 2>/dev/null | tr -d '\r' | tr '[:upper:]' '[:lower:]')"
-  fi
-  [[ "$v" == certified ]]
-}
-
 # Styles, assets, lockfiles, dependency manifests and config: nothing a test can notice.
 not_testable() {
   case "${1##*/}" in
@@ -353,14 +324,11 @@ not_testable() {
     package.json|package-lock.json|pnpm-lock.yaml|*.lock|go.sum|pom.xml|*.csproj|pubspec.yaml|*.yml|*.yaml|*.json) return 0 ;;
   esac
   local pat
-  if [[ -f .claude/exloom-not-testable-patterns ]] && git ls-files --error-unmatch .claude/exloom-not-testable-patterns >/dev/null 2>&1; then
-    while IFS= read -r pat; do
-      pat="${pat%$'\r'}"
-      [[ -z "$pat" || "$pat" == \#* ]] && continue
-      # shellcheck disable=SC2254
-      case "$1" in $pat) return 0 ;; esac
-    done < .claude/exloom-not-testable-patterns
-  fi
+  while IFS= read -r pat; do
+    [[ -z "$pat" ]] && continue
+    # shellcheck disable=SC2254
+    case "$1" in $pat) return 0 ;; esac
+  done < <(exloom_opt proof.not_testable_patterns "${BASE:-HEAD}" 2>/dev/null)
   return 1
 }
 
@@ -402,20 +370,9 @@ if [[ $_all_not_testable -eq 1 ]]; then
 fi
 
 # ---------- test command ----------
-# A repo may pin its own, which is always better than detection.
-# Must be TRACKED: this value is `eval`d with full filesystem and credential
-# access, so an untracked file is arbitrary code execution that appears in no
-# diff and no PR. Same rule as exloom-protected-branches / exloom-skip-branches.
-if [[ -z "$TESTCMD" && -f ".claude/exloom-test-command" ]]; then
-  if git ls-files --error-unmatch ".claude/exloom-test-command" >/dev/null 2>&1; then
-    TESTCMD="$(head -1 .claude/exloom-test-command | tr -d '\r')"
-  else
-    echo "exloom: ignoring UNTRACKED .claude/exloom-test-command — this value is eval'd," >&2
-    echo "        so it must be committed to be honoured. Run:" >&2
-    echo "          git add .claude/exloom-test-command && git commit -m 'chore: pin exloom test command'" >&2
-    echo "        or pass the command explicitly with --cmd." >&2
-  fi
-fi
+# The committed command only: it is eval'd with full filesystem and credential access, so an
+# uncommitted one would be code that runs and appears in no diff.
+[[ -z "$TESTCMD" ]] && TESTCMD="$(exloom_test_command HEAD)"
 if [[ -z "$TESTCMD" ]]; then
   # `--rerun-tasks` / `--force` are deliberate: a cached "BUILD SUCCESSFUL" is the
   # exact failure this check exists to expose, so never let the build skip work.
@@ -432,17 +389,17 @@ if [[ -z "$TESTCMD" ]]; then
     elif [[ ${#_sln[@]} -eq 0 && ${#_proj[@]} -eq 1 ]]; then TESTCMD="dotnet test ${_proj[0]}"
     elif [[ $(( ${#_sln[@]} + ${#_proj[@]} )) -gt 1 ]]; then
       # Plain `dotnet test` fails here with "multiple project/solution files".
-      echo "more than one .NET solution or project at the root — commit the one to test in .claude/exloom-test-command" >&2
+      echo "more than one .NET solution or project at the root — pin the one to test as test_command in .exloom.yml" >&2
       exit 2
     fi
   fi
 fi
 [[ -n "$TESTCMD" ]] || {
-  echo "no test command detected — pass --cmd or commit .claude/exloom-test-command" >&2; exit 2; }
+  echo "no test command detected — pass --cmd or pin test_command in .exloom.yml" >&2; exit 2; }
 
 NNB=0
 if [[ -z "$TST" ]]; then
-  if ! git diff --quiet HEAD -- . ':(exclude).claude' 2>/dev/null \
+  if ! git diff --no-ext-diff --no-textconv --quiet HEAD -- . ':(exclude).claude' 2>/dev/null \
      || [[ -n "$(git ls-files --others --exclude-standard -- . ':(exclude).claude' 2>/dev/null)" ]]; then
     echo "no test changed: commit the change first, then re-run, so the suite runs on what ships." >&2
     exit 2
@@ -463,7 +420,7 @@ echo "command: $TESTCMD"
 ADAPTER="$(_adapter)"
 SELECTION=""; SELECTION_SOURCE="fallback"; CLASSIFICATION="fallback"; RUN1_STATE="pass"
 CMD_BASE="$TESTCMD"; CMD_HEAD="$TESTCMD"
-if ! _wide_lane; then
+{
   _sel_head="$(_selected_tests head)"; _sel_base="$(_selected_tests base)"
   _named=0
   if [[ -z "$TST" ]]; then
@@ -471,16 +428,13 @@ if ! _wide_lane; then
     [[ -n "$_sel_head" ]] && _named=1
   fi
   _tmpl=""
-  if [[ -f .claude/exloom-test-select ]] && git ls-files --error-unmatch .claude/exloom-test-select >/dev/null 2>&1; then
-    _tmpl="$(head -1 .claude/exloom-test-select 2>/dev/null | tr -d '
-')"
-  fi
+  _tmpl="$(exloom_opt proof.test_select HEAD 2>/dev/null | head -1)"
   if [[ -n "$_tmpl" && "$_tmpl" == *"{tests}"* && -n "$_sel_head" ]]; then
     CMD_HEAD="${_tmpl//\{tests\}/$(printf '%s' "$_sel_head" | tr '
 ' ' ')}"
     [[ -n "$_sel_base" ]] && CMD_BASE="${_tmpl//\{tests\}/$(printf '%s' "$_sel_base" | tr '
 ' ' ')}"
-    SELECTION_SOURCE="exloom-test-select"
+    SELECTION_SOURCE="proof.test_select"
   elif [[ -n "$_sel_head" ]]; then
     _nh="$(_narrow_cmd "$ADAPTER" $_sel_head)"
     if [[ -n "$_nh" ]]; then
@@ -494,7 +448,7 @@ if ! _wide_lane; then
   [[ $_named -eq 1 && "$SELECTION_SOURCE" != fallback ]] && SELECTION_SOURCE="name"
   [[ "$SELECTION_SOURCE" != fallback && -z "$CMD_BASE" ]] && RUN1_STATE="n/a"
   [[ "$SELECTION_SOURCE" != fallback ]] && echo "selection: ${SELECTION:-none} (${SELECTION_SOURCE})"
-fi
+}
 
 # ---------- write the receipt ----------
 # Into the SAME protected directory as reviewer receipts, for the same reason:
@@ -512,7 +466,7 @@ fi
 # Only passing cases count.
 _criteria_from_reports() {   # _criteria_from_reports <worktree>
   local wt="$1" glob="" reports=""
-  glob="$(head -1 .claude/exloom-test-report 2>/dev/null | tr -d '\r[:space:]')"
+  glob="$(exloom_opt proof.test_report HEAD 2>/dev/null | head -1 | tr -d '[:space:]')"
   if [[ -n "$glob" ]]; then
     reports="$(cd "$wt" 2>/dev/null && find . -path "./$glob" -name '*.xml' 2>/dev/null)"
   fi
@@ -591,8 +545,7 @@ _receipt() {
   head="$(git rev-parse HEAD 2>/dev/null)" || return 0
   vdir=".claude/reviews/${branch}.verdicts"
   mkdir -p "$vdir" 2>/dev/null || return 0
-  local cmdhash="none"
-  [[ -f ".claude/exloom-test-command" ]] && cmdhash="$(git hash-object .claude/exloom-test-command 2>/dev/null || echo none)"
+  local cmdhash; cmdhash="$(exloom_test_command_id HEAD)"; cmdhash="${cmdhash:-none}"
   printf '{"check":"change-is-tested","result":"%s","method":"%s","base":"%s","head":"%s","cmd":"%s","cmd_hash":"%s","criteria":"%s","matrix":"%s","selection":"%s","selection_source":"%s","run1":"%s","classification":"%s","at":"%s"}\n' \
     "$result" "$method" "$BASE" "$head" \
     "$(printf '%s' "$TESTCMD" | tr -cd 'A-Za-z0-9 ._:/@=+-' | cut -c1-200)" \
@@ -664,8 +617,7 @@ if [[ -z "$TST" ]]; then
   elif [[ $tip_rc -eq 0 ]]; then
     _receipt NO_TEST_CHANGED "$_how"
     echo "NO_TEST_CHANGED — no test changed, and the suite passes at the tip."
-    echo "It passes the gate only as a refactor: ask the user, and record their reason under"
-    echo "'## Rulings' as  - Proof: refactor — <reason>. Otherwise add a test that fails without the change."
+    echo "Nothing shows a test catches this change. If it is not a refactor, add a test that fails without it."
     exit 0
   fi
   _receipt NOT_PROVED "$_how"
@@ -711,14 +663,14 @@ if [[ $base_rc -ne 0 ]]; then
   if grep -qiE 'No tests found for given includes|no tests (were )?found|matched no tests|ERROR: not found: |No test files found|no tests ran' \
        "$WT/.base-out" 2>/dev/null; then
     echo "The command's test FILTER matched nothing at the base commit — see below."
-    echo "A pinned .claude/exloom-test-command that names specific test classes is"
+    echo "A pinned test_command that names specific test classes is"
     echo "branch-specific: classes another branch added do not exist here, so the"
     echo "control run selects nothing and fails. Pin a command that is valid at any"
     echo "base, or pass this branch's own with --cmd."
   else
     echo "Most common cause: the throwaway worktree has no gitignored dependencies"
     echo "(node_modules/, .venv/, vendor/, target/). Install them there, pin a"
-    echo "self-contained command in .claude/exloom-test-command, or run this from a"
+    echo "self-contained test_command in .exloom.yml, or run this from a"
     echo "checkout where the suite passes."
   fi
   echo
@@ -855,7 +807,7 @@ if [[ "$RUN2_VERDICT" == error ]]; then
   echo "  1. A fixture, config or plugin your tests load is missing at the base"
   echo "     commit. Commit it, or make the test provide it."
   echo "  2. The runner crashed. The last 25 lines below name what it could not do."
-  echo "  3. If the change is purely additive, pin .claude/exloom-mutation-command;"
+  echo "  3. If the change is purely additive, pin proof.mutation_command in .exloom.yml;"
   echo "     mutation asks the same question without needing the code to be absent."
   echo
   echo "command: $CMD_HEAD"
@@ -867,8 +819,8 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && grep -qiE 'cannot find symbol
   # compile at base. Mutation asks the same question without needing the code to
   # be absent. The contract is the EXIT CODE — the repo owns the tool and the
   # threshold, exloom does not parse reports.
-  MUTCMD="$(head -1 .claude/exloom-mutation-command 2>/dev/null | tr -d '\r')"
-  if [[ -n "$MUTCMD" ]] && git ls-files --error-unmatch .claude/exloom-mutation-command >/dev/null 2>&1; then
+  MUTCMD="$(exloom_opt proof.mutation_command HEAD 2>/dev/null | head -1)"
+  if [[ -n "$MUTCMD" ]]; then
     echo
     echo "The base run failed to BUILD, so the three-run proof cannot apply here."
     echo "Falling back to mutation, which does not need the code to be absent."
@@ -922,7 +874,7 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && grep -qiE 'cannot find symbol
   echo "  2. If the change is PURELY ADDITIVE — a new API, a new control — then"
   echo "     no such interface exists and this proof cannot apply, however the"
   echo "     test is written. Pin a mutation command in"
-  echo "     .claude/exloom-mutation-command (committed) that exits 0 when your"
+  echo "     proof.mutation_command in .exloom.yml (committed) that exits 0 when your"
   echo "     threshold is met, and re-run: PIT, Stryker, mutmut, go-mutesting."
   echo "     Mutation is slow, so it is a repo's choice and not a requirement."
   echo
@@ -984,7 +936,7 @@ echo
 echo "What clears it:"
 echo "  1. strengthen the assertions until a test fails without the change;"
 echo "  2. make the runner actually run them (not cached, UP-TO-DATE or filtered out) — check the tail below;"
-echo "  3. for purely additive code, commit a mutation command in .claude/exloom-mutation-command and re-run."
+echo "  3. for purely additive code, commit proof.mutation_command in .exloom.yml and re-run."
 echo
 echo "--- last 25 lines of the run ---"
 tail -25 "$WT/.exloom-out" 2>/dev/null

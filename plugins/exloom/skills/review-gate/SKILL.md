@@ -1,50 +1,49 @@
 ---
 name: review-gate
-description: Used by /exloom when closing work (done, ready, shipping, pushing, opening a PR); do not start it directly. Describes the tiered review gate that blocks a push until the evidence the tier requires is in `.claude/reviews/<branch>.md`.
+description: Used by /exloom when closing work (done, ready, shipping, pushing, opening a PR); do not start it directly. Describes the push gate and the three guarantees it checks.
 ---
 
 # Review Gate
 
-When the gate is on, a `PreToolUse` hook blocks `git push` and PR creation (shell and GitHub MCP) until the tier's evidence is in `.claude/reviews/<branch>.md`. That is the only gate: nothing blocks a completion claim, freezes the working tree, or gates a source edit.
+When exloom is on, a `PreToolUse` hook blocks `git push` and PR creation (shell and GitHub MCP) until three guarantees hold for the branch. That is the only gate: nothing blocks a completion claim, freezes the working tree, or gates a source edit.
 
-Matching is text-based and binds this session only. A benign command containing `git push` may be over-blocked: rephrase it. See [failure-modes.md](failure-modes.md) and [rationale.md](rationale.md).
+Matching is text-based and binds this session only. exloom judges a push before it runs, so the push must be the whole command: `git push origin <branch>`, and `gh pr create --head <branch> --title … --body …` with literal text. Anything else that holds a push — a `cd` or a commit in front, a second command after, a variable, a command that only mentions one — is refused; a commit whose message mentions a push is not. See [failure-modes.md](failure-modes.md) and [rationale.md](rationale.md).
 
-Only `l1-reviewer` must cover the commit you ship; adversarial and security need only have approved somewhere on the branch. If you are enforcing something exloom does not ask for, stop.
+## The three guarantees
 
-## Tier — derived from the diff, never declared or lowered
+| | Guarantee | Met by | A person may accept instead |
+|---|---|---|---|
+| G1 | A person approved the spec | their click on `Approve spec <path>?`, for the spec as it is now | no: a quick fix, bug fix or change to existing code needs none |
+| G2 | The final code was reviewed | every required reviewer's APPROVED, recorded by the run's hook; `l1-reviewer`'s must cover the pushed code, the others the risky code | yes: one click per open finding |
+| G3 | The tests pass | `record-tests.sh` running the pinned command on the pushed code, exit 0; or the repository hands tests to CI (`ci` in `.exloom.yml`) | only "no test is proved to catch this risky change", by click |
 
-| Change | Tier | Required |
-|---|---|---|
-| Docs, typo or comment only | 0 | L1 review |
-| <5 files, one module, no UI/API/DB change | 1 | L1 + smoke test + proof |
-| User-facing, cross-module, API, event type or public config | 2 | Tier 1 + adversarial review |
-| Migration, flag cutover, deploy, auth/tenant/secrets/crypto | 3 | Tier 2 + security review + runbook + what a revert will not undo |
+`exloom_guarantees <checklist> <tip>` prints each as `met`, `accepted` or `not met`, with the reason. The report in `.claude/reviews/<branch>.md` shows the same lines, so a reader of the pull request sees which were accepted and by which click.
 
-A change touching user input, auth, tenancy, secrets, deserialization, outbound requests, cryptography or dependencies gets the security review at any tier. A repository can teach the tier its own vocabulary in `.exloom.yml`: [repository-policy.md](repository-policy.md).
+Every one is read from a recorded event: a person's click, a reviewer's verdict returned to the run, a test run. Nothing you write in the checklist is read. Records only grow: one removed or cut back blocks the push.
 
-## Lane — chosen, in `**Lane:**`
+## Risk — derived from the diff, never declared or lowered
 
-- **`sprint`** — no spec, plan or fidelity audit; reviewers capped at Tier 1. Refused at Tier 3: offer `/harden`.
-- **`standard`** — the full flow, and the default.
-- **`certified`** — standard, with no escape hatches and a signed checklist commit.
+| Change | Reviewers |
+|---|---|
+| normal | L1 |
+| risky: an API, route or deployment surface, or five or more files | L1 + adversarial |
+| risky security: auth, tenancy, secrets, crypto, a migration, a dependency manifest, a deserialization entry point, exloom's own settings | L1 + adversarial + security |
 
-No lane weakens the proof, the smoke test, the derived tier, or the security review a surface demands.
+A repository can teach the rule its own vocabulary in `.exloom.yml`: [repository-policy.md](repository-policy.md).
 
-## What the gate checks
+## Optional checks, off by default
 
-- **A receipt per required reviewer**, `.claude/reviews/<branch>.verdicts/<agent>.json`, written by the reviewer itself through `record-verdict.sh` and never by hand. It must read `APPROVED`. Reviewing from the agent's instructions yourself produces no receipt.
-- **The tier**, derived by `lib.sh`. There is no escape hatch.
-- **The proof**, from Tier 1 up unless `.claude/exloom-proof.disabled` is committed: a `proof.json` written only by `scripts/prove-change-is-tested.sh`. It runs the tests at the base (must pass), at the base with your tests (must fail), and with both (must pass). `NOT_PROVED` is answered by a test that fails without the change, never by re-running. A purely additive change needs a committed `.claude/exloom-mutation-command`.
-- **The smoke test**: the system booted, the user action performed, the observed result pasted. Passing unit tests is not a smoke test.
+The smoke test runs when the person chose it at the start of the branch, or `smoke_test` in `.exloom.yml` makes it the default. The proof is switched on by `proof.enabled`.
 
-At Tier 3 the checklist also names a committed runbook, what reverting does not fix (`nothing` is valid), and what would recover it (`NOT RECOVERABLE` with a reason is valid). Every line must be answerable by the author, on the branch, before merge.
+- **The proof**: `scripts/prove-change-is-tested.sh` runs the tests at the base (must pass), at the base with your tests (must fail), and with both (must pass), and reports `n of m criteria proved`. It blocks only a risky change with nothing proved, until a person accepts that.
+- **The smoke test**: the command run and what it printed, recorded by `record-smoke.sh`. Nothing is committed for it.
 
 The gate proves a reviewer ran, never that the review was good.
 
 ## Bypass
 
-`EXLOOM_REVIEW_SKIP=1` in the user's `settings.json` `env` is the user's choice; never set it yourself. The hook writes `.claude/reviews/<branch>.bypass.json`: commit it with the change and write the reason under `## Escape hatches used`.
+`EXLOOM_REVIEW_SKIP=1` in the user's `settings.json` `env` is the user's choice; never set it yourself. The hook writes `.claude/reviews/<branch>.bypass.json`: commit it with the change.
 
 ## Entry points
 
-`/exloom` is the only one to start: `/review-init`, `/smoke-test` and `/review-complete` are its steps, and doing them by hand produces no receipts. `/exloom-setup` sets a repository up once.
+`/exloom` is the only one to start: `/review-init`, `/smoke-test` and `/review-complete` are its steps, and doing them by hand produces no records: a verdict counts only from the `exloom:run` script that `/exloom` starts. `/exloom-setup` sets a repository up once.

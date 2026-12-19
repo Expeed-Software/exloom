@@ -4,14 +4,15 @@
 
 exloom_may_touch_receipts() {
   case "$1" in
-    *verdicts*|*reviews*|*exloom-gate*|*clean*|*apply*|*record-verdict*|*record-person-input*|*git*) return 0 ;;
+    *verdicts*|*reviews*|*exloom-gate*|*clean*|*apply*|*record-verdict*|*record-person-input*|*record-tests*|*git*|*workflows*|*wf_*|*agent-*) return 0 ;;
   esac
   return 1
 }
 
-exloom_may_publish() {
-  case "$1" in
-    *push*|*create*|*merge_pull_request*|*delete_file*) return 0 ;;
+exloom_may_publish() {   # quotes and backslashes out first: the shell drops them from `pu""sh`
+  local p="${1//\\\\\\n/}"; p="${p//\\/}"; p="${p//\"/}"; p="${p//\'/}"
+  case "$p" in
+    *[Pp][Uu][Ss][Hh]*|*send-pack*|*create*|*new*|*merge_pull_request*|*delete_file*) return 0 ;;
   esac
   return 1
 }

@@ -105,7 +105,7 @@ if [[ "$MODE" == "verify" && -n "$FROM" ]]; then
   # shellcheck source=/dev/null
   . "$_DIR/../hooks/lib.sh"
   OWN_FROM="$(exloom_own_base "$FROM" "$HEAD_SHA" 2>/dev/null || true)"
-  FIX_LINES="$(git -c core.quotepath=false diff -U0 "${OWN_FROM:-$FROM}" "$HEAD_SHA" -- . ':(exclude).claude/reviews' 2>/dev/null \
+  FIX_LINES="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv -U0 "${OWN_FROM:-$FROM}" "$HEAD_SHA" -- . ':(exclude).claude/reviews' 2>/dev/null \
     | awk '/^\+\+\+ b\//{f=substr($0,7); next} /^\+\+\+ /{f=""; next}
            /^@@/ && f!=""{split($3,a,","); s=substr(a[1],2)+0; n=(a[2]=="")?1:a[2]+0; for(i=0;i<n;i++) print f":"(s+i); if(n==0){print f":"s; print f":"(s+1)}}')"
 fi
@@ -175,7 +175,7 @@ if [[ -n "$FINDINGS_IN" && -f "$FINDINGS_IN" ]]; then
     case "$sev" in HIGH|MED|LOW) ;; *) sev="MED" ;; esac
     scope="$(printf '%s' "$scope" | tr -cd 'A-Za-z-' | tr '[:lower:]' '[:upper:]')"
     case "$scope" in IN-SCOPE|PRE-EXISTING|ADDRESSED) ;; *) scope="IN-SCOPE" ;; esac
-    cite="$(printf '%s' "$cite" | grep -oE '[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+' | head -1)"
+    cite="$(printf '%s' "$cite" | grep -oE '[A-Za-z0-9_./-]*[A-Za-z0-9_-]:[0-9]+' | head -1)"
     [[ -n "$cite" ]] || { n_dropped=$((n_dropped + 1)); continue; }
     reason="$(printf '%s' "${reason:-}" | tr -d '"\\' | LC_ALL=C tr -cd ' -~' | cut -c1-300)"
     if [[ "$scope" == "ADDRESSED" && "$MODE" == "verify" && -n "$FROM" ]]; then
@@ -206,7 +206,7 @@ if [[ -n "$FINDINGS_IN" && -f "$FINDINGS_IN" ]]; then
     # path fill the window, so two unrelated findings in one deeply-nested file
     # would collapse into a fabricated re-find.
     text="$(printf '%s' "$reason" | tr -cd 'A-Za-z' | tr '[:upper:]' '[:lower:]' | cut -c1-48)"
-    fp="$(printf '%s|%s|%s' "$sev" "$(basename "${cite%%:*}")" "$text" | tr -cd 'A-Za-z0-9|._-')"
+    fp="$(printf '%s|%s|%s' "$sev" "$(printf '%s' "${cite%%:*}" | tr '/' '.' | rev | cut -c1-80 | rev)" "$text" | tr -cd 'A-Za-z0-9|._-')"
     printf '{"round":%s,"agent":"%s","severity":"%s","scope":"%s","cite":"%s","fingerprint":"%s","head":"%s","at":"%s","reason":"%s"}\n' \
       "$ROUND_N" "$AGENT" "$sev" "$scope" "$cite" "$fp" "$HEAD_SHA" "$STAMP" "$reason" >> "$PENDING"
     n_found=$((n_found + 1))
@@ -281,3 +281,4 @@ if [[ -s "$PENDING" ]]; then
   echo "exloom: recorded ${n_found} finding(s) from ${AGENT} (round ${ROUND_N}), ${n_blocking} blocking" >&2
 fi
 rm -f "$PENDING" "$PENDING_LEDGER"
+( . "$_DIR/../hooks/lib.sh" 2>/dev/null && exloom_sync_receipts "$BRANCH" )
