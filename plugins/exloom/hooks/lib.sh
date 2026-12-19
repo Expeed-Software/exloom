@@ -187,6 +187,8 @@ _exloom_push_segment() {
        || { [[ -n "$dst" && "$dst" != "$src" ]] && exloom_is_protected_branch "$src" && ! exloom_is_protected_branch "$dst" \
             && ! git merge-base --is-ancestor "refs/heads/${src}" "refs/remotes/origin/${src}" 2>/dev/null; }; then echo "__BLOCK__"; continue; fi
     echo "$src"
+    # HEAD may have been moved earlier in the same command, so the branch written to is checked as well.
+    [[ -n "$dst" && "$dst" != "$src" ]] && git show-ref --verify -q "refs/heads/${dst}" 2>/dev/null && ! exloom_is_protected_branch "$dst" && echo "$dst"
   done
 }
 
