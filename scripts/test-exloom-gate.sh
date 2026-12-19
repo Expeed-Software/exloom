@@ -3474,7 +3474,7 @@ section "every hook reads the one shared gate check"
 
 ok "every hook and script that gates calls it" \
    "$(grep -rlE 'exloom_gate_active' "$HOOKS_ABS"/*.sh "$HOOKS_ABS"/../scripts/*.sh \
-      | wc -l | tr -d ' ')" "7"
+      | wc -l | tr -d ' ')" "8"
 
 # An ungated branch is never blocked, by any hook.
 pbwt() {   # pbwt — a reviewer trying to add a worktree

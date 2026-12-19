@@ -350,7 +350,8 @@ printf 'npm test\n' > .claude/exloom-test-command; : > .claude/exloom-gate.enabl
 printf '# ours\nrelease/*\n' > .claude/exloom-protected-branches; printf '4\n' > .claude/exloom-max-rounds; printf 'sprint\n' > .claude/exloom-lane
 git add -A >/dev/null 2>&1; git commit -qm old >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 ok "the old files are named" "$(exloom_legacy_options | grep -c .)" "7"
-ok "...and none of them is read" "$(exloom_test_command HEAD)$(exloom_gate_active main && echo on || echo off)" "off"
+ok "...and none of them is read" "$(exloom_test_command HEAD)|$(exloom_opt mandatory HEAD 2>/dev/null)|$(exloom_smoke_on HEAD && echo on || echo off)" "||off"
+ok "the option file of exloom 6 does not parse, so the gate stays on until it is converted" "$(exloom_gate_active main && echo on || echo off)" "on"
 ok "/exloom goes to setup" "$(exloom_next_step feat/x)" "setup"
 ok "a push is refused until they are converted" "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push origin feat/x"}}' | bash "$HOOKS_ABS/block-unverified-push.sh" 2>&1 >/dev/null | grep -c 'Run /exloom-setup')" "1"
 bash "$CFG" convert >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm convert >/dev/null 2>&1
