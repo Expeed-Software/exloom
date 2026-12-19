@@ -1753,15 +1753,7 @@ cd "$WORK" || exit 1
 
 section "reading a receipt is not writing one"
 
-# Matching a bare `>` anywhere in the command denies two read-only forms:
-#
-#   ls -1 .claude/reviews/x.verdicts/ 2>/dev/null    a stderr redirect
-#   ls .claude/reviews/<branch>.verdicts/            `<branch>` contains a >
-#
-# The second is the form /review-complete instructs verbatim, so the command
-# would be telling people to run something the gate refuses. Over-blocking is
-# what teaches people to reach for EXLOOM_REVIEW_SKIP, which costs more than the
-# forgery it prevents.
+# A redirect is a write only when its target is a guarded path.
 subrepo pvreads noorigin
 mkdir -p .claude/reviews/feat
 printf 'x\n' > src/a.txt; git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
@@ -1772,7 +1764,7 @@ pv() {
   echo $?
 }
 ok "a stderr redirect is not a write"        "$(pv 'ls -1 .claude/reviews/feat/x.verdicts/ 2>/dev/null')" "0"
-ok "an unsubstituted <branch> is not a write" "$(pv 'ls .claude/reviews/<branch>.verdicts/')" "0"
+ok "an unsubstituted <branch> is two redirects to the shell, so it is a write" "$(pv 'ls .claude/reviews/<branch>.verdicts/')" "2"
 ok "plain listing still reads"                "$(pv 'ls .claude/reviews/feat/x.verdicts/')" "0"
 ok "cat with a discarded stderr still reads"  "$(pv 'cat .claude/reviews/feat/x.verdicts/l1-reviewer.json 2>/dev/null')" "0"
 ok "staging a receipt still works"            "$(pv 'git add .claude/reviews/feat/x.verdicts')" "0"
