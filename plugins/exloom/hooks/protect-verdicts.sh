@@ -136,7 +136,7 @@ case "$TOOL" in
          && _patch_writes_receipts "$SCAN_CMD"; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+[^;&|]*(\.verdicts|\.claude|\.git)' \
-         && printf '%s' "$SCAN_CMD" | grep -Eq '(^|[[:space:]]|&|[0-9])>>?[[:space:]]*[^[:space:]&/]|(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i'; then
+         && printf '%s' "$SCAN_CMD" | grep -Eq '>[>|]?[[:space:]]*[^[:space:]&/>]|>&[[:space:]]*[^[:space:]0-9-]|(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|sort[[:space:]]+[^|;]*-o'; then
       # After a cd into the receipts folder a relative write names no guarded path.
       TARGET="$CMD"
     elif ! printf '%s' "$SCAN_CMD" | grep -Eq "$VERDICT_RE"; then
@@ -145,7 +145,7 @@ case "$TOOL" in
       # Reading, staging and committing receipts keeps working: only a redirect whose target is a
       # guarded path, or a command that changes files, is a write. Any `>` starts a redirect.
       REDIR="$(printf '%s' "$SCAN_CMD" | grep -oE '>[>|&]?[[:space:]]*[^[:space:];|&()<>]+' | sed -E 's/^>[>|&]?[[:space:]]*//')"
-      if ! printf '%s' "$REDIR" | grep -Eq "$VERDICT_RE"          && ! printf '%s' "$SCAN_CMD" | grep -Eq '(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|python[0-9.]*[[:space:]]+-c|perl[[:space:]]+-[a-z]*e|node[[:space:]]+(-e|--eval|-p|--print)'; then
+      if ! printf '%s' "$REDIR" | grep -Eq "$VERDICT_RE"          && ! printf '%s' "$SCAN_CMD" | grep -Eq '(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sort[[:space:]]+[^|;]*-o|sed[[:space:]]+[^|;]*-i|python[0-9.]*[[:space:]]+-c|perl[[:space:]]+-[a-z]*e|node[[:space:]]+(-e|--eval|-p|--print)'; then
         exit 0
       fi
       TARGET="$CMD"

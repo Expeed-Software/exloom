@@ -7,7 +7,7 @@ description: Used by /exloom when closing work (done, ready, shipping, pushing, 
 
 When exloom is on, a `PreToolUse` hook blocks `git push` and PR creation (shell and GitHub MCP) until three guarantees hold for the branch. That is the only gate: nothing blocks a completion claim, freezes the working tree, or gates a source edit.
 
-Matching is text-based and binds this session only. A benign command containing `git push` may be over-blocked: rephrase it. See [failure-modes.md](failure-modes.md) and [rationale.md](rationale.md).
+Matching is text-based and binds this session only. exloom judges a push before it runs, so the push must be the whole command: `git push origin <branch>`, and `gh pr create --head <branch> --title … --body …` with literal text. Anything else that holds a push — a `cd` or a commit in front, a second command after, a variable, a command that only mentions one — is refused; a commit whose message mentions a push is not. See [failure-modes.md](failure-modes.md) and [rationale.md](rationale.md).
 
 ## The three guarantees
 
