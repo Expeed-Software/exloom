@@ -9,9 +9,10 @@ exloom_may_touch_receipts() {
   return 1
 }
 
-exloom_may_publish() {
-  case "$1" in
-    *[Pp][Uu][Ss][Hh]*|*create*|*new*|*merge_pull_request*|*delete_file*) return 0 ;;
+exloom_may_publish() {   # quotes and backslashes out first: the shell drops them from `pu""sh`
+  local p="${1//\\/}"; p="${p//\"/}"; p="${p//\'/}"
+  case "$p" in
+    *[Pp][Uu][Ss][Hh]*|*send-pack*|*create*|*new*|*merge_pull_request*|*delete_file*) return 0 ;;
   esac
   return 1
 }

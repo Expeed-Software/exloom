@@ -64,7 +64,7 @@ _json_text() {   # a JSON string's text, for when no JSON parser is installed
   printf '%s' "$o"
 }
 
-_PUBRE='(^|[^[:alnum:]_])git(\.exe)?["'"'"']?[[:space:]]+([^;&|]*[[:space:]])?push([[:space:];&|)"'"'"']|$)|(^|[^[:alnum:]_])gh(\.exe)?["'"'"']?[[:space:]]+([^;&|]*[[:space:]])?(pr[[:space:]]+(create|new)|--push)([^[:alnum:]_-]|$)'
+_PUBRE='(^|[^[:alnum:]_])git(\.exe)?["'"'"']?[[:space:]]+([^;&|]*[[:space:]=])?(push|send-pack)([[:space:];&|)]|$)|(^|[^[:alnum:]_])gh(\.exe)?["'"'"']?[[:space:]]+([^;&|]*[[:space:]])?(pr[[:space:]]+(create|new)|--push)([^[:alnum:]_-]|$)'
 if [[ "$IS_PUBLISH" -eq 0 ]]; then
   # Treat as a Bash command; match git push / gh pr create. The command may
   # contain quotes, so the sed fallback (which truncates at the first quote) is
@@ -84,8 +84,10 @@ except Exception:
   if [[ -z "$CMD" ]]; then CMD="$(_json_text "$(printf '%s' "$HOOK_INPUT" | _exloom_sed_str command)")" || CMD=""; fi
   [[ -z "$CMD" ]] && CMD="$HOOK_INPUT"
   CMD_MATCH="${CMD//$'\n'/ }"; CMD_MATCH="${CMD_MATCH//$'\r'/ }"; CMD_MATCH="${CMD_MATCH//$'\t'/ }"
-  # A publish is looked for one line at a time, a continued line joined to the next; `git stash push` is not one.
+  # A publish is looked for one line at a time, with a continued line joined to the next and the quotes
+  # and backslashes the shell would drop taken out; `git stash push` is not one.
   _d="${CMD//$'\\\n'/ }"; [[ "$CMD" == "$HOOK_INPUT" ]] && { _d="${_d//\\\\\\n/ }"; _d="${_d//\\n/$'\n'}"; }
+  _d="${_d//\$\{IFS\}/ }"; _d="${_d//\$IFS/ }"; _d="${_d//$'\t'/ }"; _d="${_d//\\/}"; _d="${_d//\"/}"; _d="${_d//\'/}"
   if printf '%s\n' "$_d" | sed -E 's/(^|[^[:alnum:]_])git[[:space:]]+stash[[:space:]]+push/\1git stash save/g' | grep -aEiq "$_PUBRE"; then
     IS_PUBLISH=1
   fi
@@ -102,23 +104,26 @@ if [[ -n "${CMD:-}" ]]; then
   _lit=$'\001'; _nl=$'\002'; _ok=1; _out=""
   if [[ "$CMD" == "$HOOK_INPUT" || "$CMD" == *"$_lit"* || "$CMD" == *"$_nl"* ]]; then _ok=0
   else
-    # Literal text (a here-document with a quoted tag, a quoted string with nothing to expand) becomes one mark.
+    # Read as the shell reads it, left to right: literal text (a quoted string with nothing to expand,
+    # a here-document with a quoted tag) becomes one mark. Anything the scan cannot place ends it.
     _t="$(printf '%s' "$CMD" | tr -d '\r' | tr '\n' '\002')"; while [[ "$_t" == *"$_nl" ]]; do _t="${_t%"$_nl"}"; done
-    _hre='"\$\(cat <<'"'"'([A-Za-z_]+)'"'"$'\002'
-    while [[ "$_t" =~ $_hre ]]; do
-      _d="${BASH_REMATCH[1]}"; _open="${BASH_REMATCH[0]}"; _pre="${_t%%"$_open"*}"; _rest="$_nl${_t#*"$_open"}"
-      [[ "$_rest" == *"$_nl$_d$_nl"* ]] || { _ok=0; break; }
-      _after="${_rest#*"$_nl$_d$_nl"}"; [[ "$_after" == ')"'* ]] || { _ok=0; break; }
-      _t="$_pre$_lit${_after#')"'}"
-    done
+    _hre='^"\$\(cat <<'"'"'([A-Za-z_]+)'"'"$'\002'
     _i=0; _n=${#_t}
     while (( _ok && _i < _n )); do
       case "${_t:_i:1}" in
         "'") _r="${_t:_i+1}"; [[ "$_r" == *"'"* ]] || { _ok=0; break; }
              _s="${_r%%"'"*}"; _out+="$_lit"; _i=$(( _i + ${#_s} + 2 )) ;;
-        '"') _r="${_t:_i+1}"; [[ "$_r" == *'"'* ]] || { _ok=0; break; }
-             _s="${_r%%'"'*}"; [[ "$_s" == *'$'* || "$_s" == *'`'* || "$_s" == *'\'* ]] && { _ok=0; break; }
-             _out+="$_lit"; _i=$(( _i + ${#_s} + 2 )) ;;
+        '"') _r="${_t:_i}"
+             if [[ "$_r" =~ $_hre ]]; then
+               _dl="${BASH_REMATCH[1]}"; _rest="$_nl${_r#"${BASH_REMATCH[0]}"}"
+               [[ "$_rest" == *"$_nl$_dl$_nl"* ]] || { _ok=0; break; }
+               _after="${_rest#*"$_nl$_dl$_nl"}"; [[ "$_after" == ')"'* ]] || { _ok=0; break; }
+               _out+="$_lit"; _i=$(( _n - ${#_after} + 2 ))
+             else
+               _r="${_r:1}"; [[ "$_r" == *'"'* ]] || { _ok=0; break; }
+               _s="${_r%%'"'*}"; [[ "$_s" == *'$'* || "$_s" == *'`'* || "$_s" == *'\'* ]] && { _ok=0; break; }
+               _out+="$_lit"; _i=$(( _i + ${#_s} + 2 ))
+             fi ;;
         *)   _s="${_t:_i}"; _s="${_s%%[\'\"]*}"; _out+="$_s"; _i=$(( _i + ${#_s} )) ;;
       esac
     done
