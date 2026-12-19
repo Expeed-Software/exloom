@@ -71,6 +71,6 @@ exloom does not read your report: what you return is the review. Return the stru
 - `head`: the commit you reviewed, as the prompt gives it. `mode`: `full`, or `verify` on a verify pass, with `from` the first commit of the fix range.
 - `task`: the task id on a per-task review, else empty.
 - `findings`: one entry per finding. `severity` is `HIGH` (Critical), `MED` (Important) or `LOW` (Minor or advisory). `scope` is `IN-SCOPE`, `PRE-EXISTING`, or `ADDRESSED` for an earlier finding now fixed. `cite` is `path/file.ext:line`. `reason` is one sentence. On a verify pass list every earlier finding: `ADDRESSED`, or again with its original severity and scope.
-- `report`: your report as written above.
+- `report`: your report as written above. It is kept with the review's records, so a person can see what you checked.
 
 An `APPROVED` over a `HIGH` or `MED` in-scope finding is stored as `REJECTED`. If the output is refused, the refusal says what to correct: correct it and return it again.
