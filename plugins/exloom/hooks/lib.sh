@@ -972,8 +972,8 @@ exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
 exloom_next_step() {   # <branch>
   local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_next_step "$@"; return; }
   local branch="$1" cl=".claude/reviews/$1.md" tip spec plan wtype fork progress g step
-  [[ -n "$(exloom_legacy_options)" ]] && { echo setup; return 0; }
   exloom_is_protected_branch "$branch" && { echo branch; return 0; }
+  [[ -n "$(exloom_legacy_options)" ]] && { echo setup; return 0; }
   exloom_sync_receipts "$branch"
   [[ -f "$cl" ]] || { echo init; return 0; }
   git cat-file -e "HEAD:$cl" 2>/dev/null || { echo commit; return 0; }

@@ -108,6 +108,12 @@ case "${1:-}" in
     _load; k="$2"; shift 2; _put "$k" "$@"; _write; echo "config.sh: $k has $# item(s)" ;;
   convert)
     old="$(exloom_legacy_options)"; [[ -n "$old" ]] || { echo "config.sh: nothing to convert"; exit 0; }
+    gone=""; for v in lane strict task-review reviewer-model fast-command; do [[ "$old" == *".claude/exloom-$v"* ]] && gone+="${gone:+, }.claude/exloom-$v"; done
+    # An option with no successor changes how the repository is checked: a person accepts that first.
+    if [[ " ${*:2} " == *" --commit "* && -n "$gone" && " ${*:2} " != *" --drop-gone "* ]]; then
+      echo "config.sh: nothing converted. These options have no successor in exloom 7 and would be dropped: $gone"; exit 3
+    fi
+    tracked=(); while IFS= read -r f; do case "$f" in .claude/exloom-*) git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 && tracked+=( "$f" ) ;; esac; done <<< "$old"
     if [[ "$old" == *"(version 1)"* ]]; then
       VALUES="$(tr -d '\r' < "$F" | awk '
         /^[ ]*#/ || /^[ ]*$/ {next}
@@ -136,6 +142,10 @@ case "${1:-}" in
       case "$f" in .claude/exloom-*) git rm -q -f --ignore-unmatch -- "$f" 2>/dev/null; rm -f -- "$f"; echo "config.sh: moved $f into $F" ;; esac
     done <<< "$old"
     for v in lane strict task-review reviewer-model fast-command; do [[ "$old" == *".claude/exloom-$v"* ]] && echo "config.sh: .claude/exloom-$v has no successor; that option is gone"; done
-    echo "config.sh: wrote $F" ;;
-  *) echo "usage: config.sh init | show | set <key> <value> | list <key> [item ...] | convert" >&2; exit 2 ;;
+    echo "config.sh: wrote $F"
+    if [[ " ${*:2} " == *" --commit "* ]]; then
+      git add -- "$F" && git commit -q -m "chore(exloom): move the exloom 6 options into $F" -- "$F" "${tracked[@]}" \
+        && echo "config.sh: committed $(git rev-parse --short HEAD)" || { echo "config.sh: could not commit the conversion" >&2; exit 1; }
+    fi ;;
+  *) echo "usage: config.sh init | show | set <key> <value> | list <key> [item ...] | convert [--commit [--drop-gone]]" >&2; exit 2 ;;
 esac
