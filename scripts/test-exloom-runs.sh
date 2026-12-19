@@ -729,15 +729,22 @@ ok "...eval" "$(ph "eval git push origin main")" "2"
 if command -v jq >/dev/null 2>&1; then
   ok "a pull request whose head is written in a way the hook cannot read is checked widely" "$(phj "gh pr create -dH $B --title t")" "2"
   ok "a pull request body may hold a here-document" "$(phj "$(printf 'gh pr create --title t --body "$(cat <<EOF\nsome text\nEOF\n)"')")" "0"
+  ok "a bare cd, popd, CDPATH and a cd by HOME are refused too" "$(phj "cd && git push origin main")$(phj "pushd /tmp; popd; git push origin main")$(phj "CDPATH=/x cd y; git push origin main")$(phj "HOME=/x; cd; git push origin main")" "2222"
+  ok "a -C or --git-dir written with a variable inside the pushing git is refused" "$(phj 'git -C $X push')$(phj 'git --git-dir=$X/.git push origin main')" "22"
 fi
 ( cd "$W" && tests && verdict l1-reviewer APPROVED && commit records ) >/dev/null 2>&1
 ok "the branch in the worktree is now ready" "$(exloom_next_step $B)" "push"
 ok "once the branch is ready it is pushed by name from the session folder" "$(ph "git push origin $B")" "0"
-ok "...and by a command of any shape" "$(ph "cd $W && git push -u origin HEAD")$(ph "git add -A && git push origin main")" "00"
+ok "...and by a compound command that moves nothing" "$(ph "git add -A && git push origin main")$(ph "git status; git push origin $B")" "00"
+ok "...while one that changes folder is refused even now, with the plain form" "$(ph "cd $W && git push -u origin HEAD")$(printf '{"tool_name":"Bash","tool_input":{"command":"cd %s && git push"}}' "$W" | bash "$X/hooks/block-unverified-push.sh" 2>&1 >/dev/null | grep -c 'git push origin <branch>')" "21"
 git branch -q feat/z main; ZW="$PWD.worktrees/feat-z"; git worktree add -q "$ZW" feat/z >/dev/null 2>&1
 ( cd "$ZW" && mkdir -p .claude/reviews/feat && printf '# c\n**Spec:** none\n**Plan:** none\n' > .claude/reviews/feat/z.md && printf 'z\n' > src/z.txt && git add -A && git commit -qm z ) >/dev/null 2>&1
 ok "a second job that is not ready does not stop the plain push of the first" "$(ph "git push origin $B")" "0"
-ok "...but a command exloom cannot place is held back by it" "$(ph "cd $W && git push")" "2"
+ok "...but a compound command is held back by it" "$(ph "git status && git push origin $B")" "2"
+if command -v jq >/dev/null 2>&1; then
+  ok "the pull request of the ready branch opens while the other job is unready" "$(phj "gh pr create --head $B --title 'a b' --body \"\$(cat <<'EOF'\nbody text\nEOF\n)\"")" "0"
+  ok "...and one whose head sits in quotes is refused, with the plain form" "$(phj "gh pr create \"--head\" $B --title t")" "2"
+fi
 d="$REG/pw2"; rm -rf "$d"; mkdir -p "$d/sub"; cd "$d" || exit 1; git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
 printf 'x\n' > a.txt; git add -A >/dev/null 2>&1; git commit -qm base; git checkout -q -b feat/free
 OUT="$REG/pw-out"; mkdir -p "$OUT"

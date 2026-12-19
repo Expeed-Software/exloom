@@ -84,48 +84,43 @@ fi
 
 [[ "$IS_PUBLISH" -eq 0 ]] && exit 0
 
-# Where a command line runs cannot be read from its text. A plain `git push` is taken at its word; for
-# anything more, every branch checked out in a worktree of this repository is checked as well.
-WIDE=0; HEADS=""
+# Where a command line runs cannot be read from its text. A plain `git push` is taken at its word.
+# For anything more, every branch checked out in a worktree of this repository is checked as well,
+# and a command holding anything that could run the push elsewhere is refused.
+WIDE=0; HEADS=""; REFUSE=""
 _PUBRE='(^|[^[:alnum:]_])git(\.exe)?([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+push([^[:alnum:]_]|$)|(^|[^[:alnum:]_])gh(\.exe)?([[:space:]]+(-R|--repo)[[:space:]=]+[^[:space:]]+)*[[:space:]]+pr[[:space:]]+create([^[:alnum:]_]|$)'
 _PLAIN='[A-Za-z0-9_./:@+=~^,-]+'
+_MOVES='(^|[^[:alnum:]_/.-])(cd|pushd|popd|eval|source|exec|xargs|env|builtin|command|sudo)([^[:alnum:]_/.=-]|$)|(^|[[:space:]])-C([[:space:]]|$)|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE|CDPATH=|HOME=|[$`\\]|(^|[^[:alnum:]_/.-])(ba|z|da|k)?sh(\.exe)?[[:space:]]+-[A-Za-z]*c'
 if [[ -n "${CMD:-}" ]]; then
-  if [[ "$CMD" != *$'\n'* && "$CMD" != *$'\r'* && "$CMD" =~ ^[[:space:]]*git(\.exe)?[[:space:]]+push([[:space:]]+${_PLAIN})*[[:space:]]*$ ]]; then :
-  elif [[ "$CMD" != "$HOOK_INPUT" && "$CMD" =~ ^[[:space:]]*gh(\.exe)?[[:space:]]+pr[[:space:]]+create([[:space:]]|$) \
-          && "$(printf '%s\n' "$CMD_MATCH" | grep -oE "$_PUBRE" | wc -l | tr -d ' ')" == 1 ]]; then
-    # Nothing runs before it and nothing else in it publishes: it ships this folder's branch, or the one it names.
-    HEADS="$(printf '%s\n' "$CMD_MATCH" | grep -oE "(^|[[:space:]])(--head|-H)[[:space:]=]+[\"']?${_PLAIN}[\"']?([[:space:]]|\$)" | sed -E "s/^[[:space:]]*(--head|-H)[[:space:]=]+[\"']?//; s/[\"']?[[:space:]]*\$//; s/^[^:]*://")"
-    # A head the hook cannot read cleanly is not guessed at.
-    [[ "$(printf '%s\n' "$CMD_MATCH" | grep -oE -- '--head|(^|[[:space:]])-[A-Za-z]*H' | wc -l | tr -d ' ')" == "$(printf '%s\n' "$HEADS" | grep -c .)" ]] || WIDE=1
-  else WIDE=1; fi
-  # Wide covers every worktree of this repository. What could move the push to another one must be a
-  # folder the hook can go to; anything else before the last publish is refused.
-  if [[ $WIDE -eq 1 && -z "${EXLOOM_PUSH_AT:-}" ]]; then
-    _lastpub="$(printf '%s\n' "$CMD_MATCH" | grep -oE "$_PUBRE" | tail -1)"; _upto="${CMD_MATCH%"${_lastpub#[^g]}"*}"
-    _bad=0
-    [[ "$_upto" == *'$'* || "$_upto" == *'`'* || "$_upto" == *'GIT_DIR'* || "$_upto" == *'GIT_WORK_TREE'* ]] && _bad=1
-    printf '%s\n' "$_upto" | grep -Eq '(^|[^[:alnum:]_/.-])(eval|source|exec|xargs)([^[:alnum:]_/.=-]|$)' && _bad=1
-    while IFS= read -r _d; do
-      _d="${_d#\"}"; _d="${_d%\"}"; _d="${_d#\'}"; _d="${_d%\'}"; case "$_d" in "~"|"~/"*) _d="${HOME}${_d#\~}" ;; esac
-      [[ -n "$_d" && -d "$_d" ]] || _bad=1
-    done < <(printf '%s\n' "$_upto" | grep -oE "(^|[^[:alnum:]_/.-])(cd|pushd|-C|--git-dir=?|--work-tree=?)[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:];&|()]+)" | sed -E 's/^.?(cd|pushd|-C|--git-dir=?|--work-tree=?)[[:space:]]*//')
-    if [[ $_bad -eq 1 ]] && exloom_gate_active_anywhere; then
-      _exloom_block "push" "exloom cannot tell where this push runs.
+  _c="$CMD_MATCH"; [[ "$CMD" == "$HOOK_INPUT" ]] && { _c="${_c//\\n/ ; }"; _c="${_c//\\t/ }"; _c="${_c//\\r/ }"; }   # raw JSON when no parser is there
+  HEADS="$(printf '%s\n' "$_c" | grep -oE "(^|[[:space:]])(--head|-H)[[:space:]=]+${_PLAIN}([[:space:]]|\$)" | sed -E "s/^[[:space:]]*(--head|-H)[[:space:]=]+//; s/[[:space:]]*\$//; s/^[^:]*://")"
+  _unread=0   # a head flag the hook cannot read cleanly, or a flag touched by a quote
+  [[ "$(printf '%s\n' "$_c" | grep -oE -- '--head|-[A-Za-z]*H' | wc -l | tr -d ' ')" == "$(printf '%s\n' "$HEADS" | grep -c .)" ]] || _unread=1
+  printf '%s\n' "$_c" | grep -Eq -- "[\"']-|-[\"']|--?[A-Za-z-]*[\"']" && _unread=1
+  if [[ "$CMD" != *$'\n'* && "$CMD" != *$'\r'* && "$CMD" =~ ^[[:space:]]*git(\.exe)?[[:space:]]+push([[:space:]]+${_PLAIN})*[[:space:]]*$ ]]; then HEADS=""
+  elif [[ "$CMD" != "$HOOK_INPUT" && $_unread -eq 0 && "$CMD" =~ ^[[:space:]]*gh(\.exe)?[[:space:]]+pr[[:space:]]+create([[:space:]]|$) \
+          && "$(printf '%s\n' "$_c" | grep -oE "$_PUBRE" | wc -l | tr -d ' ')" == 1 ]]; then :
+  else
+    WIDE=1
+    if printf '%s\n' "$_c" | grep -Eq "$_MOVES"; then
+      REFUSE="exloom cannot tell where this push runs.
 Run the push on its own, with the branch named plainly: git push origin <branch>"
-      exit 2
+      # A folder the command names may be another repository with its own gate: ask there as well.
+      if [[ -z "${EXLOOM_PUSH_AT:-}" ]]; then
+        _here="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; _seen=$'\n'
+        while IFS= read -r _d; do
+          _d="${_d#\"}"; _d="${_d%\"}"; _d="${_d#\'}"; _d="${_d%\'}"; case "$_d" in "~"|"~/"*) _d="${HOME}${_d#\~}" ;; esac
+          [[ -n "$_d" && -d "$_d" ]] || continue
+          _oc="$(git -C "$_d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || continue
+          [[ -n "$_oc" && "$_oc" != "$_here" && "$_seen" != *$'\n'"$_oc"$'\n'* ]] || continue
+          _seen+="$_oc"$'\n'
+          ( cd "$_d" && printf '%s' "$HOOK_INPUT" | EXLOOM_PUSH_AT=1 bash "${BASH_SOURCE[0]}" ) || exit 2
+        done < <(printf '%s\n' "$_c" | grep -oE "(cd|pushd|-C|--git-dir=?|--work-tree=?|GIT_DIR=|GIT_WORK_TREE=)[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:];&|()]+)" | sed -E 's/^(cd|pushd|-C|--git-dir=?|--work-tree=?|GIT_DIR=|GIT_WORK_TREE=)[[:space:]]*//')
+      fi
+    elif [[ $_unread -eq 1 ]] && printf '%s\n' "$_c" | grep -Eq '(^|[^[:alnum:]_])gh(\.exe)?[[:space:]]'; then
+      REFUSE="exloom cannot read which branch this pull request is for.
+Name it plainly: gh pr create --head <branch> ..."
     fi
-  fi
-  # A folder the command names may be another repository: the same push is checked there too.
-  if [[ $WIDE -eq 1 && -z "${EXLOOM_PUSH_AT:-}" ]]; then
-    _here="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; _seen=$'\n'
-    while IFS= read -r _d; do
-      _d="${_d#\"}"; _d="${_d%\"}"; _d="${_d#\'}"; _d="${_d%\'}"; case "$_d" in "~"|"~/"*) _d="${HOME}${_d#\~}" ;; esac
-      [[ -n "$_d" && -d "$_d" ]] || continue
-      _oc="$(git -C "$_d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || continue
-      [[ -n "$_oc" && "$_oc" != "$_here" && "$_seen" != *$'\n'"$_oc"$'\n'* ]] || continue
-      _seen+="$_oc"$'\n'
-      ( cd "$_d" && printf '%s' "$HOOK_INPUT" | EXLOOM_PUSH_AT=1 bash "${BASH_SOURCE[0]}" ) || exit 2
-    done < <(printf '%s\n' "$CMD_MATCH" | grep -oE "(cd|pushd|-C|--git-dir=?|--work-tree=?)[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:];&|()]+)" | sed -E 's/^(cd|pushd|-C|--git-dir=?|--work-tree=?)[[:space:]]*//')
   fi
 else   # a GitHub tool names the branch it writes to
   HEADS="$(printf '%s\n%s\n' "$(exloom_tool_input "$HOOK_INPUT" head)" "$(exloom_tool_input "$HOOK_INPUT" branch)" | sed 's/^[^:]*://' | grep -xE "$_PLAIN")"
@@ -136,6 +131,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 [[ -z "$REPO_ROOT" ]] && exit 0
 cd "$REPO_ROOT" || exit 0
 CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+if [[ -n "$REFUSE" ]] && exloom_gate_active_anywhere; then _exloom_block "push" "$REFUSE"; exit 2; fi
 
 DOC_WARN=""
 exloom_gate_active "$CURRENT_BRANCH" && ! exloom_is_protected_branch "$CURRENT_BRANCH" && DOC_WARN="$(exloom_doc_warnings ".claude/reviews/${CURRENT_BRANCH}.md" HEAD 2>/dev/null)"
