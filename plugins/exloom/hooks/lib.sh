@@ -219,7 +219,7 @@ exloom_own_base() {   # exloom_own_base <from> <to>
 exloom_fork_point() {   # exloom_fork_point <tip>
   local tip="$1"
 
-  local key; key="$(git rev-parse -q --verify "$tip^{commit}" 2>/dev/null)|$(tr -d '\r' < ".claude/reviews/$(git rev-parse --abbrev-ref HEAD 2>/dev/null).md" 2>/dev/null | grep -m1 '^\*\*Base branch:\*\*')"
+  local key; key="$(git rev-parse -q --verify "$tip^{commit}" 2>/dev/null)|$(tr -d '\r' 2>/dev/null < ".claude/reviews/$(git rev-parse --abbrev-ref HEAD 2>/dev/null).md" | grep -m1 '^\*\*Base branch:\*\*')"
   if [[ "${_EXLOOM_FP_TIP:-}" == "$key" && -n "${_EXLOOM_FP:-}" ]]; then
     printf '%s' "$_EXLOOM_FP"; return 0
   fi
@@ -507,7 +507,7 @@ exloom_diff_is_behavioural() {
 exloom_spec_criteria() {   # exloom_spec_criteria <spec.md>
   local fnum
   fnum="$(basename "$1" | sed -n 's/^F-\{0,1\}\([0-9][0-9]*\).*/\1/p')"
-  [[ -n "$fnum" ]] || fnum="$(tr -d '\r' < "$1" 2>/dev/null | sed -n 's/^ref:[[:space:]]*F-\([0-9][0-9]*\).*/\1/p' | head -1)"
+  [[ -n "$fnum" ]] || fnum="$(tr -d '\r' 2>/dev/null < "$1" | sed -n 's/^ref:[[:space:]]*F-\([0-9][0-9]*\).*/\1/p' | head -1)"
   [[ -n "$fnum" ]] || return 1
   tr -d '\r' < "$1" | awk -v f="$fnum" '
     /^R-[0-9]+/ { r=$0; sub(/^R-/, "", r); sub(/[^0-9].*/, "", r) }
@@ -537,7 +537,7 @@ _exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
 exloom_spec_fingerprint() {   # exloom_spec_fingerprint [file]
   local f="${1:-}" tmp="" h=""
   if [[ -z "$f" ]]; then tmp="$(mktemp)" || return 1; cat > "$tmp"; f="$tmp"; fi
-  [[ "$(tr -d '[:space:]' < "$f" 2>/dev/null | head -c 1 | wc -c)" -gt 0 ]] && h="$(tr -d '\r' < "$f" \
+  [[ "$(tr -d '[:space:]' 2>/dev/null < "$f" | head -c 1 | wc -c)" -gt 0 ]] && h="$(tr -d '\r' < "$f" \
     | awk '{l[NR]=$0} END {e=0; if (l[1] ~ /^---[ \t]*$/) for (i=2; i<=NR; i++) if (l[i] ~ /^---[ \t]*$/) {e=i; break}
            for (i=2; i<e; i++) if (l[i] ~ /^status:/) {
              if (l[i] ~ /^status:[ \t]*(draft|approved)[ \t]*(#[ \t]*draft \| approved \| superseded \| built[ \t]*)?$/) l[i]="status: approved"; break}
@@ -570,7 +570,7 @@ exloom_work_type() {   # <checklist> <tip> <worktree 0|1>
 _exloom_managed_settings_path() {   # no environment variable or outside command decides this path
   local r=/proc/registry/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows/CurrentVersion/ProgramFilesDir pf=""
   if [[ -d /proc/registry/HKEY_LOCAL_MACHINE ]]; then
-    IFS= read -r -d '' pf < "$r" 2>/dev/null
+    IFS= read -r -d '' pf 2>/dev/null < "$r"
     [[ "$pf" =~ ^[A-Za-z]:\\ ]] || return 1
     printf '%s' "${pf//\\//}/ClaudeCode/managed-settings.json"
   elif [[ -d "/Library/Application Support" ]]; then printf '%s' "/Library/Application Support/ClaudeCode/managed-settings.json"
@@ -711,7 +711,7 @@ _exloom_needs_spec() {   # <checklist> <tip>
 }
 
 _EXLOOM_SEC_RE='(^|[^a-z])auth([^a-z]|$|entic|oriz|z|n)|oauth|tenant|secret|crypto|jwt|api[-_]?key|(^|[^a-z])(security|password|credential|encrypt|cipher)|(^|[^a-z])(rbac|acl|sso|saml|oidc|iam)([^a-z]|$)'
-# Prints "normal", "risky" or "risky security"; one reason per line in _EXLOOM_RISK_REASONS. 1 = no base found.
+# Prints "normal", "risky" or "risky security"; every reason, joined by "; ", in _EXLOOM_RISK_REASONS. 1 = no base found.
 _exloom_settings_changed() {   # <base> <tip>: an option differs; a first test command is not a change
   local a b
   if ! git cat-file -e "$1:.exloom.yml" 2>/dev/null; then   # a first file counts unless it only keeps defaults or adds a check
@@ -733,17 +733,19 @@ exloom_risk() {   # <tip> [from]: the risk of the branch, or of what changed sin
   _hit() { printf '%s\n' "$files" | grep -Eim1 -- "$1"; }
   exloom_policy_tier "$files" >/dev/null 2>&1 || true
   pol="${_EXLOOM_POL_TIER:-0}"
-  if [[ -n "$(_hit '(^|/)(migrations?|liquibase|flyway|changesets?)(/|$)|db/changelog')" ]]; then level="risky security"; why="data migration"
-  elif [[ -n "$(_hit '(^|/)\.claude/exloom-|^\.exloom\.yml$')" ]]; then level="risky security"; why="changes exloom's own settings"
-  elif printf '%s\n' "$files" | sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' -e 's/\([A-Z]\)\([A-Z][a-z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]' | grep -Eq "$_EXLOOM_SEC_RE"; then
-    level="risky security"; why="auth, tenancy, secrets or crypto"
-  elif [[ "$pol" -ge 3 ]] 2>/dev/null; then level="risky security"; why="repository policy"
-  elif [[ -n "$(_hit '(^|/)(deployment|deploy|k8s|kubernetes|helm|docker)(/|$)|docker-compose|Dockerfile')" ]]; then level=risky; why="deployment surface"
-  elif [[ -n "$(_hit 'controller|(^|/)routes?[/.]|(^|/)api[/.]|endpoint|resolver')" ]]; then level=risky; why="API or route surface"
-  elif [[ "$pol" -ge 2 ]] 2>/dev/null; then level=risky; why="repository policy"
-  else
+  _sec() { level="risky security"; why="${why:+$why; }$1"; }
+  _risky() { [[ "$level" == normal ]] && level=risky; why="${why:+$why; }$1"; }
+  printf '%s\n' "$files" | sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' -e 's/\([A-Z]\)\([A-Z][a-z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]' | grep -Eq "$_EXLOOM_SEC_RE" \
+    && _sec "auth, tenancy, secrets or crypto"
+  [[ -n "$(_hit '(^|/)(migrations?|liquibase|flyway|changesets?)(/|$)|db/changelog')" ]] && _sec "data migration"
+  [[ "$pol" -ge 3 ]] 2>/dev/null && _sec "repository policy"
+  [[ -n "$(_hit '(^|/)\.claude/exloom-|^\.exloom\.yml$')" ]] && _sec "changes exloom's own settings"
+  [[ -n "$(_hit '(^|/)(deployment|deploy|k8s|kubernetes|helm|docker)(/|$)|docker-compose|Dockerfile')" ]] && _risky "deployment surface"
+  [[ -n "$(_hit 'controller|(^|/)routes?[/.]|(^|/)api[/.]|endpoint|resolver')" ]] && _risky "API or route surface"
+  [[ "$pol" -eq 2 ]] 2>/dev/null && _risky "repository policy"
+  if [[ "$level" == normal ]]; then
     n="$(printf '%s\n' "$files" | awk '$0 != "" && $0 != ".gitignore" && !($0 ~ /\.md$/ && $0 !~ /^\.claude\//)' | grep -c . || true)"
-    [[ "${n:-0}" -ge 5 ]] && { level=risky; why="${n} files changed"; }
+    [[ "${n:-0}" -ge 5 ]] && _risky "${n} files changed"
   fi
   if [[ "$level" != *security* && -n "$files" ]] && exloom_security_surface "$base" "$tip"; then
     level="risky security"; why="${why:+$why; }a dependency manifest or a deserialization entry point"
@@ -890,7 +892,7 @@ _exloom_g3() {   # <checklist> <tip>
   local line sha ci res ans how="" accepted=0
   if exloom_test_command_unconfirmed "$1" "$2" 0; then
     _exloom_headless_ok && _exloom_headless_record "$1" "$2" test-command "$(exloom_test_command_id "$2")" \
-      || { printf 'not met\tno person confirmed the test command pinned on this branch\tspec-approval\n'; return 1; }
+      || { printf 'not met\tno person confirmed the test command pinned on this branch\ttest-command\n'; return 1; }
     accepted=1
   fi
   ci="$(exloom_repo_ci "$2")"
@@ -994,7 +996,7 @@ exloom_next_step() {   # <branch>
       [[ -n "$plan" && "$plan" != none && -f "$plan" ]] || { echo plan; return 0; }
     fi
   fi
-  exloom_test_command_unconfirmed "$cl" "$tip" 0 && ! _exloom_headless_ok && { echo spec-approval; return 0; }
+  exloom_test_command_unconfirmed "$cl" "$tip" 0 && ! _exloom_headless_ok && { echo test-command; return 0; }
   progress="$(exloom_task_progress "$branch")"
   [[ -n "$progress" && "${progress%/*}" != "${progress#*/}" ]] && { echo build; return 0; }
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
@@ -1118,7 +1120,7 @@ exloom_job_start() {   # <branch>
     git add -- "${own[@]}" 2>/dev/null; git commit -q -m "chore(review): record the answers for $b" -- "${own[@]}" >/dev/null 2>&1
   fi
   step="$(exloom_next_step "$b" 2>/dev/null)"
-  case "$step" in setup|branch|init|commit|commit-work|spec|spec-review|design|spec-approval)
+  case "$step" in setup|branch|init|commit|commit-work|spec|spec-review|design|spec-approval|test-command)
     echo "exloom: no job yet: the step \"$step\" comes first, in this conversation" >&2; return 1 ;;
   esac
   [[ -n "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]] && { echo "exloom: .claude/reviews holds uncommitted files of another branch, so the job runs in this folder" >&2; return 0; }
@@ -1140,6 +1142,23 @@ exloom_job_start() {   # <branch>
   _exloom_worktree_of "$b"
 }
 
+# Prints the step once the job needs a person or may be pushed, "idle" when its run has written nothing
+# for 30 minutes, else "running" after <seconds> (default 540).
+exloom_job_wait() {   # [folder] [seconds]
+  local f="${1:-}" end=$(( SECONDS + ${2:-540} )) nap="${EXLOOM_WAIT_NAP:-15}" b s prev="" gd dir
+  gd="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  while :; do
+    b="$(git -C "${f:-.}" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+    s="$(_exloom_there "${f:-.}" exloom_next_step "$b" 2>/dev/null)"
+    case "$s" in push|setup|branch|init|spec|spec-review|design|spec-approval|test-command|accept|accept-unproved|blocked)
+      [[ "$s" == "$prev" ]] && { echo "$s"; return 0; } ;; esac
+    prev="$s"
+    dir="$(awk -F'\t' -v f="$f" '$2==f{d=$1} END{print d}' "$gd/exloom/runs" 2>/dev/null)"
+    [[ -n "$dir" && -d "$dir" && -z "$(find "$dir" -type f -mmin -30 2>/dev/null | head -1)" ]] && { echo idle; return 0; }
+    (( SECONDS + nap > end )) && { echo running; return 0; }
+    sleep "$nap"
+  done
+}
 exloom_jobs() {   # "<branch><TAB><folder><TAB><next step>" for each worktree whose branch uses exloom
   local wt b
   while IFS=$'\t' read -r wt b; do

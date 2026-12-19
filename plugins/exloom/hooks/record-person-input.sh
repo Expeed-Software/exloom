@@ -110,7 +110,7 @@ _exloom_mark_spec_approved() {   # a draft spec inside the repository, not a lin
     && ! cmp -s "$f" "$t" && chmod "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" "$t" 2>/dev/null && mv -f "$t" "$f"
   rm -f "$t"
 }
-pend="$(tr -d '\r' < "$PEND" 2>/dev/null)"; rm -f "$PEND"
+pend="$(tr -d '\r' 2>/dev/null < "$PEND")"; rm -f "$PEND"
 [[ -n "$pend" ]] || exit 0
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fk="$(exloom_branch_identity HEAD)"
 asked="$(printf '%s\n' "$pend" | sed -n 's/^asked\t\([0-9T:Z-]*\)$/\1/p' | head -1)"; asked="${asked:-$now}"
