@@ -99,6 +99,15 @@
             "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard-reviewer-shell.sh"
           }
         ]
+      },
+      {
+        "matcher": "SendMessage",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard-run-message.sh"
+          }
+        ]
       }
     ],
     "SessionStart": [

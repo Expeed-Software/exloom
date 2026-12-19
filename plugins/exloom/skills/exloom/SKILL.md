@@ -24,7 +24,7 @@ Otherwise run `exloom_next_step "$B"` and act on it, then run it again. Stop at 
 
 **Nobody to ask.** When `exloom_no_person`, never call AskUserQuestion. If `exloom_unattended` too, the repository allows it: at `init` use exloom; at `spec-review` decide a gap with no recommendation yourself and list it too; skip `spec-approval`, the run stands in. Stop at `accept` and `accept-unproved`. Otherwise stop at the first question and name it. Never set `headless_approval` or `EXLOOM_HEADLESS_APPROVE`.
 
-Every question to the person is asked with AskUserQuestion, never as plain text, with your recommended option first and marked `(Recommended)`. The questions below are worded exactly as written. Only the person's click counts; never answer one yourself.
+Every question to the person is asked with AskUserQuestion, never as plain text, with your recommended option first and marked `(Recommended)`. The questions below are worded exactly as written, nothing added. Only the person's click counts; never answer one yourself.
 
 | Step | Do |
 |---|---|

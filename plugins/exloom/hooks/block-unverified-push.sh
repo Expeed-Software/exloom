@@ -80,6 +80,26 @@ fi
 
 [[ "$IS_PUBLISH" -eq 0 ]] && exit 0
 
+# A push runs where the command goes first, so the hook goes there too: cd <dir> or git -C <dir>.
+if [[ -n "${CMD_MATCH:-}" ]]; then
+  _pre="${CMD_MATCH%%[[:space:]]push*}"; [[ "$CMD_MATCH" == *"gh pr create"* ]] && _pre="${CMD_MATCH%%gh pr create*}${_pre}"
+  _unknown=0
+  [[ "$_pre" =~ (--git-dir|--work-tree|GIT_DIR=|GIT_WORK_TREE=) ]] && _unknown=1
+  while IFS= read -r _d; do
+    [[ -n "$_d" ]] || continue
+    _d="${_d#\"}"; _d="${_d%\"}"; _d="${_d#\'}"; _d="${_d%\'}"
+    case "$_d" in "~"|"~/"*) _d="${HOME}${_d#\~}" ;; esac
+    if [[ "$_d" == *'$'* || "$_d" == *'`'* || "$_d" == "-" ]] || ! cd "$_d" 2>/dev/null; then _unknown=1; fi
+  done < <(printf '%s\n' "$_pre" | grep -oE "(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)|[[:space:]]-C[[:space:]]+(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)" \
+             | sed -E "s/^[;&|([:space:]]*(cd|pushd|-C)[[:space:]]+//")
+  if [[ $_unknown -eq 1 ]]; then
+    exloom_gate_active_anywhere || exit 0
+    _exloom_block "push" "exloom cannot tell which folder this push runs in.
+Name the folder plainly and the branch by name: cd <folder> && git push origin <branch>"
+    exit 2
+  fi
+fi
+
 # ---------- repo + opt-in ----------
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 [[ -z "$REPO_ROOT" ]] && exit 0

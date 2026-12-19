@@ -23,13 +23,18 @@ a=(json.load(sys.stdin).get("tool_input") or {}).get("args"); f=a.get("folder") 
 else exit 0; fi
 folder="$(printf '%s' "$folder" | tr -d '\r' | tr '\\' '/')"; folder="${folder%/}"
 dir="$(printf '%s' "$dir" | tr -d '\r' | tr '\\' '/')"
-[[ -n "$script" && -n "$dir" && "$dir" != *$'\n'* ]] || exit 0
+[[ -n "$dir" && "$dir" != *$'\n'* ]] || exit 0
 _norm() { tr -d '\r' | awk '{sub(/[ \t]+$/,""); l[NR]=$0} END{n=NR; while(n>0 && l[n]=="") n--; for(i=1;i<=n;i++) print l[i]}' | git hash-object --stdin 2>/dev/null; }
-[[ "$(printf '%s' "$script" | _norm)" == "$(_norm < "$SHIPPED")" ]] || exit 0
+gd="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || exit 0
+if [[ "$(printf '%s' "$script" | _norm)" != "$(_norm < "$SHIPPED")" ]]; then   # a folder reused by another script is no longer a run's
+  if [[ -n "$dir" && -f "$gd/exloom/runs" ]] && grep -qF -- "$dir	" "$gd/exloom/runs"; then
+    t="$(mktemp "$gd/exloom/runs.XXXXXX")" && { grep -vF -- "$dir	" "$gd/exloom/runs" > "$t"; cat "$t" > "$gd/exloom/runs"; rm -f "$t"; }
+  fi
+  exit 0
+fi
 [[ "$folder" != *$'\n'* && "$folder" != *$'\t'* ]] || exit 0
 # A job's folder is a worktree of this repository, named as git names it.
 [[ -z "$folder" ]] || git worktree list --porcelain 2>/dev/null | tr -d '\r' | grep -qxF -- "worktree $folder" || exit 0
-gd="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || exit 0
 mkdir -p "$gd/exloom" 2>/dev/null || exit 0
 grep -qF -- "$dir	" "$gd/exloom/runs" 2>/dev/null || printf '%s\t%s\n' "$dir" "$folder" >> "$gd/exloom/runs"
 exit 0

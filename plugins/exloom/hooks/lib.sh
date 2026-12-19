@@ -85,14 +85,23 @@ exloom_is_protected_branch() {
   return 1
 }
 
+_exloom_mandatory_at() {   # <commit>: mandatory is on there; a file that does not parse counts as on, so the gate reports it
+  local m rc; m="$(exloom_opt mandatory "$1" 2>/dev/null)"; rc=$?
+  [[ $rc -eq 2 || "$m" == true ]]
+}
 exloom_gate_active() {   # exloom_gate_active [branch]
-  local br="${1:-}" root base="" range fp=--first-parent
+  local br="${1:-}" root base="" range fp=--first-parent r
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
   [[ -n "$root" ]] || return 1
   [[ -n "$br" ]] || br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
   [[ -n "$br" && "$br" != "HEAD" ]] && git rev-parse --verify --quiet "$br" >/dev/null 2>&1 && base="$(exloom_fork_point "$br" 2>/dev/null)"
   # The main line decides: the branch that first commits the options is not checked by them.
-  [[ "$(exloom_opt mandatory "${base:-HEAD}" 2>/dev/null)" == true ]] && return 0
+  if [[ -n "$base" ]]; then _exloom_mandatory_at "$base" && return 0
+  else   # no main line found for this branch: it cannot answer alone, so any main line that says yes decides
+    for r in HEAD refs/remotes/origin/HEAD main master dev develop origin/main origin/master origin/dev origin/develop; do
+      git rev-parse -q --verify "${r}^{commit}" >/dev/null 2>&1 && _exloom_mandatory_at "$r" && return 0
+    done
+  fi
   [[ -n "$br" && "$br" != "HEAD" ]] || return 1
   git rev-parse --verify --quiet "$br" >/dev/null 2>&1 || return 1
   if [[ -n "$base" ]]; then range="${base}..${br}"; else range="$br"; fp=""; fi
@@ -699,9 +708,13 @@ _exloom_needs_spec() {   # <checklist> <tip>
 
 _EXLOOM_SEC_RE='(^|[^a-z])auth([^a-z]|$|entic|oriz|z|n)|oauth|tenant|secret|crypto|jwt|api[-_]?key|(^|[^a-z])(security|password|credential|encrypt|cipher)|(^|[^a-z])(rbac|acl|sso|saml|oidc|iam)([^a-z]|$)'
 # Prints "normal", "risky" or "risky security"; one reason per line in _EXLOOM_RISK_REASONS. 1 = no base found.
-_exloom_settings_changed() {   # <base> <tip>: an option differs; a first file or a first test command is not a change
+_exloom_settings_changed() {   # <base> <tip>: an option differs; a first test command is not a change
   local a b
-  git cat-file -e "$1:.exloom.yml" 2>/dev/null || return 1
+  if ! git cat-file -e "$1:.exloom.yml" 2>/dev/null; then   # a first file counts unless it only keeps defaults or adds a check
+    b="$(exloom_opt_all "$2")" || return 0
+    printf '%s\n' "$b" | grep -vE '^(version	2|test_command	.*|mandatory	(true|false)|no_tests	false|max_rounds	3|smoke_test	(true|false)|headless_approval	false|jobs_in_place	(true|false)|pr_note	true|proof\.enabled	(true|false))$' | grep -q .
+    return
+  fi
   a="$(exloom_opt_all "$1")" || return 0; b="$(exloom_opt_all "$2")" || return 0
   [[ "$a" == *$'\n'"test_command	"* || "$a" == "test_command	"* ]] || b="$(printf '%s\n' "$b" | grep -v '^test_command	')"
   [[ "$a" != "$b" ]]
@@ -879,8 +892,10 @@ _exloom_g3() {   # <checklist> <tip>
   ci="$(exloom_repo_ci "$2")"
   if [[ "$ci" == github || "$ci" == azure ]]; then how="the tests run in CI (${ci})"
   elif [[ -z "$(exloom_test_command "$2")" ]]; then
-    [[ "$(exloom_opt no_tests "$2" 2>/dev/null)" == true ]] \
-      || { printf 'not met\tno test command is pinned (test_command in .exloom.yml)\ttests\n'; return 1; }
+    [[ -z "$(exloom_opt test_command base "$2" 2>/dev/null)" ]] \
+      || { printf 'not met\tthis branch removes the test command the main line pins\ttests\n'; return 1; }
+    [[ "$(exloom_opt no_tests base "$2" 2>/dev/null)" == true ]] \
+      || { printf 'not met\tno test command is pinned (test_command in .exloom.yml; no_tests counts once it is on the main line)\ttests\n'; return 1; }
     how="this repository runs no tests (no_tests in .exloom.yml)"
   else
     line="$(_exloom_tests_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"

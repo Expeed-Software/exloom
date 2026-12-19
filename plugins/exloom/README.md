@@ -109,7 +109,7 @@ Every option is one line in a committed `.exloom.yml`, written by `/exloom-setup
 |---|---|---|
 | `mandatory` | false | gate every branch for everyone, not only branches where someone chose exloom |
 | `test_command` | none | the command `record-tests.sh` runs; a change to it waits for a person's yes |
-| `no_tests` | false | this repository has no tests to run |
+| `no_tests` | false | this repository has no tests to run; read from the main line, so a branch cannot drop its own tests |
 | `ci` | unset | `github` or `azure`: the tests belong to CI and branch protection |
 | `max_rounds` | 3 | fix rounds before the person decides each open finding |
 | `smoke_test` | false | the start of a branch offers the smoke test first |

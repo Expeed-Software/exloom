@@ -120,6 +120,11 @@ exloom:builder)
   exloom_gate_active "$B" || _back "$verdict" false "exloom does not gate this branch"
   _trusted || _back "$verdict" false "not recorded: a verdict counts only from the exloom:run script"
   mkdir -p "$V" 2>/dev/null || _back "$verdict" false "cannot create $V"
+  # Which record a verdict goes to follows from where the branch stands, never from the reviewer's own word.
+  if [[ -n "$task" ]]; then exloom_task_review "$CL" "$(exloom_review_tip)" || _back "$verdict" false "not recorded: this branch has no review per task"
+  else case "$(exloom_next_step "$B" 2>/dev/null | head -1 | cut -f1)" in
+    plan|build|tests|smoke) _back "$verdict" false "not recorded: the whole branch is reviewed after it is built and tested" ;; esac
+  fi
   if [[ "$mode" == verify && -n "$from" && -z "$task" ]]; then
     gd="$(git rev-parse --absolute-git-dir 2>/dev/null)"; full="$(git rev-parse --verify -q "${from}^{commit}" 2>/dev/null)"
     missing="$(grep -F "\"head\":\"${full:-none}\"" "$V/$agent.findings.jsonl" 2>/dev/null | grep -F '"scope":"IN-SCOPE"' | grep -vF '"severity":"LOW"' \
