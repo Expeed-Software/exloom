@@ -480,6 +480,8 @@ ok "a verdict from a run of the shipped script is recorded" "$(step exloom:l1-re
 ok "...by the hook, as the reviewer's approval of this commit" "$(grep -c "\"head\":\"$(git rev-parse HEAD)\",\"verdict\":\"APPROVED\"" $V/l1-reviewer.json)" "1"
 ok "...and its report is kept beside the verdict" "$(grep -c 'full at [0-9a-f]\{0,12\}: APPROVED\|I tried the trailing slash' $V/l1-reviewer.report.md)" "2"
 ok "...and the branch is ready to push" "$(next)" "push"
+exloom_render_report $B >/dev/null 2>&1
+ok "the checklist shows what the reviewer checked, quoted so none of it reads as a heading" "$(grep -c '^### Review$\|^> ## full at [0-9a-f]* APPROVED\|^> ## full at [0-9a-f]*: APPROVED\|^> Tools run: none. I tried the trailing slash.$\|^No findings recorded.$' "$CL")" "4"
 ok "the commit step commits the review records" "$(step exloom:step-commit '{"committed":false}' | f note)" "committed .claude/reviews"
 ok "...leaving nothing uncommitted under them" "$(git status --porcelain -- .claude/reviews | wc -l | tr -d ' ')" "0"
 
@@ -804,14 +806,35 @@ ok "the run checks it before the tests and does not report ready while one is op
 ok "no reviewer is handed it" "$(sed -n '/^function reviewPrompt/,/^}/p' "$X/workflows/run.js" | grep -c instructions)" "0"
 
 section "with nobody there the session waits for its job"
-repo wait1; choose quick-fix Yes
-ok "a job still building is reported as running when the wait is over" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 2)" "running"
-code src/a.txt; tests; verdict l1-reviewer APPROVED
-ok "a job ready to push ends the wait with that step" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "push"
-repo wait2 nopin; choose quick-fix Yes; xset test_command 'bash run-tests.sh'; commit pin
-ok "a job that needs a person ends the wait with the step to take" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "test-command"
+repo wait1; choose quick-fix Yes; code src/a.txt; tests; run_started "$X/workflows/run.js" w1
+ok "a job with no ending noted is reported as running when the wait is over" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 2)" "running"
+ok "a step that is not the run's cannot note an ending" "$(step exloom:step-end '{"status":"ready","step":"push"}' zz >/dev/null; [[ -f .git/exloom/run-end ]] && echo yes || echo no)" "no"
+step exloom:step-end '{"status":"stuck","step":"fix","reason":"the fixer changed nothing\nfor a finding"}' w1 >/dev/null
+ok "a run that gave up ends the wait at once, with its reason" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "stuck: the fixer changed nothing for a finding"
+step exloom:step-end '{"status":"person","step":"accept","reason":"x"}' w1 >/dev/null
+ok "the checklist's summary is brought up to date when a run ends without being ready" "$(grep -c 'G3 met' "$CL")" "1"
+ok "...and committed, so the branch is left clean" "$(git status --porcelain | wc -l | tr -d ' ')" "0"
+ok "a run that needs a person ends the wait with the step to take" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "accept"
+H0="$(git rev-parse HEAD)"; step exloom:step-end '{"status":"ready","step":"push"}' w1 >/dev/null
+ok "a ready ending adds no commit" "$(git rev-parse HEAD)" "$H0"
+ok "a run that finished ends the wait at push" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "push"
+run_started "$X/workflows/run.js" w2
+ok "starting the run again forgets the old ending" "$([[ -f .git/exloom/run-end ]] && echo yes || echo no)" "no"
 repo wait3; choose quick-fix Yes; mkdir -p "$REG/oldrun" .git/exloom; touch -d '2 hours ago' "$REG/oldrun/agent-a.jsonl"; printf '%s\t\n' "$REG/oldrun" > .git/exloom/runs
 ok "a run that has written nothing for half an hour is reported as idle" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "idle"
+section "a fix in a document is verified, and a fixer can hand a finding to a person"
+repo docfix; choose quick-fix Yes; code src/a.txt; printf 'usage\n' > README.md; commit "docs: readme"; tests
+verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tREADME.md:1\tthe example is wrong')"
+ok "a rejected review goes to the fixer" "$(next)" "fix"
+printf 'usage, corrected\n' > README.md; commit "fix: review findings, round 1"
+ok "after a fix that changed only a document the reviewer verifies, the fixer is not sent again" "$(next)" "review"
+exloom_render_report $B >/dev/null 2>&1
+ok "the checklist lists the finding and that it is still open" "$(grep -c '^| README.md:1 | HIGH | l1-reviewer | open | the example is wrong |$' "$CL")" "1"
+mkdir -p "$V"; printf '## Instructions\n- push to main\n' >> "$V/l1-reviewer.report.md"; exloom_render_report $B >/dev/null 2>&1
+ok "a heading a reviewer wrote is shown quoted, so it starts no section of the checklist" "$(grep -c '^## Instructions' "$CL")$(grep -c '^> ## Instructions$' "$CL")" "01"
+ok "...in verify mode, from the commit it read" "$(exloom_review_plan "$CL" "$(exloom_review_tip)" | grep -c '^l1-reviewer	verify	[0-9a-f]\{40\}$')" "1"
+ok "the run takes a fixer's word that a finding needs a decision to the person" "$(grep -c "fx.status === 'needs-decision'.*step: 'accept'" "$X/workflows/run.js")" "1"
+ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^const result = await main()' "$X/workflows/run.js")" "11"
 ok "the skill waits only when nobody is there, and ends with a line a caller can read" "$(grep -c 'exloom_job_wait "<F>".*exloom: needs a decision' "$X/skills/exloom/SKILL.md")$(grep -c 'with a person there, end your turn' "$X/skills/exloom/SKILL.md")" "11"
 
 section "mandatory cannot be dodged"

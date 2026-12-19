@@ -107,11 +107,17 @@ _exloom_cfg_parse() {   # <the file's text>
   local -a stack=()
   local q1="^'(([^']|'')*)'\$" q2='^"([^"\\]*)"$'
   _EXLOOM_CFG_ERR=""; _EXLOOM_CFG_OUT=""
-  if [[ "${_EXLOOM_CFG_CACHE_IN:-}" == "$content" && -n "$content" ]]; then
-    _EXLOOM_CFG_OUT="$_EXLOOM_CFG_CACHE_OUT"; _EXLOOM_CFG_ERR="$_EXLOOM_CFG_CACHE_ERR"
+  local ci cn=0; [[ -n "${_EXLOOM_CFGC_IN+x}" ]] && cn=${#_EXLOOM_CFGC_IN[@]}
+  for ((ci = 0; ci < cn && ${#content} > 0; ci++)); do
+    [[ "${_EXLOOM_CFGC_IN[$ci]}" == "$content" ]] || continue
+    _EXLOOM_CFG_OUT="${_EXLOOM_CFGC_OUT[$ci]}"; _EXLOOM_CFG_ERR="${_EXLOOM_CFGC_ERR[$ci]}"
     [[ -z "$_EXLOOM_CFG_ERR" ]]; return
-  fi
-  _exloom_cfg_done() { _EXLOOM_CFG_CACHE_IN="$content"; _EXLOOM_CFG_CACHE_OUT="$_EXLOOM_CFG_OUT"; _EXLOOM_CFG_CACHE_ERR="$_EXLOOM_CFG_ERR"; [[ -z "$_EXLOOM_CFG_ERR" ]]; }
+  done
+  # Kept by the file's text, so a parse is never reused for other text; four texts cover base, commit and disk.
+  _exloom_cfg_done() {
+    local s=$(( ${_EXLOOM_CFGC_NEXT:-0} % 4 )); _EXLOOM_CFGC_NEXT=$(( s + 1 ))
+    _EXLOOM_CFGC_IN[$s]="$content"; _EXLOOM_CFGC_OUT[$s]="$_EXLOOM_CFG_OUT"; _EXLOOM_CFGC_ERR[$s]="$_EXLOOM_CFG_ERR"; [[ -z "$_EXLOOM_CFG_ERR" ]]
+  }
   while IFS= read -r line || [[ -n "$line" ]]; do
     lineno=$((lineno + 1)); line="${line%$'\r'}"
     case "$line" in
@@ -217,16 +223,31 @@ Available reviewers: ${EXLOOM_POLICY_AGENTS}" ;;
 _exloom_cfg_text() {   # <where> [tip]: the file's text. where: disk, base (as the branch's base has it) or a commit
   case "${1:-HEAD}" in
     disk) [[ -f "$EXLOOM_POLICY_FILE" ]] && cat "$EXLOOM_POLICY_FILE" ;;
-    base) local b; b="$(exloom_fork_point "${2:-HEAD}" 2>/dev/null)"; [[ -n "$b" ]] && MSYS_NO_PATHCONV=1 git show "$b:$EXLOOM_POLICY_FILE" 2>/dev/null ;;
-    *)    MSYS_NO_PATHCONV=1 git show "${1}:${EXLOOM_POLICY_FILE}" 2>/dev/null ;;
+    base) local b; b="$(exloom_fork_point "${2:-HEAD}" 2>/dev/null)"; [[ -n "$b" ]] && _exloom_cfg_at "$b" ;;
+    HEAD) _exloom_head_fast; _exloom_cfg_at "${_EXLOOM_HEAD:-HEAD}" ;;
+    *)    _exloom_cfg_at "$1" ;;
   esac
+}
+_exloom_cfg_at() { _exloom_cfg_load "$1"; [[ -z "$_EXLOOM_CFGT_VAL" ]] || printf '%s\n' "$_EXLOOM_CFGT_VAL"; }   # <commit>
+# Sets _EXLOOM_CFGT_VAL to the file's text at <commit>. A full commit id names one text for good, so that is kept.
+_exloom_cfg_load() {
+  local i n=0
+  _EXLOOM_CFGT_VAL=""
+  [[ "$1" =~ ^[0-9a-f]{40}$ ]] || { _EXLOOM_CFGT_VAL="$(MSYS_NO_PATHCONV=1 git show "${1}:${EXLOOM_POLICY_FILE}" 2>/dev/null)"; return 0; }
+  [[ -n "${_EXLOOM_CFGT_KEY+x}" ]] && n=${#_EXLOOM_CFGT_KEY[@]}
+  for ((i = 0; i < n; i++)); do [[ "${_EXLOOM_CFGT_KEY[$i]}" == "$PWD|$1" ]] && { _EXLOOM_CFGT_VAL="${_EXLOOM_CFGT[$i]}"; return 0; }; done
+  _EXLOOM_CFGT_VAL="$(MSYS_NO_PATHCONV=1 git show "${1}:${EXLOOM_POLICY_FILE}" 2>/dev/null)"
+  i=$(( ${_EXLOOM_CFGT_NEXT:-0} % 6 )); _EXLOOM_CFGT_NEXT=$(( i + 1 )); _EXLOOM_CFGT_KEY[$i]="$PWD|$1"; _EXLOOM_CFGT[$i]="$_EXLOOM_CFGT_VAL"
+  return 0
 }
 
 # Every value of one option, one per line. 2 = the file at that place does not parse.
 exloom_opt() {   # <key> [where] [tip]
   local text; text="$(_exloom_cfg_text "${2:-HEAD}" "${3:-}")"; [[ -n "$text" ]] || return 0
   _exloom_cfg_parse "$text" || return 2
-  printf '%s' "$_EXLOOM_CFG_OUT" | awk -F'\t' -v k="$1" '$1==k {sub(/^[^\t]*\t/,""); print}'
+  local k v
+  while IFS= read -r v; do k="${v%%$'\t'*}"; [[ "$k" == "$1" && "$v" == *$'\t'* ]] && printf '%s\n' "${v#*$'\t'}"; done <<< "$_EXLOOM_CFG_OUT"
+  return 0
 }
 
 exloom_opt_all() {   # <where>: every key and value, sorted. 2 = the file does not parse

@@ -31,3 +31,9 @@ One line per finding, then the commit:
 - <path>:<line> — NOT FIXED: <why a minimal fix is not possible>
 COMMIT: <sha>
 ```
+
+# When a finding cannot be fixed
+
+Some findings are not yours to fix: the only fix would contradict what the approved spec says, or the choice belongs to a person (accept a break, change a format, bump a version). Change nothing for such a finding and say so. Never make the same attempt twice, and never answer a finding by documenting the problem it names unless the finding asks for documentation.
+
+When the prompt asks for a structured output: `status` is `fixed` when you changed something for every finding, and `needs-decision` when at least one is as above; `note` names each such finding and the choice to be made, in one or two sentences each.

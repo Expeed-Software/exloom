@@ -2,7 +2,52 @@
 
 **Guided team development for Claude Code: from an idea to a reviewed, tested push.**
 
-On a feature branch, `/exloom` walks the work through each step and runs the next one until a person has to decide:
+## Why exloom exists
+
+An AI coding assistant will write a feature in minutes and tell you it is done. For one person working alone, that is enough: they asked for it, they watched it happen, and they decide whether to trust it.
+
+A team is different. The person who reviews the pull request, the lead who signs it off and the developer who picks the code up next month were not in that conversation. They need answers the code alone does not give:
+
+- What was actually asked for, and did a person agree to it?
+- Was the code reviewed by something other than the assistant that wrote it?
+- Do the tests pass on the code that is being pushed, not on an earlier version?
+- If a problem was found and left in, who decided that?
+
+Today those answers are usually "the assistant said so". exloom's idea is simple: **the assistant's word is not evidence; a recorded event is.**
+
+So exloom splits the work in two.
+
+**People decide what only people can decide.** What to build (the spec), and what to do about a problem the review could not get fixed. Each decision is a click in a dialog, and exloom records the click itself. A sentence the assistant writes in a file does not count.
+
+**Everything else runs without anyone watching.** After the spec is approved, a fixed script plans the work, builds it task by task, runs the tests, sends the result to independent reviewer agents and has their findings fixed. The order of those steps is in the script, not in instructions the assistant may or may not follow, and each result is written down by exloom, never by the agent that produced it.
+
+**Then the push is checked.** Before code leaves the developer's machine, exloom looks for three records: a person approved the spec, the final code was reviewed, and the tests passed on that code. If one is missing, the push is refused with the reason.
+
+What the team gets is one page per branch, in the pull request, that says what was asked for, what each reviewer checked and found, what was fixed, and what a person chose to accept. Nobody has to take the assistant's word, or the author's.
+
+That is the difference from the many good tools that help one developer go faster. They make the assistant more capable. exloom makes its work something a team can verify.
+
+## How it is built
+
+Most assistant workflows are written as instructions: pages of text telling the assistant to plan first, then test, then ask for a review. They work as long as the assistant follows them, and nothing notices when it skips one. Earlier versions of exloom were built that way too, and that is where they failed.
+
+exloom now has three parts, each doing the one thing it is suited to:
+
+| Part | What it is | What it does |
+|---|---|---|
+| The conversation | one short skill, `/exloom` | Talks with the person: the questions at the start, the spec, the approval, and any decision on a finding. Nothing else. |
+| The run | a script (`workflows/run.js`) | Holds the order of the steps as code: plan, build each task, tests, review, fix, up to three rounds. It asks exloom "what is next?", starts the agent for that step, and repeats. An agent does its one step and cannot choose the next. |
+| The records and the gate | shell hooks that Claude Code runs itself | Write down each result as it happens (a person's click, a reviewer's verdict, a test run) and check those records before a push. The assistant cannot write these records, and a hook refuses if it tries. |
+
+Three things follow from that:
+
+- **A step cannot be skipped by persuasion.** The script decides what runs next, from the records, not from what an agent says it did.
+- **Nobody marks their own work.** The agent that builds does not review; a reviewer returns a verdict and a hook records it; the test result is the command's exit code, not a sentence.
+- **It can run with nobody there.** Since the order is code, the run needs a person only for a decision, and stops with a clear line when it reaches one.
+
+## What it does
+
+On a feature branch, `/exloom` asks the person its few questions, then runs each step until the branch is ready or a person has to decide:
 
 1. **Brainstorm and spec** — the request becomes a spec with numbered requirements and acceptance criteria. A change to existing code gets a short change note; a bug fix starts from a failing test.
 2. **Plan** — a step-by-step plan someone other than its author can execute.
@@ -50,7 +95,7 @@ Three guarantees, and nothing else:
 | G2 | The final code was reviewed | each required reviewer's own recorded APPROVED; L1's must cover the pushed code | yes, one click per open finding |
 | G3 | The tests pass | the pinned test command, run by `record-tests.sh` on the committed code, exit 0; or tests owned by CI | only "no test is proved to catch this risky change", by click |
 
-The report in `.claude/reviews/<branch>.md` prints each as **met**, **accepted** or **not met**, with the reason. A branch with an accepted finding does not read the same as a clean one.
+The report in `.claude/reviews/<branch>.md` prints each as **met**, **accepted** or **not met**, with the reason. Under **Review** it lists every finding with where it stands now (fixed, accepted by a person, open or noted), and each reviewer's own account of what it checked. A branch with an accepted finding does not read the same as a clean one.
 
 **Nothing the session writes counts.** Every guarantee is read from a recorded event:
 
@@ -159,7 +204,7 @@ On a risky change, anything but `PROVED`, `PROVED_BY_MUTATION`, `TESTS_ONLY` or 
 
 Emergency bypass: `EXLOOM_REVIEW_SKIP=1` in your Claude Code session env. It is honoured unconditionally, and records itself in `.claude/reviews/<branch>.bypass.json` — commit that with the change so the bypass is findable afterwards.
 
-Runs with no one present: `headless_approval: true` in `.exloom.yml` lets a headless or SDK run (`claude -p`, CI) stand in for the spec approval and the test-command confirmation. It is read from the main line only, so it takes effect once merged, and it does nothing in a session where a person can be asked. An administrator can allow the same for every repository on a machine with `"EXLOOM_HEADLESS_APPROVE": "1"` under `env` in Claude Code's managed settings (`managed-settings.json`, which only an administrator can write: `C:\Program Files\ClaudeCode\` on Windows, `/Library/Application Support/ClaudeCode/` on macOS, `/etc/claude-code/` on Linux) lets a headless or CI run stand in for the spec approval and the test-command confirmation. User or repository settings never count. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl` and the report shows the guarantee as accepted, not met. It never stands in for accepting a finding or an unproved risky change.
+Runs with no one present: `headless_approval: true` in `.exloom.yml` lets a headless or SDK run (`claude -p`, CI) stand in for the spec approval and the test-command confirmation. It is read from the main line only, so it takes effect once merged, and it does nothing in a session where a person can be asked. An administrator can allow the same for every repository on a machine with `"EXLOOM_HEADLESS_APPROVE": "1"` under `env` in Claude Code's managed settings (`managed-settings.json`, which only an administrator can write: `C:\Program Files\ClaudeCode\` on Windows, `/Library/Application Support/ClaudeCode/` on macOS, `/etc/claude-code/` on Linux) lets a headless or CI run stand in for the spec approval and the test-command confirmation. User or repository settings never count. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl` and the report shows the guarantee as accepted, not met. It never stands in for accepting a finding or an unproved risky change. Such a run always goes the new-feature way, and the session waits for its job and ends with one line a caller can read: `exloom: ready, <branch>` or `exloom: needs a decision, <step>, <branch>`. A wrapper of your own that starts a job and ends its turn must set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, or Claude Code stops background work 10 minutes after the last turn.
 
 ### Teaching the risk rule your repository's vocabulary
 
@@ -235,7 +280,7 @@ Every loop is bounded:
 ## What's inside
 
 - **20 skills** — four you type as commands: `/exloom`, `/exloom-setup`, `/harden`, `/review-cleanup`. The rest are playbooks `/exloom` uses (`review-init`, `smoke-test` and `review-complete` among them), plus `starting-a-project` for a new project (product and architecture docs, and a skeleton whose commands pass) and `defining-a-design-system` (tokens, components and UI patterns in one document, checked at review): `brainstorming` (with a UI mock step for new screens, and a change-note mode for edits to existing code), `fixing-bugs` (reproduce, then test and fix in one commit), `planning-for-handoff`, `isolating-execution`, `executing-handoff-plans`, `auditing-plan-fidelity`, `review-gate`, `capturing-learnings`, `authoring-claude-md`, `maintaining-reference-docs`, and `using-exloom` (the index).
-- **10 agents** — `l1-reviewer` once over the branch, and per plan task when the person asks for that; `adversarial-reviewer` and `security-auditor` once, when the risk calls for them; `spec-reviewer`, which reads a finished spec against the code and never gates anything; `planner`, `builder` and `fixer`, which write the plan, build one task and apply the smallest fix for findings they are given; `step-next`, `step-tests` and `step-commit`, placeholders whose answers a hook fills in by running the real check. No reviewer can edit a file or create a worktree, and none records its own verdict: it returns it, and a hook writes the record.
+- **11 agents** — `l1-reviewer` once over the branch, and per plan task when the person asks for that; `adversarial-reviewer` and `security-auditor` once, when the risk calls for them; `spec-reviewer`, which reads a finished spec against the code and never gates anything; `planner`, `builder` and `fixer`, which write the plan, build one task and apply the smallest fix for findings they are given; `step-next`, `step-tests`, `step-commit` and `step-end`, placeholders whose answers a hook fills in by running the real check. No reviewer can edit a file or create a worktree, and none records its own verdict: it returns it, and a hook writes the record.
 - **1 scripted run** — `workflows/run.js`, started by `/exloom` as `exloom:run`. It holds the order of the steps after the spec is approved.
 - **6 scripts** — `config.sh` (the one writer of `.exloom.yml`), `record-tests.sh` (the pinned test command on the committed code), `prove-change-is-tested.sh` (narrowed to the tests the diff touches, falling back to the whole suite when that command will not run), `record-smoke.sh`, `lint-spec.sh` (gapless refs, a criterion under every requirement, no placeholders), and `record-verdict.sh`, which a reviewer calls to record its own verdict — nothing else may.
 - **8 hook scripts**, 9 registrations — record a person's click, record a reviewer's verdict on real dispatch, log each dispatch, deny writing a record by hand, refuse to resume a reviewer rather than dispatch a fresh one, refuse a worktree from a reviewer, block the push until the three guarantees hold, announce the flow at session start in a repository with the gate on.
