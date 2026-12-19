@@ -9,7 +9,7 @@ const str = { type: 'string' }
 const obj = (properties, required) => ({ type: 'object', properties, required })
 const NEXT = obj({
   step: str, branch: str, head: str, base: str, root: str, folder: str, spec: str, plan: str, task: str, task_title: str,
-  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, docs: str,
+  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, docs: str, instructions: str,
   reviewers: { type: 'array', items: obj({ agent: str, mode: str, from: str }, ['agent', 'mode']) },
   findings: { type: 'array', items: obj({ agent: str, cite: str, severity: str, reason: str }, ['cite', 'reason']) },
 }, ['step'])
@@ -25,9 +25,10 @@ const VERDICT = obj({
     severity: { type: 'string', enum: ['HIGH', 'MED', 'LOW'] }, scope: { type: 'string', enum: ['IN-SCOPE', 'PRE-EXISTING', 'ADDRESSED'] },
     cite: str, reason: str }, ['severity', 'scope', 'cite', 'reason']) },
   report: str, recorded: { type: 'boolean' }, note: str,
-}, ['verdict', 'round_needed', 'head', 'mode', 'findings'])
+}, ['verdict', 'round_needed', 'head', 'mode', 'findings', 'report'])
+const ASKED = obj({ items: { type: 'array', items: obj({ instruction: str, done: { type: 'boolean' }, evidence: str }, ['instruction', 'done']) } }, ['items'])
 
-const PERSON = ['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'accept', 'accept-unproved', 'blocked']
+const PERSON = ['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'test-command', 'accept', 'accept-unproved', 'blocked']
 const NOBODY = 'Nobody is there to answer a question: never ask one. '
 const folder = args && typeof args === 'object' && typeof args.folder === 'string' ? args.folder : ''
 const where = folder ? `\n\nThis job works in its own folder, ${folder}: a fresh checkout of the branch, where nothing is installed yet. Every command you run starts there. Install the project's dependencies before the first command that needs them.` : ''
@@ -51,11 +52,18 @@ function reviewPrompt(n, r, known) {
 }
 const review = (n, r, known) => work(reviewPrompt(n, r, known), { agentType: `exloom:${r.agent}`, schema: VERDICT, label: `${r.agent} (${r.mode})`, phase: 'Review' })
 
+const asked = (n, lead) => n.instructions ? `\n${lead}\n${n.instructions}` : ''
+async function notDone(n) {
+  const c = await work(`The person asked for these along with the work on branch ${n.branch}:\n${n.instructions}\n\nFor each line say whether the branch does it, judged from git diff ${n.base}...HEAD and the files, never from a commit message. Change nothing.`,
+    { schema: ASKED, label: 'what the person asked for', phase: 'Build', effort: 'low' })
+  return c && Array.isArray(c.items) ? c.items.filter(i => !i.done).map(i => `- ${i.instruction}${i.evidence ? ` (${i.evidence})` : ''}`).join('\n') : null
+}
+
 async function buildTask(n) {
   const what = n.task
     ? `Execute task ${n.task}${n.task_title ? ` (${n.task_title})` : ''} of the plan ${n.plan} on branch ${n.branch}. Spec: ${n.spec}.`
     : `Make the change that ${n.spec && n.spec !== 'none' ? `the spec ${n.spec} describes` : `the checklist .claude/reviews/${n.branch}.md describes`} on branch ${n.branch}, with its tests, and commit it.`
-  const b = await work(`${what}\nReturn task "${n.task}".`, { agentType: 'exloom:builder', schema: BUILT, label: n.task ? `task ${n.task}` : 'build', phase: 'Build' })
+  const b = await work(`${what}${asked(n, 'The person also asked for this along with the work; do what belongs to this change:')}\nReturn task "${n.task}".`, { agentType: 'exloom:builder', schema: BUILT, label: n.task ? `task ${n.task}` : 'build', phase: 'Build' })
   if (!b || b.status !== 'done') return stop('person', n, `task ${n.task || ''} is blocked: ${b ? b.note : 'the builder did not finish'}`)
   if (!n.task || !n.task_review) return null
   let v = await work(`Review task ${n.task} of ${n.plan}. Diff: git diff ${n.head}..${b.commit}\n\nReturn head ${b.commit}, mode full, task "${n.task}".`,
@@ -70,8 +78,7 @@ async function buildTask(n) {
   return null
 }
 
-const planRules = (typeof args === 'string' ? args : (args && typeof args.plan_rules === 'string' ? args.plan_rules : '')).slice(0, 4000).trim()
-let docsTried = false
+let docsTried = false, askedChecked = false
 let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, fixedAt = '', fixerSaid = ''
 for (let i = 0; i < 120; i++) {
   const n = await next()
@@ -90,7 +97,7 @@ for (let i = 0; i < 120; i++) {
   }
   if (n.step === 'plan') {
     phase('Plan')
-    const p = await work(`Write the plan for the spec ${n.spec} on branch ${n.branch}.${planRules ? `\nRules for this plan, from the person or the skill that called exloom:\n${planRules}` : ''}`, { agentType: 'exloom:planner', schema: PLANNED, label: 'plan', phase: 'Plan' })
+    const p = await work(`Write the plan for the spec ${n.spec} on branch ${n.branch}.${asked(n, 'The person also asked for this along with the work. Follow each line that is a rule for the plan, and give every other line a task:')}`, { agentType: 'exloom:planner', schema: PLANNED, label: 'plan', phase: 'Plan' })
     if (!p || p.status !== 'done' || !p.recorded) return stop('person', n, `no plan was recorded: ${p ? p.note : 'the planner did not finish'}`)
     continue
   }
@@ -98,6 +105,20 @@ for (let i = 0; i < 120; i++) {
     phase('Build')
     const halted = await buildTask(n)
     if (halted) return halted
+    continue
+  }
+  if (n.instructions && !askedChecked && ['tests', 'smoke', 'proof', 'review', 'push'].includes(n.step)) {
+    askedChecked = true
+    phase('Build')
+    let open = await notDone(n)
+    if (open) {
+      await work(`On branch ${n.branch} the person asked for these along with the work, and they are not done:\n${open}\nDo them and commit.\nReturn task "".`,
+        { agentType: 'exloom:builder', schema: BUILT, label: 'what the person asked for', phase: 'Build' })
+      open = await notDone(n)
+    }
+    if (open === null) return stop('stuck', n, 'the run could not check what the person asked for along with the work')
+    if (open) return stop('stuck', n, `the person asked for this along with the work and it is not done:\n${open}`)
+    last = ''
     continue
   }
   if (n.step === 'tests') {
@@ -158,7 +179,8 @@ for (let i = 0; i < 120; i++) {
     phase('Report')
     const c = await commit('Report')
     if (c && c.step && c.step !== 'push') { last = ''; continue }
-    return { status: 'ready', step: 'push', branch: n.branch, folder, reason: '', summary: c ? c.summary : '', line: c ? c.status : '' }
+    const did = n.instructions ? `\nAsked along with the work, and done:\n${n.instructions}` : ''
+    return { status: 'ready', step: 'push', branch: n.branch, folder, reason: '', summary: (c ? c.summary : '') + did, line: c ? c.status : '' }
   }
   return stop('stuck', n, `exloom:run has no rule for the step "${n.step}"`)
 }

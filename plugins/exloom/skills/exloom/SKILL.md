@@ -16,13 +16,13 @@ B="$(git rev-parse --abbrev-ref HEAD)"; CL=".claude/reviews/$B.md"
 
 If `exloom_hooks_are_crlf`, stop: tell the user to run `claude plugin update exloom@exloom`, never to change their git config.
 
-**`/exloom status`:** run `exloom_status_line "$B"; exloom_jobs; exloom_config show`; print the line, the jobs and the options as tables, and stop.
+**`/exloom status`:** run `exloom_status_line "$B"; exloom_jobs; exloom_config show`; print them as tables and stop.
 
-Otherwise run `exloom_next_step "$B"` and act on it, then run it again. Stop at `push`, at a question only the person can answer, or when a step repeats unchanged. Then print `exloom_status_line "$B"`.
+Otherwise, if `exloom_workflows_off` prints anything or you have no Workflow tool, print `exloom_workflows_help` and stop. Run `exloom_next_step "$B"` and act on it, then run it again. Stop at `push`, at a question only the person can answer, or when a step repeats unchanged. Then print `exloom_status_line "$B"`.
 
 ## Steps that belong to this conversation
 
-**Nobody to ask.** When `exloom_no_person`, never call AskUserQuestion. If `exloom_unattended` too, the repository allows it: at `init` use exloom; at `spec-review` decide a gap with no recommendation yourself and list it too; skip `spec-approval`, the run stands in. Stop at `accept` and `accept-unproved`. Otherwise stop at the first question and name it. Never set `headless_approval` or `EXLOOM_HEADLESS_APPROVE`.
+**Nobody to ask.** When `exloom_no_person`, never call AskUserQuestion. If `exloom_unattended` too, the repository allows it: at `init` use exloom and ask nothing, so the work runs as a new feature, whatever was asked; at `spec-review` decide a gap with no recommendation yourself and list it too; skip `spec-approval`, the run stands in. Stop at `accept` and `accept-unproved`. Otherwise stop at the first question and name it. Never set `headless_approval` or `EXLOOM_HEADLESS_APPROVE`. After starting a job do not end your turn, or the job is killed: run `exloom_job_wait "<F>"` (Bash timeout 600000) again while it prints `running`, then act on the run's result or the step printed; `idle` means the run died. End with one line, `exloom: ready, <branch>` or `exloom: needs a decision, <step>, <branch>`, the open findings under it.
 
 Every question to the person is asked with AskUserQuestion, never as plain text, with your recommended option first and marked `(Recommended)`. The questions below are worded exactly as written, nothing added. Only the person's click counts; never answer one yourself.
 
@@ -30,34 +30,35 @@ Every question to the person is asked with AskUserQuestion, never as plain text,
 |---|---|
 | `setup` | Run `exloom_config convert --commit`; say what it moved. Exit 3: ask "Drop <options>?"; on yes add `--drop-gone`. |
 | `branch` | Run `exloom:isolating-execution`. |
-| `init` | Unless `exloom_gate_active` or `exloom_set_up` (the repository has its options committed), ask once "Use exloom on this branch?"; on no, write nothing and stop. Follow `/review-init`, which commits the checklist. Then ask in one call: `Quick fix for branch <branch>?` (`Yes`, `No`), `Work type for branch <branch>?` (`New feature`, `Bug fix`, `Change to existing code`), `Review each task on branch <branch>?` (`Yes`, `No`; recommend `No`), `Smoke test for branch <branch>?` (`Run it`, `Waive it`; recommend `Run it` when the change can be run). A bug fix runs `exloom:fixing-bugs`. A change to existing code gets a change note in `**Spec:**` (`exloom:brainstorming`'s change-note mode); one task records `**Plan:** none`. With neither `test_command` nor `no_tests` in the committed `.exloom.yml`, pin a command as `/exloom-setup` step 2 does. |
-| `commit` | Commit the checklist with any test command `init` pinned. |
+| `init` | Unless `exloom_gate_active` or `exloom_set_up`, ask once "Use exloom on this branch?"; on no, write nothing and stop. Follow `/review-init`, which commits the checklist. Then ask in one call: `Quick fix for branch <branch>?` (`Yes`, `No`), `Work type for branch <branch>?` (`New feature`, `Bug fix`, `Change to existing code`), `Review each task on branch <branch>?` (`Yes`, `No`; recommend `No`), `Smoke test for branch <branch>?` (`Run it`, `Waive it`; recommend `Run it` when the change can be run). A bug fix runs `exloom:fixing-bugs`. A change to existing code gets a change note in `**Spec:**` (`exloom:brainstorming`'s change-note mode); one task records `**Plan:** none`. With neither `test_command` nor `no_tests` in the committed `.exloom.yml`, pin a command as `/exloom-setup` step 2 does. |
+| `commit` | Commit the checklist with any test command `init` pinned. The run commits `.verdicts/`. |
 | `commit-work` | Commit the changed files outside `.claude/reviews`, by name. |
 | `spec` | Run `exloom:brainstorming`; put its path in `**Spec:**`. |
 | `spec-review` | If `exloom_spec_criteria <spec>` prints nothing, convert the spec as `exloom:brainstorming` says; run `${CLAUDE_PLUGIN_ROOT}/scripts/lint-spec.sh <spec>`. Dispatch `exloom:spec-reviewer` once with the path and append its findings, lint errors included, under `## Spec review`. Never dispatch it again. Apply each gap's recommended answer to the spec and list it under `## Assumptions`, one line each: the gap and the answer taken. Ask only a gap with no recommendation, as its own question, up to four a call, its options the possible answers; apply what the person clicked. |
-| `design` | Add a `## Design` section to the spec, from the code and not from questions: the files and components to add or change, what is reused, the data flow, error handling, and each alternative rejected in one line. |
+| `design` | Add a `## Design` section to the spec, from the code, not questions: the files and components to add or change, what is reused, the data flow, error handling, and each alternative rejected in one line. |
 | `spec-approval` | Write the spec's path and a synopsis, one line per requirement, criterion, design decision and assumption, as your message. Then ask `Approve spec <path>?` with the path exactly as `**Spec:**` has it (`Approve`, `Change it`); on a change, edit and ask again; never edit the spec after an Approve. If `exloom_test_command_unconfirmed "$CL" HEAD 1 disk`, ask in the same call ``Pin test command `<its line>` for branch <branch>?`` (`Yes`, `No`). |
-| `accept` | The fix rounds are used. For each line of `exloom_open_findings "$CL" "$(exloom_review_tip)"` show the reviewer's reason and ask `Finding <cite> on branch <branch>?` (`Fix again`, `Accept: not a real problem`, `Accept: fix later, with a ticket`), up to four findings a call. On a ticket answer, add the ticket id to the ledger. |
+| `test-command` | Ask the pin question of `spec-approval`, alone. |
+| `accept` | For each line of `exloom_open_findings "$CL" "$(exloom_review_tip)"` show the reviewer's reason and ask `Finding <cite> on branch <branch>?` (`Fix again`, `Accept: not a real problem`, `Accept: fix later, with a ticket`), up to four findings a call. On a ticket answer, add the ticket id to the ledger. |
 | `accept-unproved` | Say what the proof printed, then ask `Ship branch <branch> with no test proved to catch the change?` (`Yes`, `No`). |
-| `push` | Print `exloom_branch_summary "$B"`. Never push unasked. A pull request body ends with `exloom_pr_note "$B"`. |
+| `push` | Print `exloom_branch_summary "$B"`. Never push unasked. A pull request body ends with `exloom_pr_note "$B"`. Push, or `gh pr create --head <branch>`, as a command on its own. |
 | `blocked` | Show `exloom_guarantees "$CL" "$(exloom_review_tip)"` and ask. |
 
 ## Every other step is a job
 
-A job starts only once the steps above are done: `exloom_job_start` refuses before that. Start it:
+`exloom_job_start` refuses until the steps above are done. Start a job:
 
 ```bash
 F="$(exloom_job_start "$B")"; echo "folder: ${F:-this folder}"
 ```
 
-That prints the job's folder: a worktree beside the repository, with this folder back on the main line. Call the Workflow tool with `name: "exloom:run"` and `args: {"folder": "<F>"}`. With no folder printed, pass none: the job runs here, so start no other until it ends. If the person or the skill that called `/exloom` gave rules for the plan, add `"plan_rules": "<their text>"`; pass nothing else. Say the job has started and that another feature can be started now, then end your turn: never wait for it.
+That prints the job's folder: a worktree beside the repository, with this folder back on the main line. Call the Workflow tool with `name: "exloom:run"` and `args: {"folder": "<F>"}`. With no folder printed, pass none: the job runs here, so start no other until it ends. Pass nothing else. What the person or the calling skill asked for beyond the spec (a file to update, rules for the plan) goes first, a line each, under `## Instructions` in the checklist, committed: the run does and reports each. Say the job has started and another feature can be started, then, with a person there, end your turn; never wait.
 
-The run plans, builds, runs the tests and the smoke test, reviews and fixes. It reports back with its `branch`, its `folder` and a `status`:
+The run reports back with its `branch`, `folder` and a `status`:
 
 - `ready`: print its summary; the branch may be pushed with `git push origin <branch>`.
 - `person`: say which branch asks, and take the step it names from the table above. Every `exloom_` call for a job runs in its folder: `cd "<folder>"` first, in the same command. After the answer, start the run again with the same folder.
-- `stuck`: show its reason and ask the person what to do.
+- `stuck`: show its reason and ask the person.
 
 On the main line, `exloom_jobs` lists each job's branch, folder and next step. `/exloom` there offers to start the run again for a job no run of this session is working on.
 
-Never do a job's work here: this conversation does not plan, build, run the tests, dispatch a reviewer or a fixer, or record anything. If the Workflow tool is not available, say so and stop.
+Never do a job's work here: no planning, building, testing, dispatching a reviewer or fixer, or recording.

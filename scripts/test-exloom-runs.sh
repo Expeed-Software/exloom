@@ -208,7 +208,7 @@ ok "an approved review does not make up for failing tests" "$(gate)" "2"
 section "a test command pinned on the branch needs a person's yes"
 repo pin nopin; choose quick-fix Yes; xset test_command 'bash run-tests.sh'; code src/a.txt; tests; verdict l1-reviewer APPROVED
 ok "G3 is not met while the command is unconfirmed" "$(g G3)" "not met"
-ok "the step asks the person" "$(next)" "spec-approval"
+ok "the step asks the person" "$(next)" "test-command"
 ask "Pin test command \`bash run-tests.sh\` for branch $B?" Yes
 ok "after the yes G3 is met" "$(g G3)" "met"
 ok "a test command is no reason for a security review" "$(exloom_required_reviewers HEAD)" "l1-reviewer"
@@ -457,7 +457,7 @@ run_started() {   # run_started <script file> <agent id>: Claude Code reports a 
   else python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Workflow","tool_input":{"name":"exloom:run","script":open(sys.argv[1],encoding="utf-8").read()},"tool_response":{"runId":"wf_1","transcriptDir":sys.argv[2]}}))' "$1" "$d"; fi \
     | bash "$X/hooks/run-registry.sh"
 }
-V1='{"verdict":"APPROVED","round_needed":"NO","head":"HEAD","mode":"full","findings":[]}'
+V1='{"verdict":"APPROVED","round_needed":"NO","head":"HEAD","mode":"full","findings":[],"report":"Tools run: none. I tried the trailing slash."}'
 
 repo rs1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose quick-fix Yes; commit
 ok "a placeholder's own answer is replaced by the real next step" "$(step exloom:step-next '{"step":"pending"}' | f step)" "build"
@@ -478,6 +478,7 @@ ok "a run of a script other than the shipped one records nothing either" "$(step
 run_started "$X/workflows/run.js" r1
 ok "a verdict from a run of the shipped script is recorded" "$(step exloom:l1-reviewer "$V1" r1 | f recorded)" "true"
 ok "...by the hook, as the reviewer's approval of this commit" "$(grep -c "\"head\":\"$(git rev-parse HEAD)\",\"verdict\":\"APPROVED\"" $V/l1-reviewer.json)" "1"
+ok "...and its report is kept beside the verdict" "$(grep -c 'full at [0-9a-f]\{0,12\}: APPROVED\|I tried the trailing slash' $V/l1-reviewer.report.md)" "2"
 ok "...and the branch is ready to push" "$(next)" "push"
 ok "the commit step commits the review records" "$(step exloom:step-commit '{"committed":false}' | f note)" "committed .claude/reviews"
 ok "...leaving nothing uncommitted under them" "$(git status --porcelain -- .claude/reviews | wc -l | tr -d ' ')" "0"
@@ -764,6 +765,54 @@ ok "in a mandatory repository with only the main line, making a branch and pushi
 d="$REG/pw2"; rm -rf "$d"; mkdir -p "$d/sub"; cd "$d" || exit 1; git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
 printf 'x\n' > a.txt; git add -A >/dev/null 2>&1; git commit -qm base; git checkout -q -b feat/free
 ok "where exloom is off, a push of any shape is nobody's business" "$(ph 'cd $X && git push')$(ph "cd sub && git push")$(ph "git add -A && git push")" "000"
+
+section "exloom stops where Claude Code's workflows are off"
+repo wf1
+ok "nothing says workflows are off" "$(CLAUDE_CONFIG_DIR="$REG/wf-none" exloom_workflows_off; echo $?)" "1"
+ok "the environment switch is seen" "$(CLAUDE_CONFIG_DIR="$REG/wf-none" CLAUDE_CODE_DISABLE_WORKFLOWS=1 exloom_workflows_off)" "CLAUDE_CODE_DISABLE_WORKFLOWS is set"
+mkdir -p "$REG/wf-user" .claude; printf '{\n  "theme": "dark",\n  "disableWorkflows" : true\n}\n' > "$REG/wf-user/settings.json"
+ok "the user's setting is seen" "$(CLAUDE_CONFIG_DIR="$REG/wf-user" exloom_workflows_off | grep -c 'disableWorkflows is true in')" "1"
+printf '{"disableWorkflows": false}\n' > "$REG/wf-user/settings.json"
+ok "...and false is not off" "$(CLAUDE_CONFIG_DIR="$REG/wf-user" exloom_workflows_off; echo $?)" "1"
+printf '{"disableWorkflows":true}\r\n' > .claude/settings.local.json
+ok "the project's own setting is seen" "$(CLAUDE_CONFIG_DIR="$REG/wf-none" exloom_workflows_off | grep -c 'settings.local.json')" "1"
+rm -f .claude/settings.local.json
+ok "the message says where to switch it on and that nothing changed" "$(exloom_workflows_help | grep -c 'Dynamic workflows\|Nothing was changed')" "2"
+ok "/exloom checks before its first step, and not for status" "$(awk '/exloom_workflows_off/{w=NR} /^\*\*`\/exloom status`/{s=NR} /^## Steps that belong/{t=NR} END{print (s<w && w<t) ? "yes" : "no"}' "$X/skills/exloom/SKILL.md")" "yes"
+
+section "what the first run by hand found"
+repo hand1 nopin; git checkout -q -b feat/bare
+ok "a new branch with no checklist prints no error from the library" "$(exloom_fork_point HEAD 2>&1 | grep -c 'No such file')" "0"
+git checkout -q $B; choose quick-fix No; choose work-type "Bug fix"; xset test_command 'bash run-tests.sh'; commit pin
+ok "a bug fix that waits only on the test command names that step" "$(next)" "test-command"
+ok "...and it is a step for the person" "$(grep -c "'test-command'" "$X/workflows/run.js")" "1"
+pvr() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | bash "$X/hooks/protect-verdicts.sh" >/dev/null 2>&1; echo $?; }
+ok "reading lines of the dialog recorder with sed is allowed" "$(pvr 'sed -n 30,110p hooks/record-person-input.sh')" "0"
+ok "...a sed that writes a file is not" "$(pvr 'sed -n 1w.claude/x hooks/record-person-input.sh')" "2"
+ok "...nor one given a second script" "$(pvr "sed -n 1p -e 'w .claude/x' hooks/record-person-input.sh")" "2"
+ok "...nor an edit in place" "$(pvr 'sed -n 1p -i hooks/record-person-input.sh')" "2"
+ok "...nor one followed by another command" "$(pvr 'sed -n 30,110p hooks/record-person-input.sh; bash hooks/record-person-input.sh')" "2"
+repo hand2; choose quick-fix Yes
+mkdir -p src/security && echo x > src/security/ApiKeyFilter.java && printf 'version: 2\nmandatory: true\n' > .exloom.yml && git add -A && git commit -qm work
+exloom_risk HEAD >/dev/null
+ok "every reason for the risk is kept, the code's before exloom's own settings" "$_EXLOOM_RISK_REASONS" "auth, tenancy, secrets or crypto; changes exloom's own settings"
+repo hand3; choose quick-fix Yes
+printf '\n## Instructions\n\n- Update the row for 71 in STATUS.md\n- Tests are named with the refs\n\n## Rulings\n' >> "$CL"; git add -A; git commit -qm cl
+code src/a.txt
+ok "the run is handed what the person asked for along with the work" "$(step exloom:step-next '{"step":"pending"}' | grep -c '"instructions":"- Update the row for 71 in STATUS.md\\n- Tests are named with the refs"')" "1"
+ok "the run checks it before the tests and does not report ready while one is open" "$(grep -c "askedChecked = true\|it is not done" "$X/workflows/run.js")" "2"
+ok "no reviewer is handed it" "$(sed -n '/^function reviewPrompt/,/^}/p' "$X/workflows/run.js" | grep -c instructions)" "0"
+
+section "with nobody there the session waits for its job"
+repo wait1; choose quick-fix Yes
+ok "a job still building is reported as running when the wait is over" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 2)" "running"
+code src/a.txt; tests; verdict l1-reviewer APPROVED
+ok "a job ready to push ends the wait with that step" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "push"
+repo wait2 nopin; choose quick-fix Yes; xset test_command 'bash run-tests.sh'; commit pin
+ok "a job that needs a person ends the wait with the step to take" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "test-command"
+repo wait3; choose quick-fix Yes; mkdir -p "$REG/oldrun" .git/exloom; touch -d '2 hours ago' "$REG/oldrun/agent-a.jsonl"; printf '%s\t\n' "$REG/oldrun" > .git/exloom/runs
+ok "a run that has written nothing for half an hour is reported as idle" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "idle"
+ok "the skill waits only when nobody is there, and ends with a line a caller can read" "$(grep -c 'exloom_job_wait "<F>".*exloom: needs a decision' "$X/skills/exloom/SKILL.md")$(grep -c 'with a person there, end your turn' "$X/skills/exloom/SKILL.md")" "11"
 
 section "mandatory cannot be dodged"
 repo md1; git checkout -q main; printf 'future_option: true\n' >> .exloom.yml; commit; git update-ref refs/remotes/origin/main HEAD
