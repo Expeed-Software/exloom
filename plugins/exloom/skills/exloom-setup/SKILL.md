@@ -15,7 +15,7 @@ exloom_legacy_options; exloom_config show
 
 On CRLF, say this and stop: exloom's hooks have Windows line endings, so `bash` outside Git Bash stops at the first `\r`. Tell the user to run `claude plugin marketplace update exloom` and `claude plugin update exloom@exloom`; never suggest changing their git config.
 
-If `exloom_legacy_options` printed anything, the repository has option files from exloom 6, which exloom no longer reads. Run `exloom_config convert`, show the user `git status --short` and the new `.exloom.yml`, and go to step 7. Tell them any option it reported as gone.
+If `exloom_legacy_options` printed anything, the repository has exloom 6 option files. On a protected branch, first `git checkout -b chore/exloom-setup`. Run `exloom_config convert --commit`, say what it moved, and stop. Exit 3 means nothing changed: ask once, "Drop <the options it names> and convert?"; on yes add `--drop-gone`.
 
 Otherwise run `exloom_config init` if there is no `.exloom.yml`. To change one option later, the user names it: run `exloom_config set <key> <value>` or `exloom_config list <key> <item>...` and go to step 7.
 
