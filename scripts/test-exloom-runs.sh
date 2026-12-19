@@ -715,6 +715,7 @@ ok "a shortened --all is not read as a branch" "$(ph "git push --al origin")$(ph
 ok "git stash push is not a push" "$(ph "git stash push -m wip")" "0"
 if [[ $hasjq -eq 1 ]]; then
   ok "a cd on its own line" "$(phj "$(printf 'git status\ncd %s\ngit push' "$W")")" "2"
+  ok "the word push broken over two lines" "$(phj "$(printf 'git pu\\\nsh origin %s' "$B")")" "2"
   ok "a continued line" "$(phj "$(printf 'git \\\n  -C %s push' "$W")")" "2"
   ok "a cd split by quotes" "$(phj "c\"\"d $W && git push")" "2"
   ok "a quoted path to git" "$(phj "\"C:/Program Files/Git/cmd/git.exe\" push origin $B")" "2"

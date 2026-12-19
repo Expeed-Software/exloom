@@ -10,7 +10,7 @@ exloom_may_touch_receipts() {
 }
 
 exloom_may_publish() {   # quotes and backslashes out first: the shell drops them from `pu""sh`
-  local p="${1//\\/}"; p="${p//\"/}"; p="${p//\'/}"
+  local p="${1//\\\\\\n/}"; p="${p//\\/}"; p="${p//\"/}"; p="${p//\'/}"
   case "$p" in
     *[Pp][Uu][Ss][Hh]*|*send-pack*|*create*|*new*|*merge_pull_request*|*delete_file*) return 0 ;;
   esac
