@@ -151,7 +151,9 @@ _exloom_push_segment() {
       --delete|-d) deletion=1; continue ;;
       --repo|-o|--push-option|--exec|--receive-pack) skip_next=1; continue ;;
       --repo=*|--push-option=*|--exec=*|--receive-pack=*) continue ;;
-      -*) continue ;;
+      -u|--set-upstream|-f|--force|--force-with-lease|--force-with-lease=*|--force-if-includes|--no-verify|--verify|-q|--quiet|-v|--verbose) continue ;;
+      -n|--dry-run|--porcelain|--progress|--no-progress|--atomic|--follow-tags|--no-follow-tags|--thin|--no-thin|-4|-6|--no-recurse-submodules) continue ;;
+      -*) allrefs=1; continue ;;   # an option exloom does not know, a shortened --all among them
     esac
     positionals+=( "$t" )
   done

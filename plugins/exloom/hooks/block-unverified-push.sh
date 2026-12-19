@@ -32,9 +32,7 @@ exloom_may_publish "$HOOK_INPUT" || exit 0
 # shellcheck source=/dev/null
 . "$SCRIPT_DIR/lib.sh"
 # Claude Code says which folder the session's shell is in; the hook itself may be started elsewhere.
-if [[ -z "${EXLOOM_PUSH_AT:-}" ]]; then
-  _cwd="$(exloom_json_field "$HOOK_INPUT" cwd)"; [[ -n "$_cwd" && -d "$_cwd" ]] && cd "$_cwd" 2>/dev/null
-fi
+_cwd="$(exloom_json_field "$HOOK_INPUT" cwd)"; [[ -n "$_cwd" && -d "$_cwd" ]] && cd "$_cwd" 2>/dev/null
 exloom_enter_job "$HOOK_INPUT"
 
 # ---------- which tool fired? ----------
@@ -53,6 +51,20 @@ case "$TOOL" in
   *) exit 0 ;;
 esac
 
+_json_text() {   # a JSON string's text, for when no JSON parser is installed
+  local s="$1" o="" c
+  while [[ -n "$s" ]]; do
+    case "$s" in
+      '\n'*) o+=$'\n'; s="${s:2}" ;; '\t'*) o+=$'\t'; s="${s:2}" ;; '\r'*) s="${s:2}" ;;
+      '\"'*) o+='"'; s="${s:2}" ;; '\\'*) o+='\'; s="${s:2}" ;; '\/'*) o+='/'; s="${s:2}" ;;
+      '\'*) return 1 ;;
+      *) c="${s%%\\*}"; o+="$c"; s="${s:${#c}}" ;;
+    esac
+  done
+  printf '%s' "$o"
+}
+
+_PUBRE='(^|[^[:alnum:]_])git(\.exe)?["'"'"']?[[:space:]]+([^;&|]*[[:space:]])?push([[:space:];&|)"'"'"']|$)|(^|[^[:alnum:]_])gh(\.exe)?["'"'"']?[[:space:]]+([^;&|]*[[:space:]])?(pr[[:space:]]+(create|new)|--push)([^[:alnum:]_-]|$)'
 if [[ "$IS_PUBLISH" -eq 0 ]]; then
   # Treat as a Bash command; match git push / gh pr create. The command may
   # contain quotes, so the sed fallback (which truncates at the first quote) is
@@ -69,61 +81,94 @@ try:
 except Exception:
     print("")' 2>/dev/null || true)"
   fi
+  if [[ -z "$CMD" ]]; then CMD="$(_json_text "$(printf '%s' "$HOOK_INPUT" | _exloom_sed_str command)")" || CMD=""; fi
   [[ -z "$CMD" ]] && CMD="$HOOK_INPUT"
-  # Collapse newlines/tabs so a multi-line command still matches on one line.
-  # (A backslash line-continuation can still evade this — documented limit; the
-  # gate is a cooperating-team tool, not an obfuscation-proof boundary.)
   CMD_MATCH="${CMD//$'\n'/ }"; CMD_MATCH="${CMD_MATCH//$'\r'/ }"; CMD_MATCH="${CMD_MATCH//$'\t'/ }"
-  # git push (allowing git global options) or gh pr create. Trailing boundary is
-  # any non-word char or end-of-string, so `git push;`, `cd x && git push`,
-  # `(git push)` all match; `git pushx` does not.
-  if printf '%s' "$CMD_MATCH" | grep -Eq '(^|[^[:alnum:]_])git(\.exe)?([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+push([^[:alnum:]_]|$)|(^|[^[:alnum:]_])gh(\.exe)?([[:space:]]+(-R|--repo)[[:space:]=]+[^[:space:]]+)*[[:space:]]+pr[[:space:]]+create([^[:alnum:]_]|$)'; then
+  # A publish is looked for one line at a time, a continued line joined to the next; `git stash push` is not one.
+  _d="${CMD//$'\\\n'/ }"; [[ "$CMD" == "$HOOK_INPUT" ]] && { _d="${_d//\\\\\\n/ }"; _d="${_d//\\n/$'\n'}"; }
+  if printf '%s\n' "$_d" | sed -E 's/(^|[^[:alnum:]_])git[[:space:]]+stash[[:space:]]+push/\1git stash save/g' | grep -aEiq "$_PUBRE"; then
     IS_PUBLISH=1
   fi
 fi
 
 [[ "$IS_PUBLISH" -eq 0 ]] && exit 0
 
-# Where a command line runs cannot be read from its text. A plain `git push` is taken at its word.
-# For anything more, every branch checked out in a worktree of this repository is checked as well,
-# and a command holding anything that could run the push elsewhere is refused.
-WIDE=0; HEADS=""; REFUSE=""
-_PUBRE='(^|[^[:alnum:]_])git(\.exe)?([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+push([^[:alnum:]_]|$)|(^|[^[:alnum:]_])gh(\.exe)?([[:space:]]+(-R|--repo)[[:space:]=]+[^[:space:]]+)*[[:space:]]+pr[[:space:]]+create([^[:alnum:]_]|$)'
+# exloom judges a push before it runs, so nothing else may run in the same command: a push is
+# `git push <plain words>` and a pull request is `gh pr create` with literal text, and no more.
+HEADS=""; REFUSE=""
 _PLAIN='[A-Za-z0-9_./:@+=~^,-]+'
-_MOVES='(^|[^[:alnum:]_/.-])(cd|pushd|popd|eval|source|exec|xargs|env|builtin|command|sudo)([^[:alnum:]_/.=-]|$)|(^|[[:space:]])-C([[:space:]]|$)|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE|CDPATH=|HOME=|[$`\\]|(^|[^[:alnum:]_/.-])(ba|z|da|k)?sh(\.exe)?[[:space:]]+-[A-Za-z]*c'
+_TAIL='([[:space:]]+2>&1)?([[:space:]]*\|[[:space:]]*(tail|head|cat)([[:space:]]+-[A-Za-z0-9]+|[[:space:]]+[0-9]+)*)?[[:space:]]*'
 if [[ -n "${CMD:-}" ]]; then
-  _c="$CMD_MATCH"; [[ "$CMD" == "$HOOK_INPUT" ]] && { _c="${_c//\\n/ ; }"; _c="${_c//\\t/ }"; _c="${_c//\\r/ }"; }   # raw JSON when no parser is there
-  HEADS="$(printf '%s\n' "$_c" | grep -oE "(^|[[:space:]])(--head|-H)[[:space:]=]+${_PLAIN}([[:space:]]|\$)" | sed -E "s/^[[:space:]]*(--head|-H)[[:space:]=]+//; s/[[:space:]]*\$//; s/^[^:]*://")"
-  _unread=0   # a head flag the hook cannot read cleanly, or a flag touched by a quote
-  [[ "$(printf '%s\n' "$_c" | grep -oE -- '--head|-[A-Za-z]*H' | wc -l | tr -d ' ')" == "$(printf '%s\n' "$HEADS" | grep -c .)" ]] || _unread=1
-  printf '%s\n' "$_c" | grep -Eq -- "[\"']-|-[\"']|--?[A-Za-z-]*[\"']" && _unread=1
-  if [[ "$CMD" != *$'\n'* && "$CMD" != *$'\r'* && "$CMD" =~ ^[[:space:]]*git(\.exe)?[[:space:]]+push([[:space:]]+${_PLAIN})*[[:space:]]*$ ]]; then HEADS=""
-  elif [[ "$CMD" != "$HOOK_INPUT" && $_unread -eq 0 && "$CMD" =~ ^[[:space:]]*gh(\.exe)?[[:space:]]+pr[[:space:]]+create([[:space:]]|$) \
-          && "$(printf '%s\n' "$_c" | grep -oE "$_PUBRE" | wc -l | tr -d ' ')" == 1 ]]; then :
+  _lit=$'\001'; _nl=$'\002'; _ok=1; _out=""
+  if [[ "$CMD" == "$HOOK_INPUT" || "$CMD" == *"$_lit"* || "$CMD" == *"$_nl"* ]]; then _ok=0
   else
-    WIDE=1
-    if printf '%s\n' "$_c" | grep -Eq "$_MOVES"; then
-      REFUSE="exloom cannot tell where this push runs.
-Run the push on its own, with the branch named plainly: git push origin <branch>"
-      # A folder the command names may be another repository with its own gate: ask there as well.
-      if [[ -z "${EXLOOM_PUSH_AT:-}" ]]; then
-        _here="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; _seen=$'\n'
-        while IFS= read -r _d; do
-          _d="${_d#\"}"; _d="${_d%\"}"; _d="${_d#\'}"; _d="${_d%\'}"; case "$_d" in "~"|"~/"*) _d="${HOME}${_d#\~}" ;; esac
-          [[ -n "$_d" && -d "$_d" ]] || continue
-          _oc="$(git -C "$_d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || continue
-          [[ -n "$_oc" && "$_oc" != "$_here" && "$_seen" != *$'\n'"$_oc"$'\n'* ]] || continue
-          _seen+="$_oc"$'\n'
-          ( cd "$_d" && printf '%s' "$HOOK_INPUT" | EXLOOM_PUSH_AT=1 bash "${BASH_SOURCE[0]}" ) || exit 2
-        done < <(printf '%s\n' "$_c" | grep -oE "(cd|pushd|-C|--git-dir=?|--work-tree=?|GIT_DIR=|GIT_WORK_TREE=)[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:];&|()]+)" | sed -E 's/^(cd|pushd|-C|--git-dir=?|--work-tree=?|GIT_DIR=|GIT_WORK_TREE=)[[:space:]]*//')
-      fi
-    elif [[ $_unread -eq 1 ]] && printf '%s\n' "$_c" | grep -Eq '(^|[^[:alnum:]_])gh(\.exe)?[[:space:]]'; then
-      REFUSE="exloom cannot read which branch this pull request is for.
-Name it plainly: gh pr create --head <branch> ..."
-    fi
+    # Literal text (a here-document with a quoted tag, a quoted string with nothing to expand) becomes one mark.
+    _t="$(printf '%s' "$CMD" | tr -d '\r' | tr '\n' '\002')"; while [[ "$_t" == *"$_nl" ]]; do _t="${_t%"$_nl"}"; done
+    _hre='"\$\(cat <<'"'"'([A-Za-z_]+)'"'"$'\002'
+    while [[ "$_t" =~ $_hre ]]; do
+      _d="${BASH_REMATCH[1]}"; _open="${BASH_REMATCH[0]}"; _pre="${_t%%"$_open"*}"; _rest="$_nl${_t#*"$_open"}"
+      [[ "$_rest" == *"$_nl$_d$_nl"* ]] || { _ok=0; break; }
+      _after="${_rest#*"$_nl$_d$_nl"}"; [[ "$_after" == ')"'* ]] || { _ok=0; break; }
+      _t="$_pre$_lit${_after#')"'}"
+    done
+    _i=0; _n=${#_t}
+    while (( _ok && _i < _n )); do
+      case "${_t:_i:1}" in
+        "'") _r="${_t:_i+1}"; [[ "$_r" == *"'"* ]] || { _ok=0; break; }
+             _s="${_r%%"'"*}"; _out+="$_lit"; _i=$(( _i + ${#_s} + 2 )) ;;
+        '"') _r="${_t:_i+1}"; [[ "$_r" == *'"'* ]] || { _ok=0; break; }
+             _s="${_r%%'"'*}"; [[ "$_s" == *'$'* || "$_s" == *'`'* || "$_s" == *'\'* ]] && { _ok=0; break; }
+             _out+="$_lit"; _i=$(( _i + ${#_s} + 2 )) ;;
+        *)   _s="${_t:_i}"; _s="${_s%%[\'\"]*}"; _out+="$_s"; _i=$(( _i + ${#_s} )) ;;
+      esac
+    done
+  fi
+  _BOOL='(--draft|-d|--fill|-f|--fill-first|--fill-verbose|--web|-w|--no-maintainer-edit|--dry-run|--editor|-e)'
+  _VAL='(--title|-t|--body|-b|--base|-B|--repo|-R|--assignee|-a|--label|-l|--reviewer|-r|--milestone|-m|--project|-p|--template|-T|--body-file|-F)'
+  _ITEM="(${_BOOL}|${_VAL}([[:space:]]+|=)(${_PLAIN}|${_lit})|(--head|-H)([[:space:]]+|=)${_PLAIN})"
+  _GITOK="git[[:space:]]+(add|commit)([[:space:]]+(${_PLAIN}|${_lit}))*"
+  if [[ "$CMD" != *$'\n'* && "$CMD" != *$'\r'* && "$CMD" =~ ^([[:space:]]*git(\.exe)?[[:space:]]+push([[:space:]]+${_PLAIN})*)${_TAIL}$ ]]; then
+    CMD_MATCH="${BASH_REMATCH[1]}"
+  elif [[ $_ok -eq 1 && "$_out" =~ ^[[:space:]]*gh(\.exe)?[[:space:]]+pr[[:space:]]+create([[:space:]]+${_ITEM})*${_TAIL}$ ]]; then
+    CMD_MATCH=""
+    HEADS="$(printf '%s\n' "$_out" | grep -aoE "(^|[[:space:]])(--head|-H)([[:space:]]+|=)${_PLAIN}" | sed -E 's/^[[:space:]]*(--head|-H)([[:space:]]+|=)//; s/^[^:]*://')"
+  elif [[ $_ok -eq 1 ]] && ! printf '%s\n' "$_out" | tr '\002' '\n' | grep -aEiq "$_PUBRE" \
+       && [[ "$_out" =~ ^[[:space:]]*${_GITOK}([[:space:]]*(&&|;|${_nl})[[:space:]]*${_GITOK})*${_TAIL}$ ]]; then
+    exit 0   # a commit whose message mentions a push
+  else
+    REFUSE="exloom checks a push before it runs, so the push has to be the whole command.
+Push with, on its own:            git push origin <branch>
+Open the pull request with:       gh pr create --head <branch> --title '...' --body '...'
+A command that only mentions a push in its text is refused as well: use the Grep or Read tool for that."
   fi
 else   # a GitHub tool names the branch it writes to
-  HEADS="$(printf '%s\n%s\n' "$(exloom_tool_input "$HOOK_INPUT" head)" "$(exloom_tool_input "$HOOK_INPUT" branch)" | sed 's/^[^:]*://' | grep -xE "$_PLAIN")"
+  HEADS="$(printf '%s\n%s\n' "$(exloom_tool_input "$HOOK_INPUT" head)" "$(exloom_tool_input "$HOOK_INPUT" branch)" | sed 's/^[^:]*://' | grep .)"
+  printf '%s\n' "$HEADS" | grep . | grep -qvxE "$_PLAIN" && REFUSE="exloom cannot read the branch this tool writes to: its name holds characters exloom does not accept."
+fi
+
+# A refused command may have been headed for another repository: every folder it names is asked.
+_gate_somewhere() {
+  git rev-parse --git-dir >/dev/null 2>&1 && exloom_gate_active_anywhere && return 0
+  local t b d c seen=$'\n'; local -a found=( "$PWD" )
+  while IFS= read -r t; do
+    [[ -n "$t" ]] || continue
+    case "$t" in "~"|"~/"*) t="${HOME}${t#\~}" ;; esac
+    for b in "${found[@]}"; do
+      case "$t" in /*|[A-Za-z]:*) d="$t" ;; *) d="$b/$t" ;; esac
+      [[ -d "$d" ]] || continue
+      [[ ${#found[@]} -lt 24 ]] && found+=( "$d" )
+      c="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || continue
+      [[ "$seen" == *$'\n'"$c"$'\n'* ]] && continue
+      seen+="$c"$'\n'
+      ( cd "$d" && exloom_gate_active_anywhere ) && return 0
+    done
+  done < <(printf '%s\n' "${CMD:-}" | sed 's/\\[nrt]/ /g' | tr -s '[:space:]"'"'"';&|()=<>\\' '\n' | awk '!s[$0]++')
+  return 1
+}
+if [[ -n "$REFUSE" ]]; then
+  _gate_somewhere || exit 0
+  _exloom_block "push" "$REFUSE"
+  exit 2
 fi
 
 # ---------- repo + opt-in ----------
@@ -131,7 +176,6 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 [[ -z "$REPO_ROOT" ]] && exit 0
 cd "$REPO_ROOT" || exit 0
 CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
-if [[ -n "$REFUSE" ]] && exloom_gate_active_anywhere; then _exloom_block "push" "$REFUSE"; exit 2; fi
 
 DOC_WARN=""
 exloom_gate_active "$CURRENT_BRANCH" && ! exloom_is_protected_branch "$CURRENT_BRANCH" && DOC_WARN="$(exloom_doc_warnings ".claude/reviews/${CURRENT_BRANCH}.md" HEAD 2>/dev/null)"
@@ -160,21 +204,11 @@ Push each feature branch by its own name: git push origin <branch>"
     VBRANCHES+=( "$tb" )
   done <<< "$TARGETS"
   # An all-deletion push ships no code.
-  [[ ${#VBRANCHES[@]} -eq 0 && $WIDE -eq 0 ]] && exit 0
+  [[ ${#VBRANCHES[@]} -eq 0 ]] && exit 0
 fi
 while IFS= read -r _b; do
   [[ -n "$_b" ]] && git show-ref --verify -q "refs/heads/$_b" 2>/dev/null && [[ " ${VBRANCHES[*]:-} " != *" $_b "* ]] && VBRANCHES+=( "$_b" )
 done <<< "$HEADS"
-if [[ $WIDE -eq 1 ]]; then
-  [[ " ${VBRANCHES[*]:-} " == *" $CURRENT_BRANCH "* ]] || VBRANCHES+=( "$CURRENT_BRANCH" )
-  while IFS=$'\t' read -r _w _b; do
-    [[ -n "$_b" && " ${VBRANCHES[*]} " != *" $_b "* ]] && VBRANCHES+=( "$_b" )
-  done < <(_exloom_worktrees)
-fi
-_wide_note() {   # <branch that stopped it>
-  [[ $WIDE -eq 1 ]] && echo "exloom: this command is more than a plain push, so every branch checked out in a worktree was checked, and '$1' is not ready. To push one branch, run on its own: git push origin <branch>. To open its pull request: gh pr create --head <branch> ..." >&2
-  return 0
-}
 
 # ---------- validate each branch being pushed ----------
 LEGACY="$(exloom_legacy_options | tr '\n' ' ')"
@@ -207,7 +241,7 @@ Run /exloom: its push step commits it in one commit."
   # a softer exit code: an approve/cancel prompt cannot express two of its three
   # answers, so it blocks like everything else and hands the session a question
   # to put to the user.
-  case "$?" in 0) ;; *) _wide_note "$br"; [[ -n "$DOC_WARN" ]] && printf '%s\n' "$DOC_WARN" >&2; exit 2 ;; esac
+  case "$?" in 0) ;; *) [[ -n "$DOC_WARN" ]] && printf '%s\n' "$DOC_WARN" >&2; exit 2 ;; esac
 done
 
 if [[ -n "$DOC_WARN" ]]; then

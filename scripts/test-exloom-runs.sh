@@ -695,64 +695,70 @@ ok "...and under a name that only carries a reviewer's" "$(msg 'l1-reviewer-2')"
 ok "a message to any other agent goes through" "$(msg research-helper)" "0"
 ok "...and one that only mentions a reviewer in its text" "$(printf '{"tool_name":"SendMessage","tool_input":{"to":"helper","message":"ask the l1-reviewer"}}' | bash "$X/hooks/guard-run-message.sh" >/dev/null 2>&1; echo $?)" "0"
 
-section "a push is checked wherever it could run"
+section "a push is the whole command, or it is refused"
 repo pw1; choose quick-fix Yes; commit answers; code src/a.txt; W="$PWD.worktrees/feat-x"; git checkout -q main; git worktree add -q "$W" $B >/dev/null 2>&1
 ph() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?; }
 phj() { jq -n --arg c "$1" '{tool_name:"Bash","tool_input":{command:$c}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?; }
+hasjq=0; command -v jq >/dev/null 2>&1 && hasjq=1
 ok "the unready branch named outright is blocked" "$(ph "git push origin $B")" "2"
-ok "a plain push of the main line from the session folder goes through" "$(ph "git push origin main")" "0"
-ok "cd into the worktree, then a bare push" "$(ph "cd $W && git push")" "2"
-ok "...with a quoted folder and HEAD" "$(ph "cd '$W' && git push -u origin HEAD")" "2"
-ok "git -C the worktree" "$(ph "git -C $W push")" "2"
-ok "a folder named by a variable" "$(ph 'cd $WT && git push')" "2"
-ok "a git dir named another way" "$(ph "git --git-dir=$W/.git push")" "2"
-ok "a subshell" "$(ph "(cd $W && git push)")" "2"
-ok "a second cd" "$(ph "cd /tmp && cd $W && git push")" "2"
-ok "a push handed to another shell" "$(ph "bash -c 'cd $W && git push'")" "2"
-ok "env -C" "$(ph "env -C $W git push")" "2"
-ok "gh pr create after a cd" "$(ph "cd $W && gh pr create --fill")" "2"
-if command -v jq >/dev/null 2>&1; then
+ok "a plain push of the main line goes through" "$(ph "git push origin main")$(ph "git push -u origin main 2>&1 | tail -3")" "00"
+for c in "cd $W && git push" "cd '$W' && git push -u origin HEAD" "git -C $W push" 'cd $WT && git push' "git --git-dir=$W/.git push" \
+         "(cd $W && git push)" "cd /tmp && cd $W && git push" "bash -c 'cd $W && git push'" "env -C $W git push" "cd $W && gh pr create --fill" \
+         "git add -A && git commit -qm x && git push origin main" "git checkout $B && git push origin HEAD" "git push origin main & git push origin $B" \
+         "git push origin main; git push origin $B" "if cd $W; then git push; fi" "builtin cd $W && git push" "eval git push origin main" \
+         "GIT_DIR=$W/.git git push" "git --work-tree . push origin $B" "git --namespace n push origin $B" "GIT push origin $B" \
+         "git subtree push --prefix=. origin $B" "gh pr new --head $B" "gh repo create foo --source=. --push" "gh -R o/r pr create --head main" \
+         "git push origin 'main'" 'git push origin $(git branch --show-current)' "echo git push" "git push origin main && echo done"; do
+  ok "refused: $c" "$(ph "$c")" "2"
+done
+ok "a shortened --all is not read as a branch" "$(ph "git push --al origin")$(ph "git push --mirr origin")" "22"
+ok "git stash push is not a push" "$(ph "git stash push -m wip")" "0"
+if [[ $hasjq -eq 1 ]]; then
   ok "a cd on its own line" "$(phj "$(printf 'git status\ncd %s\ngit push' "$W")")" "2"
+  ok "a continued line" "$(phj "$(printf 'git \\\n  -C %s push' "$W")")" "2"
   ok "a cd split by quotes" "$(phj "c\"\"d $W && git push")" "2"
+  ok "a quoted path to git" "$(phj "\"C:/Program Files/Git/cmd/git.exe\" push origin $B")" "2"
   ok "a push inside a pull request body" "$(phj "gh pr create --title t --body \"\$(git -C $W push)\"")" "2"
+  ok "a here-document whose tag is not quoted" "$(phj "$(printf 'gh pr create --title t --body "$(cat <<EOF\nsome text\nEOF\n)"')")" "2"
   ok "a pull request for the unready branch by name" "$(phj "gh pr create --head $B --title 'a b' --body 'c d'")" "2"
-  ok "a pull request from the session folder, for the main line, goes through" "$(phj "gh pr create --title 'a b' --body 'c d'")" "0"
+  ok "...with the head glued to its flag, among other flags, or in quotes" "$(phj "gh pr create -H$B")$(phj "gh pr create -dH $B --title t")$(phj "gh pr create \"--head\" $B --title t")$(phj "gh pr create --title --head $B")" "2222"
+  ok "a pull request from the session folder, for the main line, goes through" "$(phj "gh pr create --title 'Add push support' --body 'after this, git push works'")" "0"
+  ok "a commit whose message mentions a push is not a push" "$(phj "git add -A && git commit -m 'fix: git push check'")$(phj "$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\nrun git push after\nEOF\n)"')")" "00"
+  ok "...unless something else rides along" "$(phj "git commit -m 'git push' && cd $W")" "2"
   ok "a GitHub tool that writes to the unready branch" "$(jq -n --arg b "$B" '{tool_name:"mcp__github__push_files",tool_input:{branch:$b,files:[]}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
   ok "...and one that opens its pull request" "$(jq -n --arg b "$B" '{tool_name:"mcp__github__create_pull_request",tool_input:{head:$b,base:"main",title:"t"}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
+  ok "...and one whose branch name exloom cannot read" "$(jq -n '{tool_name:"mcp__github__push_files",tool_input:{branch:"feat/#1",files:[]}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
 fi
 r="$(printf '{"tool_name":"Bash","tool_input":{"command":"git add -A && git push origin main"}}' | bash "$X/hooks/block-unverified-push.sh" 2>&1 >/dev/null)"
-ok "a command that is more than a plain push names the branch that stopped it and how to push one" "$(printf '%s' "$r" | grep -c "'$B' is not ready. To push one branch, run on its own: git push origin <branch>")" "1"
-ok "a folder the hook cannot go to is refused: a variable" "$(ph 'cd $ELSEWHERE && git push origin main')" "2"
-ok "...a folder that does not exist" "$(ph 'cd /no/such/place && git push origin main')" "2"
-ok "...GIT_DIR set for the push" "$(ph "GIT_DIR=/tmp/x/.git git push origin main")" "2"
-ok "...eval" "$(ph "eval git push origin main")" "2"
-if command -v jq >/dev/null 2>&1; then
-  ok "a pull request whose head is written in a way the hook cannot read is checked widely" "$(phj "gh pr create -dH $B --title t")" "2"
-  ok "a pull request body may hold a here-document" "$(phj "$(printf 'gh pr create --title t --body "$(cat <<EOF\nsome text\nEOF\n)"')")" "0"
-  ok "a bare cd, popd, CDPATH and a cd by HOME are refused too" "$(phj "cd && git push origin main")$(phj "pushd /tmp; popd; git push origin main")$(phj "CDPATH=/x cd y; git push origin main")$(phj "HOME=/x; cd; git push origin main")" "2222"
-  ok "a -C or --git-dir written with a variable inside the pushing git is refused" "$(phj 'git -C $X push')$(phj 'git --git-dir=$X/.git push origin main')" "22"
-fi
+ok "the refusal gives the two forms to use" "$(printf '%s' "$r" | grep -c 'git push origin <branch>\|gh pr create --head <branch>')" "2"
+np() { ( p="$REG/nojson-bin"; mkdir -p "$p"; for t in bash git grep sed awk tr head tail cat wc sort uniq cut dirname basename mkdir rm date env sh printf readlink realpath mktemp ls stat diff comm tee xargs find cmp expr uname test true false sleep id touch; do
+           s="$(command -v $t 2>/dev/null)"; [[ -n "$s" && ! -e "$p/$t" ]] && ln -s "$s" "$p/$t" 2>/dev/null; done
+         printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | PATH="$p" bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $? ); }
+ok "with no JSON parser a plain push of the main line still goes through" "$(np "git push origin main")" "0"
+ok "...the unready branch is still blocked, pushed or opened as a pull request" "$(np "git push origin $B")$(np "gh pr create --head $B --title t")" "22"
+ok "...and a compound command is still refused" "$(np "cd $W && git push")$(np 'git commit -m \"x\" && git push')" "22"
 ( cd "$W" && tests && verdict l1-reviewer APPROVED && commit records ) >/dev/null 2>&1
 ok "the branch in the worktree is now ready" "$(exloom_next_step $B)" "push"
-ok "once the branch is ready it is pushed by name from the session folder" "$(ph "git push origin $B")" "0"
-ok "...and by a compound command that moves nothing" "$(ph "git add -A && git push origin main")$(ph "git status; git push origin $B")" "00"
-ok "...while one that changes folder is refused even now, with the plain form" "$(ph "cd $W && git push -u origin HEAD")$(printf '{"tool_name":"Bash","tool_input":{"command":"cd %s && git push"}}' "$W" | bash "$X/hooks/block-unverified-push.sh" 2>&1 >/dev/null | grep -c 'git push origin <branch>')" "21"
+ok "once the branch is ready it is pushed by name from the session folder" "$(ph "git push origin $B")$(ph "git push -u origin $B 2>&1 | tail -2")" "00"
+ok "...and a compound command is refused all the same, ready or not" "$(ph "cd $W && git push -u origin HEAD")$(ph "git status; git push origin $B")" "22"
 git branch -q feat/z main; ZW="$PWD.worktrees/feat-z"; git worktree add -q "$ZW" feat/z >/dev/null 2>&1
 ( cd "$ZW" && mkdir -p .claude/reviews/feat && printf '# c\n**Spec:** none\n**Plan:** none\n' > .claude/reviews/feat/z.md && printf 'z\n' > src/z.txt && git add -A && git commit -qm z ) >/dev/null 2>&1
-ok "a second job that is not ready does not stop the plain push of the first" "$(ph "git push origin $B")" "0"
-ok "...but a compound command is held back by it" "$(ph "git status && git push origin $B")" "2"
-if command -v jq >/dev/null 2>&1; then
-  ok "the pull request of the ready branch opens while the other job is unready" "$(phj "gh pr create --head $B --title 'a b' --body \"\$(cat <<'EOF'\nbody text\nEOF\n)\"")" "0"
-  ok "...and one whose head sits in quotes is refused, with the plain form" "$(phj "gh pr create \"--head\" $B --title t")" "2"
+ok "a second job that is not ready does not stop the push of the first" "$(ph "git push origin $B")" "0"
+if [[ $hasjq -eq 1 ]]; then
+  ok "...nor its pull request, body in a here-document" "$(phj "$(printf 'gh pr create --head %s --title "feat(x): add push support" --body "$(cat <<'"'"'EOF'"'"'\n## Summary\nrun git push after $(this)\nEOF\n)"' "$B")")" "0"
+  ok "the folder Claude Code reports for the shell is the one a bare push is judged in" "$(jq -n --arg d "$ZW" '{tool_name:"Bash",cwd:$d,tool_input:{command:"git push"}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)$(jq -n --arg d "$W" '{tool_name:"Bash",cwd:$d,tool_input:{command:"git push -u origin HEAD"}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "20"
 fi
+OUT="$REG/pw-out"; mkdir -p "$OUT/sub"
+ok "from a folder outside the repository, a command that names it is refused" "$(cd "$OUT" && ph "cd $W && git push")$(cd "$OUT" && ph "git -C $W push")" "22"
+ok "...also when the way there is taken in two steps" "$(cd "$OUT/sub" && ph "cd .. && cd ../pw1 && git push")" "2"
+( cd "$REG/pw1" && git branch -q feat/q main && git checkout -q feat/q && mkdir -p .claude/reviews/feat && printf '# c\n**Spec:** none\n**Plan:** none\n' > .claude/reviews/feat/q.md && printf 'q\n' > src/q.txt && git add -A && git commit -qm q && git checkout -q --detach feat/q ) >/dev/null 2>&1
+ok "a detached HEAD pushed to any branch name is blocked" "$(cd "$REG/pw1" && ph "git push origin HEAD:feat/q")$(cd "$REG/pw1" && ph "git push origin HEAD:refs/heads/zzz")" "22"
+( cd "$REG/pw1" && git checkout -q main ) >/dev/null 2>&1
+d="$REG/pw3"; rm -rf "$d"; mkdir -p "$d"; cd "$d" || exit 1; git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
+printf 'version: 2\nmandatory: true\n' > .exloom.yml; git add -A >/dev/null 2>&1; git commit -qm base
+ok "in a mandatory repository with only the main line, making a branch and pushing it in one command is refused" "$(ph "git checkout -b feat/new && git commit -qam n && git push -u origin feat/new")" "2"
 d="$REG/pw2"; rm -rf "$d"; mkdir -p "$d/sub"; cd "$d" || exit 1; git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
 printf 'x\n' > a.txt; git add -A >/dev/null 2>&1; git commit -qm base; git checkout -q -b feat/free
-OUT="$REG/pw-out"; mkdir -p "$OUT"
-ok "a session whose folder is outside the repository is checked in the folder its command names" "$(cd "$OUT" && ph "cd $W && git push")" "2"
-ok "...and the folder Claude Code reports for the shell is the one the push is judged in" "$(cd "$OUT" && jq -n --arg c "git push" --arg d "$ZW" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}' 2>/dev/null | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
-( cd "$REG/pw1" && git branch -q feat/q main && git checkout -q feat/q && mkdir -p .claude/reviews/feat && printf '# c\n**Spec:** none\n**Plan:** none\n' > .claude/reviews/feat/q.md && printf 'q\n' > src/q.txt && git add -A && git commit -qm q && git checkout -q main ) >/dev/null 2>&1
-ok "HEAD moved earlier in the command does not hide the branch written to" "$(cd "$REG/pw1" && ph "git switch --detach feat/q && git push origin HEAD:feat/q")" "2"
-ok "git.exe and gh -R are publishes too" "$(cd "$REG/pw1" && ph "git.exe push origin $B")$(cd "$REG/pw1" && ph "cd $ZW && gh -R o/r pr create --fill")" "02"
 ok "where exloom is off, a push of any shape is nobody's business" "$(ph 'cd $X && git push')$(ph "cd sub && git push")$(ph "git add -A && git push")" "000"
 
 section "mandatory cannot be dodged"

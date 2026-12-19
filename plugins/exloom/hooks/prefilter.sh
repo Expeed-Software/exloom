@@ -11,7 +11,7 @@ exloom_may_touch_receipts() {
 
 exloom_may_publish() {
   case "$1" in
-    *push*|*create*|*merge_pull_request*|*delete_file*) return 0 ;;
+    *[Pp][Uu][Ss][Hh]*|*create*|*new*|*merge_pull_request*|*delete_file*) return 0 ;;
   esac
   return 1
 }

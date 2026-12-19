@@ -124,6 +124,7 @@ exloom:builder)
   if [[ -n "$task" ]]; then exloom_task_review "$CL" "$(exloom_review_tip)" || _back "$verdict" false "not recorded: this branch has no review per task"
   else case "$(exloom_next_step "$B" 2>/dev/null | head -1 | cut -f1)" in
     review|fix|accept|push) ;;
+    commit-work) git diff --quiet HEAD 2>/dev/null || _back "$verdict" false "not recorded: the whole branch is reviewed after it is built and tested" ;;   # only untracked files: the code reviewed is HEAD
     *) _back "$verdict" false "not recorded: the whole branch is reviewed after it is built and tested" ;; esac
   fi
   if [[ "$mode" == verify && -n "$from" && -z "$task" ]]; then
