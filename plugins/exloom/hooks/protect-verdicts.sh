@@ -158,7 +158,7 @@ case "$TOOL" in
       # the start of the command. Inside `<branch>` the `>` follows a letter, so
       # it is not one. `2>/dev/null` IS a redirect, and its target is /dev/null,
       # which is not a receipt.
-      REDIR="$(printf '%s' "$SCAN_CMD"         | grep -oE '(^|[[:space:]]|&|[0-9])>>?[[:space:]]*[^[:space:];|&()]+'         | sed -E 's/^.*>>?[[:space:]]*//')"
+      REDIR="$(printf '%s' "$SCAN_CMD" | sed -E 's/<[A-Za-z0-9_./-]+>//g' | grep -oE '>[>|]?[[:space:]]*[^[:space:];|&()>]+' | sed -E 's/^>[>|]?[[:space:]]*//')"
       if ! printf '%s' "$REDIR" | grep -Eq "$VERDICT_RE"          && ! printf '%s' "$SCAN_CMD" | grep -Eq '(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|python[0-9.]*[[:space:]]+-c|perl[[:space:]]+-[a-z]*e|node[[:space:]]+(-e|--eval|-p|--print)'; then
         exit 0
       fi

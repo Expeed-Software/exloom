@@ -21,7 +21,7 @@ top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 cd "$top" 2>/dev/null || exit 0
 exloom_gate_active_anywhere || exit 0
 hit=""
-printf '%s' "$to" | tr '[:upper:]' '[:lower:]' | grep -Eq "(^|[^a-z-])(${REV})([^a-z-]|\$)" && hit=1
+printf '%s' "$to" | tr '[:upper:]' '[:lower:]' | grep -Eq "(${REV})" && hit=1
 if [[ -z "$hit" ]]; then
   id="$(printf '%s' "$to" | tr -cd 'A-Za-z0-9_-')"; f="$(_exloom_runs_file)"
   if [[ -n "$id" && "$id" == "$to" && -f "$f" ]]; then

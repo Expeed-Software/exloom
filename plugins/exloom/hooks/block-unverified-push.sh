@@ -31,6 +31,10 @@ fi
 exloom_may_publish "$HOOK_INPUT" || exit 0
 # shellcheck source=/dev/null
 . "$SCRIPT_DIR/lib.sh"
+# Claude Code says which folder the session's shell is in; the hook itself may be started elsewhere.
+if [[ -z "${EXLOOM_PUSH_AT:-}" ]]; then
+  _cwd="$(exloom_json_field "$HOOK_INPUT" cwd)"; [[ -n "$_cwd" && -d "$_cwd" ]] && cd "$_cwd" 2>/dev/null
+fi
 exloom_enter_job "$HOOK_INPUT"
 
 # ---------- which tool fired? ----------
@@ -73,57 +77,39 @@ except Exception:
   # git push (allowing git global options) or gh pr create. Trailing boundary is
   # any non-word char or end-of-string, so `git push;`, `cd x && git push`,
   # `(git push)` all match; `git pushx` does not.
-  if printf '%s' "$CMD_MATCH" | grep -Eq '(^|[^[:alnum:]_])git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+push([^[:alnum:]_]|$)|(^|[^[:alnum:]_])gh[[:space:]]+pr[[:space:]]+create([^[:alnum:]_]|$)'; then
+  if printf '%s' "$CMD_MATCH" | grep -Eq '(^|[^[:alnum:]_])git(\.exe)?([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+push([^[:alnum:]_]|$)|(^|[^[:alnum:]_])gh(\.exe)?([[:space:]]+(-R|--repo)[[:space:]=]+[^[:space:]]+)*[[:space:]]+pr[[:space:]]+create([^[:alnum:]_]|$)'; then
     IS_PUBLISH=1
   fi
 fi
 
 [[ "$IS_PUBLISH" -eq 0 ]] && exit 0
 
-# A push runs where the command goes first, so the hook goes there too. Two forms are followed: one
-# leading `cd <dir> &&` and a `-C <dir>` on the pushing git. Anything else that could move the push is refused.
-if [[ -n "${CMD:-}" && "$CMD" == "$HOOK_INPUT" ]]; then   # no JSON parser: the raw text is all there is to judge
-  if printf '%s' "$CMD" | grep -Eq '(^|[^[:alnum:]_/.-])(cd|pushd|popd|eval|source|exec|builtin|command|env|xargs|sudo|bash|sh)[[:space:]]|[[:space:]]-C[[:space:]]|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE' \
-     && exloom_gate_active_anywhere; then
-    _exloom_block "push" "exloom cannot tell where this push runs.
-Push on its own, with the branch named plainly: git push origin <branch>"
-    exit 2
+# Where a command line runs cannot be read from its text. A plain `git push` is taken at its word; for
+# anything more, every branch checked out in a worktree of this repository is checked as well.
+WIDE=0; HEADS=""
+_PUBRE='(^|[^[:alnum:]_])git(\.exe)?([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+push([^[:alnum:]_]|$)|(^|[^[:alnum:]_])gh(\.exe)?([[:space:]]+(-R|--repo)[[:space:]=]+[^[:space:]]+)*[[:space:]]+pr[[:space:]]+create([^[:alnum:]_]|$)'
+_PLAIN='[A-Za-z0-9_./:@+=~^,-]+'
+if [[ -n "${CMD:-}" ]]; then
+  if [[ "$CMD" != *$'\n'* && "$CMD" != *$'\r'* && "$CMD" =~ ^[[:space:]]*git(\.exe)?[[:space:]]+push([[:space:]]+${_PLAIN})*[[:space:]]*$ ]]; then :
+  elif [[ "$CMD" != "$HOOK_INPUT" && "$CMD" =~ ^[[:space:]]*gh(\.exe)?[[:space:]]+pr[[:space:]]+create([[:space:]]|$) \
+          && "$(printf '%s\n' "$CMD_MATCH" | grep -oE "$_PUBRE" | wc -l | tr -d ' ')" == 1 ]]; then
+    # Nothing runs before it and nothing else in it publishes: it ships this folder's branch, or the one it names.
+    HEADS="$(printf '%s\n' "$CMD_MATCH" | grep -oE "(--head|-H)[[:space:]=]+[\"']?${_PLAIN}" | sed -E "s/^(--head|-H)[[:space:]=]+[\"']?//; s/^[^:]*://")"
+  else WIDE=1; fi
+  # A folder the command names may be another repository: the same push is checked there too.
+  if [[ $WIDE -eq 1 && -z "${EXLOOM_PUSH_AT:-}" ]]; then
+    _here="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; _seen=$'\n'
+    while IFS= read -r _d; do
+      _d="${_d#\"}"; _d="${_d%\"}"; _d="${_d#\'}"; _d="${_d%\'}"; case "$_d" in "~"|"~/"*) _d="${HOME}${_d#\~}" ;; esac
+      [[ -n "$_d" && -d "$_d" ]] || continue
+      _oc="$(git -C "$_d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || continue
+      [[ -n "$_oc" && "$_oc" != "$_here" && "$_seen" != *$'\n'"$_oc"$'\n'* ]] || continue
+      _seen+="$_oc"$'\n'
+      ( cd "$_d" && printf '%s' "$HOOK_INPUT" | EXLOOM_PUSH_AT=1 bash "${BASH_SOURCE[0]}" ) || exit 2
+    done < <(printf '%s\n' "$CMD_MATCH" | grep -oE "(cd|pushd|-C|--git-dir=?|--work-tree=?)[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:];&|()]+)" | sed -E 's/^(cd|pushd|-C|--git-dir=?|--work-tree=?)[[:space:]]*//')
   fi
-elif [[ -n "${CMD:-}" ]]; then
-  _orig="$PWD"; _unknown=0; _lead=0
-  _cm="${CMD//$'\r'/ }"; _cm="${_cm//$'\n'/ ; }"; _cm="${_cm//$'\t'/ }"
-  _cm="$(exloom_strip_heredocs "$_cm")"
-  _cm="$(printf '%s' "$_cm" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'/ /g" | sed -E 's/(-m|--message=?)[[:space:]]*"[^"]*"/ /g')"
-  _tok="(\"[^\"]*\"|'[^']*'|[^[:space:];&|()]+)"
-  _pub="(git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+push|gh[[:space:]]+pr[[:space:]]+create)"
-  _go() {   # <token>: enter that folder, or mark the command as one exloom cannot follow
-    local d="$1"; d="${d#\"}"; d="${d%\"}"; d="${d#\'}"; d="${d%\'}"
-    case "$d" in "~"|"~/"*) d="${HOME}${d#\~}" ;; esac
-    if [[ -z "$d" || "$d" == -* || "$d" == *'$'* || "$d" == *'`'* || "$d" == *'*'* || "$d" == *'?'* || "$d" == *'\'* ]] || ! cd "$d" 2>/dev/null; then _unknown=1; fi
-  }
-  if [[ "$_cm" =~ ^(.*[^[:alnum:]_]|)${_pub}([^[:alnum:]_].*|)$ ]]; then
-    _pre="${BASH_REMATCH[1]}"; _inv="${BASH_REMATCH[2]}"
-    # Before the push: nothing that runs it somewhere else or inside something else.
-    [[ "$_pre" == *'('* || "$_pre" == *'`'* || "$_pre" == *'{'* || "$_pre" == *'GIT_DIR'* || "$_pre" == *'GIT_WORK_TREE'* ]] && _unknown=1
-    [[ "$_inv" == *'--git-dir'* || "$_inv" == *'--work-tree'* ]] && _unknown=1
-    _seg="${_pre##*[;&|]}"   # the pushing command starts its own simple command, after assignments at most
-    [[ "$_seg" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*$ ]] || _unknown=1
-    if [[ "$_pre" =~ ^[[:space:]]*cd[[:space:]]+${_tok}[[:space:]]*(&&|;) ]]; then _lead=1; _go "${BASH_REMATCH[1]}"; fi
-    [[ "$(printf '%s\n' "$_pre" | grep -oE '(^|[^[:alnum:]_/.-])(cd|pushd|popd|eval|source|exec|builtin|command|env|xargs|sudo)([^[:alnum:]_/.=-]|$)' | wc -l)" -gt $_lead ]] && _unknown=1
-    case "$(printf '%s\n' " $_inv " | grep -oE '[[:space:]]-C[[:space:]]' | wc -l | tr -d ' ')" in
-      0) ;;
-      1) if [[ "$_inv" =~ ^git[[:space:]]+-C[[:space:]]+${_tok}[[:space:]] ]]; then _go "${BASH_REMATCH[1]}"; else _unknown=1; fi ;;
-      *) _unknown=1 ;;
-    esac
-    [[ $_unknown -eq 1 ]] || git rev-parse --show-toplevel >/dev/null 2>&1 || [[ "$PWD" == "$_orig" ]] || _unknown=1
-  fi
-  if [[ $_unknown -eq 1 ]]; then
-    cd "$_orig" 2>/dev/null || exit 0
-    exloom_gate_active_anywhere || exit 0
-    _exloom_block "push" "exloom cannot tell where this push runs.
-Push on its own, with the folder and the branch named plainly: cd <folder> && git push origin <branch>"
-    exit 2
-  fi
+else   # a GitHub tool names the branch it writes to
+  HEADS="$(printf '%s\n%s\n' "$(exloom_tool_input "$HOOK_INPUT" head)" "$(exloom_tool_input "$HOOK_INPUT" branch)" | sed 's/^[^:]*://' | grep -xE "$_PLAIN")"
 fi
 
 # ---------- repo + opt-in ----------
@@ -159,8 +145,21 @@ Push each feature branch by its own name: git push origin <branch>"
     VBRANCHES+=( "$tb" )
   done <<< "$TARGETS"
   # An all-deletion push ships no code.
-  [[ ${#VBRANCHES[@]} -eq 0 ]] && exit 0
+  [[ ${#VBRANCHES[@]} -eq 0 && $WIDE -eq 0 ]] && exit 0
 fi
+while IFS= read -r _b; do
+  [[ -n "$_b" ]] && git show-ref --verify -q "refs/heads/$_b" 2>/dev/null && [[ " ${VBRANCHES[*]:-} " != *" $_b "* ]] && VBRANCHES+=( "$_b" )
+done <<< "$HEADS"
+if [[ $WIDE -eq 1 ]]; then
+  [[ " ${VBRANCHES[*]:-} " == *" $CURRENT_BRANCH "* ]] || VBRANCHES+=( "$CURRENT_BRANCH" )
+  while IFS=$'\t' read -r _w _b; do
+    [[ -n "$_b" && " ${VBRANCHES[*]} " != *" $_b "* ]] && VBRANCHES+=( "$_b" )
+  done < <(_exloom_worktrees)
+fi
+_wide_note() {
+  [[ $WIDE -eq 1 ]] && echo "exloom: this command is more than a plain push, so every branch checked out in a worktree was checked. To push one branch, run on its own: git push origin <branch>" >&2
+  return 0
+}
 
 # ---------- validate each branch being pushed ----------
 LEGACY="$(exloom_legacy_options | tr '\n' ' ')"
@@ -193,7 +192,7 @@ Run /exloom: its push step commits it in one commit."
   # a softer exit code: an approve/cancel prompt cannot express two of its three
   # answers, so it blocks like everything else and hands the session a question
   # to put to the user.
-  case "$?" in 0) ;; *) [[ -n "$DOC_WARN" ]] && printf '%s\n' "$DOC_WARN" >&2; exit 2 ;; esac
+  case "$?" in 0) ;; *) _wide_note; [[ -n "$DOC_WARN" ]] && printf '%s\n' "$DOC_WARN" >&2; exit 2 ;; esac
 done
 
 if [[ -n "$DOC_WARN" ]]; then
