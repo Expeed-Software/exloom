@@ -155,7 +155,7 @@ On a risky change, anything but `PROVED`, `PROVED_BY_MUTATION`, `TESTS_ONLY` or 
 - After the spec is approved the work runs as one scripted job, in its own worktree beside the repository. It needs the Workflow tool of a current Claude Code.
 - The proof and the smoke test are off unless the repository switches them on; the smoke test is asked at the start of each branch.
 - A branch in flight keeps its recorded approvals and verdicts and continues from the step `/exloom` names.
-- 7.0 is the gate on the developer's machine. The check on the server, which reads the same committed records in CI, is planned for 7.1.
+- 7.0 is the gate on the developer's machine. The check on the server, which reads the same committed records in CI, is planned as the first step of level 2 (see ROADMAP.md).
 
 Emergency bypass: `EXLOOM_REVIEW_SKIP=1` in your Claude Code session env. It is honoured unconditionally, and records itself in `.claude/reviews/<branch>.bypass.json` — commit that with the change so the bypass is findable afterwards.
 
