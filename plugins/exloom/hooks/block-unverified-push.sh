@@ -94,8 +94,27 @@ if [[ -n "${CMD:-}" ]]; then
   elif [[ "$CMD" != "$HOOK_INPUT" && "$CMD" =~ ^[[:space:]]*gh(\.exe)?[[:space:]]+pr[[:space:]]+create([[:space:]]|$) \
           && "$(printf '%s\n' "$CMD_MATCH" | grep -oE "$_PUBRE" | wc -l | tr -d ' ')" == 1 ]]; then
     # Nothing runs before it and nothing else in it publishes: it ships this folder's branch, or the one it names.
-    HEADS="$(printf '%s\n' "$CMD_MATCH" | grep -oE "(--head|-H)[[:space:]=]+[\"']?${_PLAIN}" | sed -E "s/^(--head|-H)[[:space:]=]+[\"']?//; s/^[^:]*://")"
+    HEADS="$(printf '%s\n' "$CMD_MATCH" | grep -oE "(^|[[:space:]])(--head|-H)[[:space:]=]+[\"']?${_PLAIN}[\"']?([[:space:]]|\$)" | sed -E "s/^[[:space:]]*(--head|-H)[[:space:]=]+[\"']?//; s/[\"']?[[:space:]]*\$//; s/^[^:]*://")"
+    # A head the hook cannot read cleanly is not guessed at.
+    [[ "$(printf '%s\n' "$CMD_MATCH" | grep -oE -- '--head|(^|[[:space:]])-[A-Za-z]*H' | wc -l | tr -d ' ')" == "$(printf '%s\n' "$HEADS" | grep -c .)" ]] || WIDE=1
   else WIDE=1; fi
+  # Wide covers every worktree of this repository. What could move the push to another one must be a
+  # folder the hook can go to; anything else before the last publish is refused.
+  if [[ $WIDE -eq 1 && -z "${EXLOOM_PUSH_AT:-}" ]]; then
+    _lastpub="$(printf '%s\n' "$CMD_MATCH" | grep -oE "$_PUBRE" | tail -1)"; _upto="${CMD_MATCH%"${_lastpub#[^g]}"*}"
+    _bad=0
+    [[ "$_upto" == *'$'* || "$_upto" == *'`'* || "$_upto" == *'GIT_DIR'* || "$_upto" == *'GIT_WORK_TREE'* ]] && _bad=1
+    printf '%s\n' "$_upto" | grep -Eq '(^|[^[:alnum:]_/.-])(eval|source|exec|xargs)([^[:alnum:]_/.=-]|$)' && _bad=1
+    while IFS= read -r _d; do
+      _d="${_d#\"}"; _d="${_d%\"}"; _d="${_d#\'}"; _d="${_d%\'}"; case "$_d" in "~"|"~/"*) _d="${HOME}${_d#\~}" ;; esac
+      [[ -n "$_d" && -d "$_d" ]] || _bad=1
+    done < <(printf '%s\n' "$_upto" | grep -oE "(^|[^[:alnum:]_/.-])(cd|pushd|-C|--git-dir=?|--work-tree=?)[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:];&|()]+)" | sed -E 's/^.?(cd|pushd|-C|--git-dir=?|--work-tree=?)[[:space:]]*//')
+    if [[ $_bad -eq 1 ]] && exloom_gate_active_anywhere; then
+      _exloom_block "push" "exloom cannot tell where this push runs.
+Run the push on its own, with the branch named plainly: git push origin <branch>"
+      exit 2
+    fi
+  fi
   # A folder the command names may be another repository: the same push is checked there too.
   if [[ $WIDE -eq 1 && -z "${EXLOOM_PUSH_AT:-}" ]]; then
     _here="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; _seen=$'\n'
@@ -156,8 +175,8 @@ if [[ $WIDE -eq 1 ]]; then
     [[ -n "$_b" && " ${VBRANCHES[*]} " != *" $_b "* ]] && VBRANCHES+=( "$_b" )
   done < <(_exloom_worktrees)
 fi
-_wide_note() {
-  [[ $WIDE -eq 1 ]] && echo "exloom: this command is more than a plain push, so every branch checked out in a worktree was checked. To push one branch, run on its own: git push origin <branch>" >&2
+_wide_note() {   # <branch that stopped it>
+  [[ $WIDE -eq 1 ]] && echo "exloom: this command is more than a plain push, so every branch checked out in a worktree was checked, and '$1' is not ready. To push one branch, run on its own: git push origin <branch>. To open its pull request: gh pr create --head <branch> ..." >&2
   return 0
 }
 
@@ -192,7 +211,7 @@ Run /exloom: its push step commits it in one commit."
   # a softer exit code: an approve/cancel prompt cannot express two of its three
   # answers, so it blocks like everything else and hands the session a question
   # to put to the user.
-  case "$?" in 0) ;; *) _wide_note; [[ -n "$DOC_WARN" ]] && printf '%s\n' "$DOC_WARN" >&2; exit 2 ;; esac
+  case "$?" in 0) ;; *) _wide_note "$br"; [[ -n "$DOC_WARN" ]] && printf '%s\n' "$DOC_WARN" >&2; exit 2 ;; esac
 done
 
 if [[ -n "$DOC_WARN" ]]; then

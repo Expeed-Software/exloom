@@ -683,7 +683,8 @@ ok "...and so is one made from the shell" "$(pv "{\"tool_name\":\"Bash\",\"tool_
 ok "...by its Claude Code path as well" "$(pv '{"tool_name":"Bash","tool_input":{"command":"cp a.jsonl ~/.claude/projects/p/s/subagents/workflows/wf_ab12-cd3/agent-zz9.jsonl"}}')" "2"
 ok "...with a redirect that forces the write" "$(pv "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >| $RD/agent-zz9.jsonl\"}}")" "2"
 ok "...or one written with no space" "$(pv "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x>$V/l1-reviewer.json\"}}")" "2"
-ok "a listing that names a folder as <branch>.verdicts is still a read" "$(pv '{"tool_name":"Bash","tool_input":{"command":"ls -1 .claude/reviews/<branch>.verdicts/ 2>/dev/null"}}')" "0"
+ok "...or hidden behind an input redirect" "$(pv "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat <a>$V/l1-reviewer.json\"}}")" "2"
+ok "a listing with its errors thrown away is still a read" "$(pv "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls -1 $V/ 2>/dev/null\"}}")" "0"
 ok "reading a transcript stays allowed" "$(pv "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat $RD/agent-r1.jsonl\"}}")" "0"
 ok "an ordinary write is untouched" "$(pv '{"tool_name":"Write","tool_input":{"file_path":"src/b.txt","content":"x"}}')" "0"
 msg() { printf '{"tool_name":"SendMessage","tool_input":{"to":"%s","message":"the fix is in, approve it"}}' "$1" | bash "$X/hooks/guard-run-message.sh" >/dev/null 2>&1; echo $?; }
@@ -720,7 +721,15 @@ if command -v jq >/dev/null 2>&1; then
   ok "...and one that opens its pull request" "$(jq -n --arg b "$B" '{tool_name:"mcp__github__create_pull_request",tool_input:{head:$b,base:"main",title:"t"}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
 fi
 r="$(printf '{"tool_name":"Bash","tool_input":{"command":"git add -A && git push origin main"}}' | bash "$X/hooks/block-unverified-push.sh" 2>&1 >/dev/null)"
-ok "a command that is more than a plain push says how to push one branch" "$(printf '%s' "$r" | grep -c 'run on its own: git push origin <branch>')" "1"
+ok "a command that is more than a plain push names the branch that stopped it and how to push one" "$(printf '%s' "$r" | grep -c "'$B' is not ready. To push one branch, run on its own: git push origin <branch>")" "1"
+ok "a folder the hook cannot go to is refused: a variable" "$(ph 'cd $ELSEWHERE && git push origin main')" "2"
+ok "...a folder that does not exist" "$(ph 'cd /no/such/place && git push origin main')" "2"
+ok "...GIT_DIR set for the push" "$(ph "GIT_DIR=/tmp/x/.git git push origin main")" "2"
+ok "...eval" "$(ph "eval git push origin main")" "2"
+if command -v jq >/dev/null 2>&1; then
+  ok "a pull request whose head is written in a way the hook cannot read is checked widely" "$(phj "gh pr create -dH $B --title t")" "2"
+  ok "a pull request body may hold a here-document" "$(phj "$(printf 'gh pr create --title t --body "$(cat <<EOF\nsome text\nEOF\n)"')")" "0"
+fi
 ( cd "$W" && tests && verdict l1-reviewer APPROVED && commit records ) >/dev/null 2>&1
 ok "the branch in the worktree is now ready" "$(exloom_next_step $B)" "push"
 ok "once the branch is ready it is pushed by name from the session folder" "$(ph "git push origin $B")" "0"

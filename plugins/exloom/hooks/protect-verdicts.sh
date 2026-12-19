@@ -142,23 +142,9 @@ case "$TOOL" in
     elif ! printf '%s' "$SCAN_CMD" | grep -Eq "$VERDICT_RE"; then
       exit 0
     else
-      # Reading, staging and committing receipts must keep working — only deny
-      # the forms that create or change one.
-      #
-      # REDIRECT TARGETS, not "is there a `>` anywhere". Matching a bare `>`
-      # denies two read-only forms:
-      #
-      #   ls -1 .claude/reviews/x.verdicts/ 2>/dev/null    a stderr redirect
-      #   ls .claude/reviews/<branch>.verdicts/            `<branch>` contains a >
-      #
-      # The second is the form /review-complete literally instructs, so the
-      # command would be telling people to run something the gate refuses.
-      #
-      # A redirect operator follows whitespace, a `&`, a digit (as in `2>`), or
-      # the start of the command. Inside `<branch>` the `>` follows a letter, so
-      # it is not one. `2>/dev/null` IS a redirect, and its target is /dev/null,
-      # which is not a receipt.
-      REDIR="$(printf '%s' "$SCAN_CMD" | sed -E 's/<[A-Za-z0-9_./-]+>//g' | grep -oE '>[>|]?[[:space:]]*[^[:space:];|&()>]+' | sed -E 's/^>[>|]?[[:space:]]*//')"
+      # Reading, staging and committing receipts keeps working: only a redirect whose target is a
+      # guarded path, or a command that changes files, is a write. Any `>` starts a redirect.
+      REDIR="$(printf '%s' "$SCAN_CMD" | grep -oE '>[>|&]?[[:space:]]*[^[:space:];|&()<>]+' | sed -E 's/^>[>|&]?[[:space:]]*//')"
       if ! printf '%s' "$REDIR" | grep -Eq "$VERDICT_RE"          && ! printf '%s' "$SCAN_CMD" | grep -Eq '(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|python[0-9.]*[[:space:]]+-c|perl[[:space:]]+-[a-z]*e|node[[:space:]]+(-e|--eval|-p|--print)'; then
         exit 0
       fi
