@@ -3,6 +3,8 @@
 # A push needs three guarantees, each read from a recorded event and never from checklist text:
 #   G1 a person approved the spec, G2 the final code was reviewed, G3 the tests pass.
 
+# Internal state starts empty: nothing the caller's environment holds may stand in for what is read here.
+unset ${!_EXLOOM_@}
 EXLOOM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export GIT_NO_REPLACE_OBJECTS=1
 [[ -r "$EXLOOM_LIB_DIR/policy.sh" ]] && . "$EXLOOM_LIB_DIR/policy.sh"
@@ -1221,7 +1223,8 @@ exloom_job_wait() {   # [folder] [seconds]
   while :; do
     if [[ -f "$e" ]]; then
       IFS=$'\t' read -r st sp why < "$e" || true
-      case "$st" in ready) echo push ;; person) echo "${sp:-blocked}" ;; *) printf 'stuck: %s\n' "${why%$'\r'}" ;; esac
+      [[ "$sp" =~ ^[a-z-]{1,30}$ ]] || sp=blocked
+      case "$st" in ready) echo push ;; person) echo "$sp" ;; *) printf 'stuck: %s\n' "$(printf '%s' "$why" | tr -cd '[:print:]' | cut -c1-400)" ;; esac
       return 0
     fi
     dir="$(awk -F'\t' -v f="$f" '$2==f{d=$1} END{print d}' "$gd/exloom/runs" 2>/dev/null)"
