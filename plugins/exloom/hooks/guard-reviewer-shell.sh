@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # exloom — PreToolUse hook on Bash, scoped to reviewer subagents.
 #
-# OPT-IN: does nothing unless the repo created `.claude/exloom-gate.enabled`.
+# Does nothing unless exloom gates this branch (exloom_gate_active).
 #
 # A reviewer reads a diff; it has no reason to check one out. Reviewers were
 # creating a worktree apiece and removing them inconsistently, which is how a

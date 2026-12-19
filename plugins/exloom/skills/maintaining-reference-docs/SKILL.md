@@ -16,11 +16,12 @@ Reference docs describe the system as it is. They stay true only if the doc chan
 | Data model | `docs/data-model/` | ORM entities and models |
 | Architecture | `docs/architecture/` | people — never derived |
 
-A repository laid out differently commits `.claude/exloom-docs`, one line per doc directory followed by the code paths that feed it. Once committed it replaces the defaults entirely:
+A repository laid out differently lists its own under `docs` in `.exloom.yml`, one item per doc directory followed by the code paths that feed it. Once committed it replaces the defaults entirely:
 
-```
-documentation/schema: sql/* db/changelog/*
-documentation/endpoints: *Controller.cs
+```yaml
+docs:
+  - "documentation/schema: sql/* db/changelog/*"
+  - "documentation/endpoints: *Controller.cs"
 ```
 
 ## Only existing docs are maintained
@@ -61,4 +62,4 @@ If an existing doc is badly wrong outside your change, tell the user and leave i
 
 ## /exloom-setup on an existing codebase
 
-When the repository has the code for a derivable doc and none of the docs, setup asks once whether to create them. On yes, write the database, API and data-model docs from the code on the current branch, as their own commit. On no, create nothing and do not ask again. Setup never creates architecture docs. It writes `.claude/exloom-docs` only when the docs live somewhere other than the defaults.
+When the repository has the code for a derivable doc and none of the docs, setup asks once whether to create them. On yes, write the database, API and data-model docs from the code on the current branch, as their own commit. On no, create nothing and do not ask again. Setup never creates architecture docs. It sets `docs` in `.exloom.yml` only when the docs live somewhere other than the defaults.

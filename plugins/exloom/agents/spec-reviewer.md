@@ -27,13 +27,15 @@ Exactly this shape, with `none` under an empty heading:
 VERDICT: READY | NOT READY (n items)
 
 ## Blocking — cannot be built from as written
-- <section or requirement number> — <what a second implementer could not resolve>
+- <section or requirement number> — <what a second implementer could not resolve> — recommended: <the answer to take>
 
 ## Worth fixing before building
-- <section or requirement number> — <the problem>
+- <section or requirement number> — <the problem> — recommended: <the answer to take>
 
 ## Questions the spec should answer
-- <the question, as a question>
+- <the question, as a question> — recommended: <the answer to take>
 ```
+
+End every item with `recommended: <answer>` when the code, the spec's own text or common practice points to one answer. Write `no recommendation: <why a person must choose>` only when the answer changes what the product does for its users: scope, money, permissions, or data that is kept or lost.
 
 Your verdict is advice. It gates nothing and is not a review round, so say what is wrong once, plainly.

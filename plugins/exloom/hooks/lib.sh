@@ -73,32 +73,28 @@ except Exception:
   printf '%s' "$out"
 }
 
-_exloom_base_file() {   # <path> [tip]: the file as the base has it; a branch cannot switch its own gate
-  local b; b="$(exloom_fork_point "${2:-HEAD}" 2>/dev/null)"; [[ -n "$b" ]] || return 1
-  MSYS_NO_PATHCONV=1 git show "$b:$1" 2>/dev/null | tr -d '\r'
-}
 _exloom_branch_tip() { git rev-parse -q --verify "refs/heads/$1" >/dev/null 2>&1 && printf 'refs/heads/%s' "$1" || printf HEAD; }
 exloom_is_protected_branch() {
   local br="$1" pat
   [[ -z "$br" || "$br" == "HEAD" ]] && return 0
   case "$br" in main|master|dev|develop) return 0 ;; esac
   while IFS= read -r pat || [[ -n "$pat" ]]; do
-    pat="${pat%%#*}"; pat="$(printf '%s' "$pat" | tr -d '[:space:]')"
     [[ -z "$pat" ]] && continue
     case "$br" in $pat) return 0 ;; esac
-  done < <(_exloom_base_file .claude/exloom-protected-branches "$(_exloom_branch_tip "$br")")
+  done < <(exloom_opt protected_branches base "$(_exloom_branch_tip "$br")" 2>/dev/null)
   return 1
 }
 
 exloom_gate_active() {   # exloom_gate_active [branch]
-  local br="${1:-}" root base range fp=--first-parent
+  local br="${1:-}" root base="" range fp=--first-parent
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
   [[ -n "$root" ]] || return 1
-  [[ -f "$root/.claude/exloom-gate.enabled" ]] && return 0
   [[ -n "$br" ]] || br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  [[ -n "$br" && "$br" != "HEAD" ]] && git rev-parse --verify --quiet "$br" >/dev/null 2>&1 && base="$(exloom_fork_point "$br" 2>/dev/null)"
+  # The main line decides: the branch that first commits the options is not checked by them.
+  [[ "$(exloom_opt mandatory "${base:-HEAD}" 2>/dev/null)" == true ]] && return 0
   [[ -n "$br" && "$br" != "HEAD" ]] || return 1
   git rev-parse --verify --quiet "$br" >/dev/null 2>&1 || return 1
-  base="$(exloom_fork_point "$br" 2>/dev/null)"
   if [[ -n "$base" ]]; then range="${base}..${br}"; else range="$br"; fp=""; fi
   [[ -n "$(git log ${fp:+"$fp"} --format=%H "$range" \
              -- ':(top,glob).claude/reviews/*.md' ':(top,glob).claude/reviews/**/*.md' \
@@ -106,15 +102,14 @@ exloom_gate_active() {   # exloom_gate_active [branch]
 }
 
 exloom_is_skip_branch() {
-  local br="$1" pat sfile=".claude/exloom-skip-branches"
+  local br="$1" pat
   while IFS= read -r pat || [[ -n "$pat" ]]; do
-    pat="${pat%%#*}"; pat="$(printf '%s' "$pat" | tr -d '[:space:]')"
     [[ -z "$pat" ]] && continue
     case "$br" in $pat)
-      echo "exloom: branch '$br' matches skip pattern '$pat' in $sfile — gate skipped (audit)" >&2
+      echo "exloom: branch '$br' matches skip_branches pattern '$pat' in .exloom.yml — gate skipped (audit)" >&2
       return 0 ;;
     esac
-  done < <(_exloom_base_file "$sfile" "$(_exloom_branch_tip "$br")")
+  done < <(exloom_opt skip_branches base "$(_exloom_branch_tip "$br")" 2>/dev/null)
   return 1
 }
 
@@ -240,7 +235,7 @@ ${recorded}
       recorded=""
     elif printf '%s\n' "$existing" | grep -qxE '(origin/)?(main|master|dev|develop|development|trunk)' \
          && ! _EXLOOM_FP_NOREC=1 exloom_is_protected_branch "${recorded#origin/}"; then
-      echo "exloom: the checklist records base branch '${recorded}', which is not a protected branch (.claude/exloom-protected-branches on the main line) - deriving from the built-in candidates instead" >&2
+      echo "exloom: the checklist records base branch '${recorded}', which is not a protected branch (protected_branches in .exloom.yml on the main line) - deriving from the built-in candidates instead" >&2
       recorded=""
     fi
   fi
@@ -276,41 +271,28 @@ ${cand}
 
 exloom_verdict_dir() { printf '%s' "${1%.md}.verdicts"; }
 
+exloom_config() { bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/config.sh" "$@"; }   # init | show | set | list | convert
+exloom_test_command() { exloom_opt test_command "${1:-HEAD}" 2>/dev/null | head -1; }   # [disk|commit]
+exloom_test_command_id() {   # [disk|commit]: what a person's confirmation and a test run are bound to
+  local c; c="$(exloom_test_command "${1:-HEAD}")"; [[ -n "$c" ]] && printf '%s\n' "$c" | git hash-object --stdin 2>/dev/null
+}
 exloom_test_command_unconfirmed() {   # <checklist> <tip> <worktree 0|1> [disk]: disk reads the working file
   local base want
   base="$(exloom_fork_point "$2" 2>/dev/null)"; [[ -n "$base" ]] || return 1
-  if [[ "${4:-}" == disk ]]; then
-    [[ -f .claude/exloom-test-command ]] || return 1
-    want="$(exloom_spec_fingerprint .claude/exloom-test-command)"
-  else
-    MSYS_NO_PATHCONV=1 git cat-file -e "$2:.claude/exloom-test-command" 2>/dev/null || return 1
-    want="$(MSYS_NO_PATHCONV=1 git show "$2:.claude/exloom-test-command" | exloom_spec_fingerprint)"
-  fi
-  git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null \
-    && [[ "$want" == "$(MSYS_NO_PATHCONV=1 git show "${base}:.claude/exloom-test-command" | exloom_spec_fingerprint)" ]] && return 1
+  want="$(exloom_test_command_id "$([[ "${4:-}" == disk ]] && echo disk || echo "$2")")"; [[ -n "$want" ]] || return 1
+  [[ "$want" == "$(exloom_test_command_id "$base")" ]] && return 1
   ! _exloom_person_log "$1" "$2" "$3" | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\""
 }
 
 exloom_ignored_settings() {   # exloom_ignored_settings <branch>
   printf '%s\n' ".claude/reviews/${1}.md" ".claude/reviews/${1}.verdicts/l1-reviewer.json" \
-    .claude/exloom-test-command .claude/exloom-max-rounds .claude/exloom-proof.disabled .claude/exloom-proof.enabled .claude/exloom-smoke.enabled \
-    .claude/exloom-lane .claude/exloom-mutation-command .claude/exloom-protected-branches \
-    .claude/exloom-skip-branches .claude/exloom-test-patterns .claude/exloom-not-testable-patterns .claude/exloom-docs .claude/exloom-doc-patterns .claude/exloom-strict .claude/exloom-reviewer-model \
-    .claude/exloom-ci .claude/exloom-fast-command .claude/exloom-test-select \
+    .exloom.yml \
     | git check-ignore --no-index --stdin 2>/dev/null
 }
 
 exloom_docs_map() {   # exloom_docs_map [commit] — the map as committed at <commit>, else as committed now
-  local m=""
-  if [[ -n "${1:-}" ]]; then
-    m="$(MSYS_NO_PATHCONV=1 git show "${1}:.claude/exloom-docs" 2>/dev/null)"
-  elif [[ -f .claude/exloom-docs ]] && git ls-files --error-unmatch .claude/exloom-docs >/dev/null 2>&1; then
-    m="$(cat .claude/exloom-docs)"
-  fi
-  if [[ -n "$m" ]]; then
-    printf '%s\n' "$m" | tr -d '\r' | sed -e 's/#.*//' | grep -E '^[^[:space:]]+:[[:space:]]*[^[:space:]]'
-    return 0
-  fi
+  local m; m="$(exloom_opt docs "${1:-HEAD}" 2>/dev/null)"
+  if [[ -n "$m" ]]; then printf '%s\n' "$m"; return 0; fi
   cat <<'MAP'
 docs/db: *migrations/* *migration/* *Migrations/* *alembic/versions/* *changelog*.xml *changelog*.yaml *changelog*.yml *.sql
 docs/api: *openapi*.yaml *openapi*.yml *openapi*.json *swagger*.yaml *swagger*.yml *swagger*.json *controllers/* *Controllers/* *controller/* *routes/* *Controller.java *Controller.kt *Controller.cs *Resource.java *.controller.ts
@@ -326,8 +308,7 @@ exloom_reference_doc_dirs() {   # exloom_reference_doc_dirs [commit]
 _exloom_only_reference_docs() {   # _exloom_only_reference_docs <commit>
   local f d dirs ok pats p isdoc
   dirs="$(exloom_fork_point HEAD 2>/dev/null)"; dirs="$(exloom_reference_doc_dirs "${dirs:-$1}")"
-  pats="$(_exloom_base_file .claude/exloom-doc-patterns \
-    | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$')"
+  pats="$(exloom_opt doc_types base 2>/dev/null)"
   while IFS= read -r f; do
     [[ -n "$f" ]] || continue
     isdoc=0
@@ -412,17 +393,8 @@ exloom_security_surface() {   # exloom_security_surface <base> <tip>
   return 1
 }
 
-exloom_reviewer_model() {   # exloom_reviewer_model <agent>
-  local f=".claude/exloom-reviewer-model" m=""
-  if [[ -f "$f" ]] && git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
-    m="$(tr -d '\r' < "$f" | sed -n "s/^[[:space:]]*${1}[[:space:]]*:[[:space:]]*\([A-Za-z0-9._-]*\).*/\1/p" | head -1)"
-  fi
-  printf '%s' "${m:-opus}"
-}
-
 exloom_repo_ci() {   # [tip]
-  local v; v="$(_exloom_base_file .claude/exloom-ci "${1:-HEAD}" | head -1 | tr -cd 'a-z')"
-  case "$v" in github|azure|none) printf '%s' "$v" ;; *) printf '' ;; esac
+  exloom_opt ci base "${1:-HEAD}" 2>/dev/null | head -1
 }
 
 exloom_hooks_are_crlf() {   # exloom_hooks_are_crlf [plugin-root]
@@ -435,11 +407,6 @@ exloom_hooks_are_crlf() {   # exloom_hooks_are_crlf [plugin-root]
   [[ "$a" -ne "$b" ]]
 }
 
-exloom_scratch_skipped() {
-  git status --porcelain -- . ':(exclude).claude/reviews' 2>/dev/null \
-    | sed -n 's/^?? //p' \
-    | grep -E "^(${_EXLOOM_SCRATCH})/$"
-}
 
 exloom_work_is_dirty() {
   local left
@@ -462,10 +429,7 @@ exloom_round_count() {   # exloom_round_count <checklist> <tip>
 }
 
 exloom_max_rounds() {
-  local f=".claude/exloom-max-rounds" n=""
-  if [[ -f "$f" ]] && git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
-    n="$(head -1 "$f" 2>/dev/null | tr -cd '0-9')"
-  fi
+  local n; n="$(exloom_opt max_rounds HEAD 2>/dev/null | head -1)"
   [[ -n "$n" && "$n" -ge 1 ]] 2>/dev/null && printf '%s' "$n" || printf '3'
 }
 
@@ -600,10 +564,17 @@ _exloom_managed_settings_path() {   # no environment variable or outside command
   else printf '%s' "/etc/claude-code/managed-settings.json"; fi
 }
 
-_exloom_headless_ok() {   # read in bash alone, so no program found on PATH can answer for it
-  local f c; f="$(_exloom_managed_settings_path)" && [[ -f "$f" ]] || return 1
-  c="$(<"$f")" || return 1
-  [[ "$c" =~ \"EXLOOM_HEADLESS_APPROVE\"[[:space:]]*:[[:space:]]*\"1\" ]]
+exloom_set_up() { git cat-file -e "HEAD:$EXLOOM_POLICY_FILE" 2>/dev/null; }   # the repository's options are committed
+exloom_no_person() { case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) return 0 ;; esac; return 1; }   # a headless or SDK run
+exloom_unattended() { exloom_no_person && _exloom_headless_ok; }
+
+# The repository's own switch counts only from its main line and only where nobody can be asked.
+_exloom_headless_ok() {   # the managed file is read in bash alone, so no program found on PATH can answer for it
+  local f c; _EXLOOM_HEADLESS_BY="managed settings"
+  f="$(_exloom_managed_settings_path)" && [[ -f "$f" ]] && c="$(<"$f")" \
+    && [[ "$c" =~ \"EXLOOM_HEADLESS_APPROVE\"[[:space:]]*:[[:space:]]*\"1\" ]] && return 0
+  _EXLOOM_HEADLESS_BY="headless_approval in .exloom.yml"
+  exloom_no_person && [[ "$(exloom_opt headless_approval base HEAD 2>/dev/null)" == true ]]
 }
 
 _exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>
@@ -615,11 +586,6 @@ _exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once t
   return 1
 }
 
-_exloom_spec_approved_on_disk() {   # <checklist> <spec>: a person approved the spec as it is in the working tree
-  local want
-  want="$(exloom_spec_fingerprint "$2")" || return 1
-  _exloom_person_log "$1" HEAD 1 | sed -n 's/.*"spec":"\([0-9a-f]\{40,64\}\)".*/\1/p' | grep -qxF "$want"
-}
 
 _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> <worktree 0|1> <spec>
   local v fork want seen
@@ -652,7 +618,7 @@ exloom_review_tip() {
 _exloom_no_code_yet() {   # _exloom_no_code_yet <spec> <plan>
   local fork
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
-  [[ -z "$fork" || -z "$(git diff --no-ext-diff --no-textconv --name-status "$fork" HEAD -- . ':(exclude).claude' ':(exclude).gitignore' \
+  [[ -z "$fork" || -z "$(git diff --no-ext-diff --no-textconv --name-status "$fork" HEAD -- . ':(exclude).claude' ':(exclude).gitignore' ':(exclude).exloom.yml' \
        ":(exclude)$1" ${2:+":(exclude)$2"} 2>/dev/null | awk -F'\t' '!($1 == "D" && $2 ~ /\.md$/)')" ]]
 }
 
@@ -725,12 +691,7 @@ _exloom_same_code() {   # <reviewed sha> <tip>
   ! exloom_diff_is_behavioural "$own" "$2"
 }
 
-exloom_quick_fix() {   # <checklist> <tip>: the person's Yes, or with no answer a sprint lane committed on the base
-  local a fk; a="$(_exloom_person_choice "$1" quick-fix "$2" 0)"
-  [[ "$a" == Yes ]] && return 0
-  fk="$(exloom_fork_point "$2" 2>/dev/null)"
-  [[ -z "$a" && -n "$fk" && "$(_exloom_show "$fk" .claude/exloom-lane | head -1 | tr -cd 'a-z')" == sprint ]]
-}
+exloom_quick_fix() { [[ "$(_exloom_person_choice "$1" quick-fix "$2" 0)" == Yes ]]; }   # <checklist> <tip>
 
 _exloom_needs_spec() {   # <checklist> <tip>
   ! exloom_quick_fix "$1" "$2" && [[ "$(exloom_work_type "$1" "$2" 0)" == "new feature" ]]
@@ -738,11 +699,18 @@ _exloom_needs_spec() {   # <checklist> <tip>
 
 _EXLOOM_SEC_RE='(^|[^a-z])auth([^a-z]|$|entic|oriz|z|n)|oauth|tenant|secret|crypto|jwt|api[-_]?key|(^|[^a-z])(security|password|credential|encrypt|cipher)|(^|[^a-z])(rbac|acl|sso|saml|oidc|iam)([^a-z]|$)'
 # Prints "normal", "risky" or "risky security"; one reason per line in _EXLOOM_RISK_REASONS. 1 = no base found.
+_exloom_settings_changed() {   # <base> <tip>: an option differs; a first file or a first test command is not a change
+  local a b
+  git cat-file -e "$1:.exloom.yml" 2>/dev/null || return 1
+  a="$(exloom_opt_all "$1")" || return 0; b="$(exloom_opt_all "$2")" || return 0
+  [[ "$a" == *$'\n'"test_command	"* || "$a" == "test_command	"* ]] || b="$(printf '%s\n' "$b" | grep -v '^test_command	')"
+  [[ "$a" != "$b" ]]
+}
 exloom_risk() {   # <tip> [from]: the risk of the branch, or of what changed since <from>
   local tip="$1" base files n pol level=normal why=""
   base="${2:-$(exloom_fork_point "$tip" 2>/dev/null)}"; [[ -n "$base" ]] || return 1
   files="$(git diff --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
-  git cat-file -e "${base}:.claude/exloom-test-command" 2>/dev/null || files="$(printf '%s\n' "$files" | grep -vxF '.claude/exloom-test-command')"
+  _exloom_settings_changed "$base" "$tip" || files="$(printf '%s\n' "$files" | grep -vxF '.exloom.yml')"
   printf '%s\n' "$files" | grep -v '^\.claude/' | grep -qviE '^$|\.md$|(^|/)README(\.(md|txt|rst|adoc))?$|^docs/.*\.(mmd|txt|adoc|rst|png|jpe?g|svg|pdf|drawio)$' \
     || printf '%s\n' "$files" | grep -q '^\.claude/' || { _EXLOOM_RISK_REASONS=""; printf normal; return 0; }
   _hit() { printf '%s\n' "$files" | grep -Eim1 -- "$1"; }
@@ -829,7 +797,7 @@ _exloom_g1() {   # <checklist> <tip> <checklist content>
   _exloom_person_spoke_after "$1" "$2" 0 "$spec" && { printf 'met\ta person approved %s\t\n' "$spec"; return 0; }
   fp="$(_exloom_show "$2" "$spec" | exloom_spec_fingerprint)"
   if [[ -n "$fp" ]] && _exloom_headless_ok && _exloom_headless_record "$1" "$2" spec "$fp"; then
-    printf 'accepted\theadless stand-in for %s (managed settings), not a person\t\n' "$spec"; return 0
+    printf 'accepted\theadless stand-in for %s (%s), not a person\t\n' "$spec" "$_EXLOOM_HEADLESS_BY"; return 0
   fi
   printf 'not met\tno person approved %s as it is now\tspec-approval\n' "$spec"; return 1
 }
@@ -863,7 +831,7 @@ _exloom_g2() {   # <checklist> <tip>
     if [[ "$agent" != l1-reviewer ]] && ! _exloom_same_code "$sha" "$2"; then step="${step:-review}"; continue; fi
     read -r ans aat <<< "$(_exloom_finding_answer "$1" "$2" "$(printf '%s\n' "$open" | head -1 | cut -f3)")"
     rounds="$(exloom_round_count "$1" "$2")"
-    if [[ "$ans" == fix && ! "$aat" < "$at" ]] || [[ "$rounds" -lt "$(exloom_max_rounds)" ]]; then step="${step:-fix}"; else step="${step:-accept}"; fi
+    if [[ "$ans" == fix && ! "$aat" < "$at" ]] || [[ "$rounds" -le "$(exloom_max_rounds)" ]]; then step="${step:-fix}"; else step="${step:-accept}"; fi
   done
   if [[ -n "$why" ]]; then printf 'not met\t%s\t%s\n' "$why" "$step"; return 1; fi
   if [[ $accepted -eq 1 ]]; then printf 'accepted\ta person accepted each finding the review left open\t\n'
@@ -871,29 +839,49 @@ _exloom_g2() {   # <checklist> <tip>
 }
 
 _exloom_tests_line() {   # <checklist> <tip>: the last run of the command pinned at <tip>
-  _exloom_show "$2" "$(exloom_verdict_dir "$1")/tests.json" | grep -F "\"cmd_hash\":\"$(git rev-parse -q --verify "$2:.claude/exloom-test-command" 2>/dev/null)\"" | tail -1
+  _exloom_show "$2" "$(exloom_verdict_dir "$1")/tests.json" | grep -F "\"cmd_hash\":\"$(exloom_test_command_id "$2")\"" | tail -1
 }
 _exloom_proof_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -F '"result":' | tail -1; }
 
-_exloom_opted_in() {   # <file under .claude> [tip]: committed at the base or on the branch; a branch cannot switch one off
-  local b; b="$(exloom_fork_point "${2:-HEAD}" 2>/dev/null)"
-  { [[ -n "$b" ]] && git cat-file -e "$b:.claude/$1" 2>/dev/null; } || git cat-file -e "${2:-HEAD}:.claude/$1" 2>/dev/null
+exloom_proof_on() { exloom_opt_on proof.enabled "${1:-HEAD}"; }
+exloom_smoke_on() { exloom_opt_on smoke_test "${1:-HEAD}"; }
+exloom_smoke_wanted() {   # <checklist> <tip>: the person's answer at the start, else the repository's committed default
+  local a; a="$(_exloom_person_choice "$1" smoke "$2" 0)"
+  [[ "$a" == "Run it" ]] || { [[ -z "$a" ]] && exloom_smoke_on "$2"; }
 }
-exloom_proof_on() { _exloom_opted_in exloom-proof.enabled "${1:-HEAD}" && ! git cat-file -e "${1:-HEAD}:.claude/exloom-proof.disabled" 2>/dev/null; }
-exloom_smoke_on() { _exloom_opted_in exloom-smoke.enabled "${1:-HEAD}"; }
+_exloom_smoke_done() {   # <checklist> <tip>: the last smoke run passed on this code
+  local line sha; line="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
+  sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
+  [[ -n "$sha" && "$line" == *'"exit":0,'* ]] && _exloom_same_code "$sha" "$2"
+}
+# What the review step dispatches: "<agent>\t<full|verify>\t<from>", one line per reviewer that has to read this code.
+exloom_review_plan() {   # <checklist> <tip>
+  local agent kind sha at lvl
+  for agent in $(exloom_required_reviewers "$2"); do
+    read -r kind sha at <<< "$(_exloom_last_verdict "$1" "$2" "$agent")"
+    if [[ -z "$kind" ]]; then printf '%s\tfull\t\n' "$agent"; continue; fi
+    _exloom_same_code "$sha" "$2" && continue
+    if [[ "$agent" != l1-reviewer ]]; then
+      lvl="$(exloom_risk "$2" "$(exloom_own_base "$sha" "$2")" 2>/dev/null)"
+      { [[ "$agent" == security-auditor && "$lvl" == *security ]] || [[ "$agent" == adversarial-reviewer && "$lvl" == risky* ]]; } \
+        || [[ -n "$(_exloom_standing_findings "$1" "$2" "$agent" | awk -F'\t' '$6=="0"')" ]] || continue
+    fi
+    printf '%s\tverify\t%s\n' "$agent" "$sha"
+  done
+}
 _exloom_g3() {   # <checklist> <tip>
   local line sha ci res ans how="" accepted=0
   if exloom_test_command_unconfirmed "$1" "$2" 0; then
-    _exloom_headless_ok && _exloom_headless_record "$1" "$2" test-command "$(_exloom_show "$2" .claude/exloom-test-command | exloom_spec_fingerprint)" \
+    _exloom_headless_ok && _exloom_headless_record "$1" "$2" test-command "$(exloom_test_command_id "$2")" \
       || { printf 'not met\tno person confirmed the test command pinned on this branch\tspec-approval\n'; return 1; }
     accepted=1
   fi
   ci="$(exloom_repo_ci "$2")"
   if [[ "$ci" == github || "$ci" == azure ]]; then how="the tests run in CI (${ci})"
-  elif ! git cat-file -e "$2:.claude/exloom-test-command" 2>/dev/null; then
-    git cat-file -e "$2:.claude/exloom-proof.disabled" 2>/dev/null \
-      || { printf 'not met\tno test command is pinned (.claude/exloom-test-command)\ttests\n'; return 1; }
-    how="this repository runs no tests (.claude/exloom-proof.disabled)"
+  elif [[ -z "$(exloom_test_command "$2")" ]]; then
+    [[ "$(exloom_opt no_tests "$2" 2>/dev/null)" == true ]] \
+      || { printf 'not met\tno test command is pinned (test_command in .exloom.yml)\ttests\n'; return 1; }
+    how="this repository runs no tests (no_tests in .exloom.yml)"
   else
     line="$(_exloom_tests_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
     [[ -n "$sha" ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\tthe pinned test command has not run on this code\ttests\n'; return 1; }
@@ -946,10 +934,7 @@ $(printf '%s\n' "$out" | grep -vF $'\tnot met\t' | _exloom_guarantee_text)"
   return 2
 }
 
-exloom_task_review() {   # <checklist> <tip>: the person's answer for this branch, else the repository's committed default
-  local a; a="$(_exloom_person_choice "$1" task-review "$2" 0)"
-  [[ "$a" == Yes ]] || { [[ -z "$a" ]] && git cat-file -e "$2:.claude/exloom-task-review" 2>/dev/null; }
-}
+exloom_task_review() { [[ "$(_exloom_person_choice "$1" task-review "$2" 0)" == Yes ]]; }   # <checklist> <tip>
 
 exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
   local cl=".claude/reviews/$1.md" plan total done
@@ -960,13 +945,15 @@ exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
     done="$(grep -F '"verdict":' "$(exloom_verdict_dir "$cl")/l1-reviewer.tasks.json" 2>/dev/null \
       | awk -F'"task":"' 'NF>1{split($2,a,"\""); last[a[1]]=($0 ~ /"verdict":"APPROVED"/)} END{n=0; for(t in last) n+=last[t]; print n}')"
   else
-    done="$(tr -d '\r' < ".claude/reviews/$1.tasks" 2>/dev/null | grep -E '^[0-9][0-9A-Za-z.-]*$' | sort -u | grep -c .)"
+    done="$(cat ".claude/reviews/$1.tasks" 2>/dev/null | tr -d '\r' | grep -E '^[0-9][0-9A-Za-z.-]*$' | sort -u | grep -c .)"
   fi
   printf '%s/%s' "${done:-0}" "$total"
 }
 
 exloom_next_step() {   # <branch>
+  local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_next_step "$@"; return; }
   local branch="$1" cl=".claude/reviews/$1.md" tip spec plan wtype fork progress g step
+  [[ -n "$(exloom_legacy_options)" ]] && { echo setup; return 0; }
   exloom_is_protected_branch "$branch" && { echo branch; return 0; }
   exloom_sync_receipts "$branch"
   [[ -f "$cl" ]] || { echo init; return 0; }
@@ -980,6 +967,9 @@ exloom_next_step() {   # <branch>
   if ! exloom_quick_fix "$cl" "$tip" && [[ "$wtype" != "bug fix" ]]; then
     [[ -n "$spec" && "$spec" != none && -f "$spec" ]] || { echo spec; return 0; }
     if ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$' && _exloom_no_code_yet "$spec" "$plan"; then echo spec-review; return 0; fi
+    if [[ "$wtype" == "new feature" ]] && ! tr -d '\r' < "$spec" | grep -qE '^## Design[[:space:]]*$' && ! _exloom_person_spoke_after "$cl" "$tip" 0 "$spec"; then
+      echo design; return 0
+    fi
     _exloom_g1 "$cl" "$tip" "$(tr -d '\r' < "$cl")" >/dev/null || { echo spec-approval; return 0; }
     if [[ "$wtype" != "change to existing code" || "$plan" != none ]]; then
       [[ -n "$plan" && "$plan" != none && -f "$plan" ]] || { echo plan; return 0; }
@@ -992,6 +982,7 @@ exloom_next_step() {   # <branch>
   [[ -n "$fork" && -z "$(git diff --no-ext-diff --no-textconv --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' \
        ${spec:+":(exclude)$spec"} ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { echo build; return 0; }
   g="$(exloom_guarantees "$cl" "$tip")"
+  if ! printf '%s\n' "$g" | grep -q $'^G3\tnot met\t' && exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then echo smoke; return 0; fi
   printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { echo push; return 0; }
   step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4=="tests"{print $4; exit}')"
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$1=="G2" && $2=="not met"{print $4}')"
@@ -1006,6 +997,7 @@ exloom_criteria_matrix() {   # <checklist> <tip> [spec.md]
 _exloom_proved_count() {   # <checklist> <tip> <spec>: "n of m criteria proved", or why there is no count
   local refs existing total matrix line res
   line="$(_exloom_proof_line "$1" "$2")"; res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
+  [[ -z "$line" ]] && ! exloom_proof_on "$2" && { printf 'proof: off'; return 0; }
   if [[ -z "$3" || "$3" == none || ! -f "$3" ]]; then printf 'proof: %s' "${res:-not run}"; return 0; fi
   existing="$(exloom_spec_existing "$3")"
   refs="$(exloom_spec_criteria "$3" | grep -vxF -f <(printf '%s\n' "${existing:-//none//}"))"
@@ -1029,6 +1021,98 @@ _exloom_branch_merged() {   # <branch>: its remote branch is gone, or a protecte
   done
   return 1
 }
+_exloom_runs_file() { local c; c="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && printf '%s/exloom/runs' "$c"; }
+_exloom_worktrees() {   # "<folder><TAB><branch>" for the main checkout and each linked worktree
+  git worktree list --porcelain 2>/dev/null | tr -d '\r' | awk '/^worktree /{w=substr($0,10)} /^branch refs\/heads\//{print w "\t" substr($0,19)}'
+}
+# A branch's records are in the folder it is checked out in. Prints that folder when it is not this one.
+_exloom_elsewhere() {   # <branch>
+  local w
+  [[ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" == "$1" ]] && return 1
+  w="$(_exloom_worktree_of "$1")"; [[ -n "$w" && -d "$w" ]] && printf '%s' "$w"
+}
+_exloom_there() {   # <folder> <function> [args]: run it in that folder
+  ( cd "$1" 2>/dev/null || exit 1; unset _EXLOOM_POL_LOADED _EXLOOM_FP _EXLOOM_FP_TIP; shift; "$@" )
+}
+_exloom_worktree_of() { _exloom_worktrees | awk -F'\t' -v b="$1" '$2==b {print $1; exit}'; }   # <branch>
+
+# The folder of the job the calling agent belongs to. 0 when the agent is in a run started from the
+# shipped script (the folder is empty when that run works in the session's folder), else 1.
+exloom_agent_root() {   # <hook input>
+  local aid at f d r i=0
+  [[ "$1" == *'"agent_id"'* ]] || return 1
+  aid="$(exloom_json_field "$1" agent_id | tr -cd 'A-Za-z0-9_-')"; [[ -n "$aid" ]] || return 1
+  f="$(_exloom_runs_file)" || return 1
+  at="$(exloom_json_field "$1" agent_type)"
+  while :; do
+    if [[ -f "$f" ]]; then
+      while IFS=$'\t' read -r d r; do
+        [[ -n "$d" && -f "$d/agent-$aid.jsonl" ]] && { printf '%s' "${r%$'\r'}"; return 0; }
+      done < "$f"
+    fi
+    # A run is noted as it starts, and its first agent can ask a moment sooner.
+    [[ "$at" == exloom:step-next && $i -lt 6 ]] || return 1
+    i=$((i+1)); sleep 0.5
+  done
+}
+exloom_enter_job() { local r; r="$(exloom_agent_root "$1")" && [[ -n "$r" && -d "$r" ]] && cd "$r" 2>/dev/null; return 0; }   # <hook input>
+
+exloom_gate_active_anywhere() {   # the gate is on here or in any worktree of this repository
+  local wt b
+  exloom_gate_active && return 0
+  while IFS=$'\t' read -r wt b; do ( cd "$wt" 2>/dev/null && exloom_gate_active "$b" ) && return 0; done < <(_exloom_worktrees)
+  return 1
+}
+
+# Where the job for <branch> runs. Prints its folder, creating a worktree beside the repository and
+# returning this folder to the main line; prints nothing when the job runs in this folder.
+exloom_job_start() {   # <branch>
+  local b="$1" top wt back="" c dest f sp own step
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+  wt="$(_exloom_worktree_of "$b")"
+  [[ -n "$wt" && "$wt" != "$top" ]] && { printf '%s\n' "$wt"; return 0; }
+  [[ "$(exloom_opt jobs_in_place HEAD 2>/dev/null)" == true ]] && return 0
+  [[ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" == "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]] || return 0
+  command -v jq >/dev/null 2>&1 || python3 -I -c '' >/dev/null 2>&1 || { echo "exloom: neither jq nor python3 is installed, so the job runs in this folder" >&2; return 0; }
+  [[ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" == "$b" ]] || { echo "exloom: this folder is not on $b" >&2; return 1; }
+  sp="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' ".claude/reviews/$b.md" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
+  [[ -n "$sp" && "$sp" != none && "$sp" != /* && "$sp" != *..* && -f "$sp" ]] || sp=""
+  # The approval marks the spec approved in the working tree; that edit is part of the answer.
+  own=(); for f in ".claude/reviews/$b.md" ".claude/reviews/$b.verdicts" ".claude/reviews/$b.tasks" ".claude/reviews/$b.ledger.md" ${sp:+"$sp"}; do [[ -e "$f" ]] && own+=("$f"); done
+  if [[ ${#own[@]} -gt 0 && -n "$(git status --porcelain -- "${own[@]}" 2>/dev/null)" ]]; then
+    git add -- "${own[@]}" 2>/dev/null; git commit -q -m "chore(review): record the answers for $b" -- "${own[@]}" >/dev/null 2>&1
+  fi
+  step="$(exloom_next_step "$b" 2>/dev/null)"
+  case "$step" in setup|branch|init|commit|commit-work|spec|spec-review|design|spec-approval)
+    echo "exloom: no job yet: the step \"$step\" comes first, in this conversation" >&2; return 1 ;;
+  esac
+  [[ -n "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]] && { echo "exloom: .claude/reviews holds uncommitted files of another branch, so the job runs in this folder" >&2; return 0; }
+  exloom_work_is_dirty && { echo "exloom: there are uncommitted changes here, so the job runs in this folder" >&2; return 0; }
+  for c in "$(git rev-parse --abbrev-ref '@{-1}' 2>/dev/null)" main master develop dev; do
+    [[ -n "$c" && "$c" != "$b" ]] && git show-ref --verify --quiet "refs/heads/$c" && exloom_is_protected_branch "$c" && { back="$c"; break; }
+  done
+  [[ -n "$back" ]] || { echo "exloom: no main branch to return this folder to, so the job runs here" >&2; return 0; }
+  dest="$(dirname "$top")/$(basename "$top").worktrees/$(printf '%s' "$b" | tr -c 'A-Za-z0-9._-' '-')"
+  [[ -e "$dest" ]] && { echo "exloom: $dest exists and is not the worktree of $b" >&2; return 1; }
+  git checkout -q "$back" 2>/dev/null || { echo "exloom: could not switch this folder to $back, so the job runs here" >&2; return 0; }
+  if ! git worktree add -q "$dest" "$b" >/dev/null 2>&1; then
+    git checkout -q "$b" 2>/dev/null; echo "exloom: could not create $dest" >&2; return 1
+  fi
+  { [[ -f "$dest/.worktreeinclude" ]] && git -C "$top" ls-files --others --ignored --exclude-from="$dest/.worktreeinclude" 2>/dev/null; echo .claude/exloom.local.md; } \
+    | tr -d '\r' | while IFS= read -r f; do
+        [[ -n "$f" && -f "$top/$f" && ! -e "$dest/$f" ]] && mkdir -p "$(dirname "$dest/$f")" && cp -p "$top/$f" "$dest/$f"
+      done
+  _exloom_worktree_of "$b"
+}
+
+exloom_jobs() {   # "<branch><TAB><folder><TAB><next step>" for each worktree whose branch uses exloom
+  local wt b
+  while IFS=$'\t' read -r wt b; do
+    [[ -f "$wt/.claude/reviews/$b.md" ]] || continue
+    printf '%s\t%s\t%s\n' "$b" "$wt" "$(_exloom_there "$wt" exloom_next_step "$b" 2>/dev/null)"
+  done < <(_exloom_worktrees)
+}
+
 exloom_merged_worktrees() {   # linked worktrees whose branch is merged: "<path><TAB><branch>" per line
   local line wt="" br="" main
   main="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
@@ -1040,15 +1124,16 @@ exloom_merged_worktrees() {   # linked worktrees whose branch is merged: "<path>
     esac
   done < <(git worktree list --porcelain 2>/dev/null; echo)
 }
-exloom_pr_note() {   # <branch>: what a pull request body ends with; nothing if .claude/exloom-pr-note says off or the gate is not met
+exloom_pr_note() {   # <branch>: what a pull request body ends with; nothing if pr_note is false or the gate is not met
   local g ver
-  [[ "$(_exloom_show HEAD .claude/exloom-pr-note 2>/dev/null | head -1 | tr -cd 'a-z')" == off ]] && return 0
+  [[ "$(exloom_opt pr_note HEAD 2>/dev/null)" == false ]] && return 0
   g="$(exloom_guarantees ".claude/reviews/$1.md" "$(exloom_review_tip)")"
   [[ "$(printf '%s\n' "$g" | grep -cE '^G[123]'$'\t''(met|accepted)'$'\t')" -eq 3 ]] || return 0
   ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$EXLOOM_LIB_DIR/../.claude-plugin/plugin.json" 2>/dev/null | head -1)"
   printf 'Checked with exloom %s: %s.\nhttps://github.com/Expeed-Software/exloom\n' "$ver" "$(printf '%s\n' "$g" | awk -F'\t' '{printf "%s%s", (NR>1?"; ":""), $3}')"
 }
 exloom_branch_summary() {   # <branch> [end-time]
+  local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_branch_summary "$@"; return; }
   local cl=".claude/reviews/$1.md" v tip start end secs=0 wait dur="time not recorded" spec
   v="$(exloom_verdict_dir "$cl")"; tip="$(exloom_review_tip)"
   start="$( { git log --diff-filter=A --format=%cI -- "$cl" 2>/dev/null | tail -1
@@ -1068,6 +1153,7 @@ exloom_branch_summary() {   # <branch> [end-time]
 }
 
 exloom_status_line() {   # <branch>
+  local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_status_line "$@"; return; }
   local cl=".claude/reviews/$1.md" tip tasks
   tip="$(exloom_review_tip 2>/dev/null)"; tasks="$(exloom_task_progress "$1")"
   printf '%s%s · review %s/%s · %s · next: %s\n' "$(exloom_risk HEAD 2>/dev/null || echo 'base unknown')" "${tasks:+ · task $tasks}" \
@@ -1077,6 +1163,7 @@ exloom_status_line() {   # <branch>
 
 # Writes .claude/reviews/<branch>.md. The part above the report marker is the person's; the block below it is rebuilt from the records.
 exloom_render_report() {   # <branch>
+  local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_render_report "$@"; return; }
   local branch="$1" file human tip risk spec v a kind sha at line log
   file=".claude/reviews/${branch}.md"; v="$(exloom_verdict_dir "$file")"
   mkdir -p "$(dirname "$file")" || return 1

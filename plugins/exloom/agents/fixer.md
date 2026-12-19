@@ -19,7 +19,7 @@ The prompt gives the findings verbatim and the round number.
 - Do not add a new file, class, method, or test class. A new test case in an existing test class is allowed when the finding is about missing coverage. If a finding cannot be fixed without one of those, do not fix it: report it as `NOT FIXED`. It stays open, and the person decides it.
 - Do not touch lines no finding cites unless the fix requires it.
 - Do not fix Minor findings; they are in the ledger.
-- Run the tests the prompt names, or the repo's pinned `.claude/exloom-test-command`. Do not commit a fix that breaks them.
+- Run the tests the prompt names, or the repository's `test_command` in `.exloom.yml`. Do not commit a fix that breaks them.
 - Commit once, with the message `fix: review findings, round <n>`. Stage only the files you changed, never `.claude/reviews`.
 
 # Output

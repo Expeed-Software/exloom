@@ -34,7 +34,7 @@ Show the risk, its reason and `git diff --stat <fork-point>...HEAD`. Nothing is 
 
 ## 3. Confirm the base branch
 
-exloom guesses the base from a fixed list of names, often wrongly. Show the distance to the nearest remote branches:
+With one candidate, a single main-line branch (`main`, `master`, `dev`, `develop`) local or remote, use it and do not ask. Otherwise exloom guesses the base from a fixed list of names, often wrongly. Show the distance to the nearest remote branches:
 
 ```bash
 for r in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin); do
@@ -43,7 +43,7 @@ for r in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin); do
 done | sort -n | head -6
 ```
 
-Offer the nearest few with their counts and mark the one currently used. Where the repository has a main line (`main`, `master`, `dev`, `develop`), a base can only be one of those or a branch listed in `.claude/exloom-protected-branches` there; any other name is ignored and the base is derived. Do not pick the nearest yourself: a colleague's branch forked from this one is nearer. This field can lower the risk, so if the choice shrinks the change a lot, ask once whether the work really forked there.
+Offer the nearest few with their counts and mark the one currently used. Where the repository has a main line (`main`, `master`, `dev`, `develop`), a base can only be one of those or a branch listed in `protected_branches` there; any other name is ignored and the base is derived. Do not pick the nearest yourself: a colleague's branch forked from this one is nearer. This field can lower the risk, so if the choice shrinks the change a lot, ask once whether the work really forked there.
 
 ## 4. Create and commit the checklist
 

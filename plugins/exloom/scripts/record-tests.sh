@@ -6,9 +6,9 @@ set -u
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not in a git repository" >&2; exit 2; }
 cd "$ROOT" || exit 2
 export GIT_NO_REPLACE_OBJECTS=1
-TESTCMD="$(MSYS_NO_PATHCONV=1 git show HEAD:.claude/exloom-test-command 2>/dev/null | head -1 | tr -d '\r')"
-[[ -n "$TESTCMD" ]] || { echo "record-tests.sh: no committed .claude/exloom-test-command; pin one with /exloom-setup" >&2; exit 2; }
 . "${BASH_SOURCE[0]%[/\\]*}/../hooks/lib.sh"
+TESTCMD="$(exloom_test_command HEAD)"
+[[ -n "$TESTCMD" ]] || { echo "record-tests.sh: no committed test_command in .exloom.yml; pin one with /exloom-setup" >&2; exit 2; }
 git ls-files -v 2>/dev/null | grep -q '^[a-zS]' && { echo "record-tests.sh: some files are marked assume-unchanged or skip-worktree, so git cannot say the run is of this commit; clear the marks (git update-index --no-assume-unchanged, --no-skip-worktree) first" >&2; exit 2; }
 exloom_work_is_dirty && { echo "record-tests.sh: there are uncommitted changes; commit them first, so the run is of the commit it is recorded against" >&2; exit 2; }
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
@@ -24,7 +24,7 @@ fi
 tail -60 "$OUT" | tr -d '\r' > "$VDIR/tests.out"
 printf '{"check":"tests","head":"%s","cmd":"%s","cmd_hash":"%s","exit":%s,"output":"tests.out","at":"%s"}\n' \
   "$HEAD_SHA" "$(printf '%s' "$TESTCMD" | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)" \
-  "$(git rev-parse HEAD:.claude/exloom-test-command)" "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" >> "$VDIR/tests.json"
+  "$(exloom_test_command_id HEAD)" "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" >> "$VDIR/tests.json"
 exloom_sync_receipts "$BRANCH"
 cat "$VDIR/tests.out"
 echo "exloom: recorded the test run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/tests.json" >&2
