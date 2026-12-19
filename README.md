@@ -18,6 +18,8 @@ From the terminal: `claude plugin marketplace add https://github.com/Expeed-Soft
 
 ### [exloom](plugins/exloom/) — development workflow
 
+An AI assistant's "done" is not evidence for the rest of the team. exloom has a person approve what is built, runs the plan, build, tests and independent review unattended, and refuses the push until each of those is on record. [Why it exists](plugins/exloom/#why-exloom-exists).
+
 Spec-driven development for teams, with a review gate that's actually enforced. Brainstorm → plan → execute → prove → review, with the plan as an auditable handoff contract between developers, a multi-pass review panel (correctness, cross-layer, adversarial, security), a boot-and-prove smoke test, and an opt-in gate that blocks "done" and `git push` until the review evidence is committed and bound to the reviewed commit.
 
 ```
