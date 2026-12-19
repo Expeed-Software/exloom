@@ -80,32 +80,48 @@ fi
 
 [[ "$IS_PUBLISH" -eq 0 ]] && exit 0
 
-# A push runs where the command goes first, so the hook goes there too. Only two forms are followed:
-# a leading `cd <dir> &&` and a `-C <dir>` on the pushing git itself. Any other change of folder is refused.
-if [[ -n "${CMD_MATCH:-}" ]]; then
-  _orig="$PWD"; _unknown=0; _lead=0; _att=0
-  _p1="$CMD_MATCH"; [[ "$CMD_MATCH" =~ [[:space:]]push([^[:alnum:]_]|$) ]] && _p1="${CMD_MATCH%%[[:space:]]push*}"
-  _p2="$CMD_MATCH"; [[ "$CMD_MATCH" == *"gh pr create"* ]] && _p2="${CMD_MATCH%%gh pr create*}"
-  if [[ "$_p1" == "$CMD_MATCH" ]]; then _pre="$_p2"; elif [[ "$_p2" == "$CMD_MATCH" || ${#_p1} -ge ${#_p2} ]]; then _pre="$_p1"; else _pre="$_p2"; fi
+# A push runs where the command goes first, so the hook goes there too. Two forms are followed: one
+# leading `cd <dir> &&` and a `-C <dir>` on the pushing git. Anything else that could move the push is refused.
+if [[ -n "${CMD:-}" && "$CMD" == "$HOOK_INPUT" ]]; then   # no JSON parser: the raw text is all there is to judge
+  if printf '%s' "$CMD" | grep -Eq '(^|[^[:alnum:]_/.-])(cd|pushd|popd|eval|source|exec|builtin|command|env|xargs|sudo|bash|sh)[[:space:]]|[[:space:]]-C[[:space:]]|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE' \
+     && exloom_gate_active_anywhere; then
+    _exloom_block "push" "exloom cannot tell where this push runs.
+Push on its own, with the branch named plainly: git push origin <branch>"
+    exit 2
+  fi
+elif [[ -n "${CMD:-}" ]]; then
+  _orig="$PWD"; _unknown=0; _lead=0
+  _cm="${CMD//$'\r'/ }"; _cm="${_cm//$'\n'/ ; }"; _cm="${_cm//$'\t'/ }"
+  _cm="$(exloom_strip_heredocs "$_cm")"
+  _cm="$(printf '%s' "$_cm" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'/ /g" | sed -E 's/(-m|--message=?)[[:space:]]*"[^"]*"/ /g')"
   _tok="(\"[^\"]*\"|'[^']*'|[^[:space:];&|()]+)"
-  _re_lead="^[[:space:]]*cd[[:space:]]+${_tok}[[:space:]]*(&&|;)"
-  _re_att="(^|[^[:alnum:]_])git[[:space:]]+-C[[:space:]]+${_tok}([[:space:]]+-c[[:space:]]+[^[:space:]]+)*[[:space:]]*\$"
+  _pub="(git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+push|gh[[:space:]]+pr[[:space:]]+create)"
   _go() {   # <token>: enter that folder, or mark the command as one exloom cannot follow
     local d="$1"; d="${d#\"}"; d="${d%\"}"; d="${d#\'}"; d="${d%\'}"
     case "$d" in "~"|"~/"*) d="${HOME}${d#\~}" ;; esac
-    if [[ -z "$d" || "$d" == *'$'* || "$d" == *'`'* || "$d" == "-" || "$d" == *'*'* || "$d" == *'?'* ]] || ! cd "$d" 2>/dev/null; then _unknown=1; fi
+    if [[ -z "$d" || "$d" == -* || "$d" == *'$'* || "$d" == *'`'* || "$d" == *'*'* || "$d" == *'?'* || "$d" == *'\'* ]] || ! cd "$d" 2>/dev/null; then _unknown=1; fi
   }
-  [[ "$_pre" == *'--git-dir'* || "$_pre" == *'--work-tree'* || "$_pre" == *'GIT_DIR='* || "$_pre" == *'GIT_WORK_TREE='* || "$_pre" == *'('* || "$_pre" == *'`'* || "$_pre" == *'{'* ]] && _unknown=1
-  if [[ "$_pre" =~ $_re_lead ]]; then _lead=1; _go "${BASH_REMATCH[1]}"; fi
-  if [[ "$_pre" =~ $_re_att ]]; then _att=1; _go "${BASH_REMATCH[2]}"; fi
-  [[ "$(printf '%s\n' "$_pre" | grep -oE '(^|[;&|][[:space:]]*)(cd|pushd|popd)([[:space:]]|$)' | wc -l)" -gt $_lead ]] && _unknown=1
-  [[ "$(printf '%s\n' " $_pre " | grep -oE '[[:space:]]-C[[:space:]]' | wc -l)" -gt $_att ]] && _unknown=1
-  [[ $_unknown -eq 1 || $((_lead + _att)) -eq 0 ]] || git rev-parse --show-toplevel >/dev/null 2>&1 || _unknown=1
+  if [[ "$_cm" =~ ^(.*[^[:alnum:]_]|)${_pub}([^[:alnum:]_].*|)$ ]]; then
+    _pre="${BASH_REMATCH[1]}"; _inv="${BASH_REMATCH[2]}"
+    # Before the push: nothing that runs it somewhere else or inside something else.
+    [[ "$_pre" == *'('* || "$_pre" == *'`'* || "$_pre" == *'{'* || "$_pre" == *'GIT_DIR'* || "$_pre" == *'GIT_WORK_TREE'* ]] && _unknown=1
+    [[ "$_inv" == *'--git-dir'* || "$_inv" == *'--work-tree'* ]] && _unknown=1
+    _seg="${_pre##*[;&|]}"   # the pushing command starts its own simple command, after assignments at most
+    [[ "$_seg" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*$ ]] || _unknown=1
+    if [[ "$_pre" =~ ^[[:space:]]*cd[[:space:]]+${_tok}[[:space:]]*(&&|;) ]]; then _lead=1; _go "${BASH_REMATCH[1]}"; fi
+    [[ "$(printf '%s\n' "$_pre" | grep -oE '(^|[^[:alnum:]_/.-])(cd|pushd|popd|eval|source|exec|builtin|command|env|xargs|sudo)([^[:alnum:]_/.=-]|$)' | wc -l)" -gt $_lead ]] && _unknown=1
+    case "$(printf '%s\n' " $_inv " | grep -oE '[[:space:]]-C[[:space:]]' | wc -l | tr -d ' ')" in
+      0) ;;
+      1) if [[ "$_inv" =~ ^git[[:space:]]+-C[[:space:]]+${_tok}[[:space:]] ]]; then _go "${BASH_REMATCH[1]}"; else _unknown=1; fi ;;
+      *) _unknown=1 ;;
+    esac
+    [[ $_unknown -eq 1 ]] || git rev-parse --show-toplevel >/dev/null 2>&1 || [[ "$PWD" == "$_orig" ]] || _unknown=1
+  fi
   if [[ $_unknown -eq 1 ]]; then
     cd "$_orig" 2>/dev/null || exit 0
     exloom_gate_active_anywhere || exit 0
-    _exloom_block "push" "exloom cannot tell which folder this push runs in.
-Name the folder plainly and the branch by name: cd <folder> && git push origin <branch>"
+    _exloom_block "push" "exloom cannot tell where this push runs.
+Push on its own, with the folder and the branch named plainly: cd <folder> && git push origin <branch>"
     exit 2
   fi
 fi

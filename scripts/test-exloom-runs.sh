@@ -704,11 +704,24 @@ ok "a push of the main line from the session folder is untouched" "$(ph "git pus
 ok "a folder change exloom does not follow is refused: a subshell" "$(ph "(cd /tmp); git push")" "2"
 ok "...a second cd" "$(ph "cd $W && cd /tmp && git push")" "2"
 ok "...a cd that is not the first thing" "$(ph "true; cd /tmp; git push")" "2"
-ok "...a -C that belongs to another command" "$(ph "ls -C /tmp && git push")" "2"
+ok "a -C on another command moves nothing, so the main line's own push goes through" "$(ph "ls -C /tmp && git push origin main")" "0"
 ok "...a folder that is not a repository" "$(ph "cd /tmp && git push")" "2"
 ok "...a background cd" "$(ph "cd /tmp & git push")" "2"
 ok "a cd followed by other work and then a push is followed" "$(ph "cd $W && git status && git push origin HEAD")" "2"
 ok "gh pr create after a cd into the worktree is checked there" "$(ph "cd $W && gh pr create --fill")" "2"
+phj() { jq -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?; }
+if command -v jq >/dev/null 2>&1; then
+  ok "a cd on its own line before the push is refused" "$(phj "$(printf 'git status\ncd %s\ngit push' "$W")")" "2"
+  ok "...and so is the word push earlier in the command" "$(phj "echo push; cd $W && git push")" "2"
+  ok "...a cd between two pushes" "$(phj "git push origin main && cd $W && git push")" "2"
+  ok "...a cd inside a loop or a condition" "$(phj "if true; then cd $W; fi; git push")" "2"
+  ok "...a push handed to another shell" "$(phj "bash -c 'cd $W && git push'")" "2"
+  ok "...env -C before the pushing git" "$(phj "env -C $W git push")" "2"
+  ok "...builtin cd" "$(phj "builtin cd $W && git push")" "2"
+  ok "...a -C that is not the first option" "$(phj "git -c a.b=c -C $W push")" "2"
+  ok "a commit and a push of the main line in one command are untouched" "$(phj "git add -A && git commit -m 'fix cd handling' && git push origin main")" "0"
+  ok "...and -C on an earlier git command is no change of folder" "$(phj "git -C . status && git push origin main")" "0"
+fi
 d="$REG/pw2"; rm -rf "$d"; mkdir -p "$d/sub"; cd "$d" || exit 1; git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
 printf 'x\n' > a.txt; git add -A >/dev/null 2>&1; git commit -qm base; git checkout -q -b feat/free
 ok "where exloom is off, a cd before a push is nobody's business" "$(ph 'cd $X && git push')$(ph "cd sub && git push")" "00"
