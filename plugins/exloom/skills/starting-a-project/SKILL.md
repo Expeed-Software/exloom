@@ -50,7 +50,7 @@ If the product has a user interface, run `exloom:defining-a-design-system` now a
 
 Run each command in the README's table yourself and record its exit code; stop any process you start. If one fails, fix the skeleton and run them all again, at most three times. After the third failure, stop, show the results, and ask whether to retry with the user's guidance, change a stack choice, or stop.
 
-When the test command passes, write it to `.claude/exloom-test-command`, so the first feature's proof has it. The proof runs this command in a throwaway copy of the repository with nothing installed, so it must install what it needs first: for npm, `{ [ -d node_modules ] || npm ci; } && npm test`. Run it once in a temporary copy of the project without the installed dependencies before pinning it.
+When the test command passes, load the library as `/exloom-setup` does and run `exloom_config init; exloom_config set test_command '<command>'`, so the first feature has it. A job runs this command in a fresh worktree with nothing installed, so it must install what it needs first: for npm, `{ [ -d node_modules ] || npm ci; } && npm test`. Run it once in a temporary copy of the project without the installed dependencies before pinning it.
 
 ## 6. Hand over
 

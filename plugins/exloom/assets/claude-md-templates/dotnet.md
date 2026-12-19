@@ -48,7 +48,7 @@ Follow this repo's existing conventions, plus these .NET-specific rules:
 - **Integration tests (the default here):** `WebApplicationFactory` + Testcontainers for the real database.
 - **Unit tests:** xUnit (or the repo's framework) for pure logic.
 - **Test projects:** `<Project>.Tests`, `<Project>.UnitTests` or `<Project>.IntegrationTests`; files named `<ClassUnderTest>Tests.cs`.
-- **Pinned proof command:** commit `.claude/exloom-test-command`, e.g. `dotnet test App.sln`, when the root holds more than one solution or project.
+- **Pinned proof command:** set `test_command` in `.exloom.yml`, e.g. `dotnet test App.sln`, when the root holds more than one solution or project.
 
 ## Running Locally
 

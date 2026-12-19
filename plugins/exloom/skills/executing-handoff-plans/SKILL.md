@@ -1,9 +1,11 @@
 ---
 name: executing-handoff-plans
-description: Use when you have a written plan to execute — runs tasks in order, flags any deviation inline, and refuses to improvise.
+description: Use when you have a written plan to execute by hand, outside /exloom — runs tasks in order, flags any deviation inline, and refuses to improvise.
 ---
 
 # Executing Handoff Plans
+
+Inside `/exloom` the plan is executed by the `exloom:run` script, one task per `exloom:builder`; this skill is for executing a plan by hand.
 
 **Flag deviations, don't improvise.** When reality diverges from the plan, log it and pause for the author. The rules are the same whether or not you wrote the plan.
 
@@ -24,27 +26,9 @@ description: Use when you have a written plan to execute — runs tasks in order
    - **Self-resolve** when there is exactly one mechanical answer (the plan says `rate-limiter.js`, the project is all TypeScript). Log it as Resolved.
    - **Pause for the author** when there are two valid options, the plan's intent changes, or a file outside the plan must change. The test: would two reasonable developers make the same choice?
 5. **Tick the task and commit**, one commit per task, naming the plan and task: `plan:payments-rate-limit task-3: add Redis configuration for rate limiter`.
-6. **Review the task.** Dispatch `exloom:l1-reviewer` with exactly:
-
-   ```
-   Review task <n> of <plan path>. Diff: git diff <commit before the task>..<task commit>
-   Task text:
-   <the task's text, verbatim>
-   ```
-
-   It returns a spec verdict (`MATCHES`, `MISSING`, `EXTRA`, `MISUNDERSTOOD`) and quality findings. EXTRA means remove the code the task does not ask for, or log it as a deviation. Blocking findings go to `exloom:fixer`, verbatim (prompt in `/review-complete`); you do not fix them yourself. Then verify:
-
-   ```
-   Verify fixes for task <n> on branch <branch>. Fix range: <last-reviewed-sha>..<sha>
-   Previous findings:
-   <its finding lines, verbatim>
-   ```
-
-   After `.claude/exloom-max-rounds` fix rounds (default 3) the next dispatch is refused: rule on what is left, as `/review-complete` describes. A task review is not a branch round; the whole-branch review runs once, from `/exloom`.
-
 ## After the last task
 
-Run `exloom:auditing-plan-fidelity`; do not repeat its checks by hand. Say plainly if a deviation was logged and never settled: a paused deviation is not a resolved one. Then return to `/exloom`.
+Run `exloom:auditing-plan-fidelity`; do not repeat its checks by hand. Say plainly if a deviation was logged and never settled: a paused deviation is not a resolved one. Then run `/exloom`, which tests and reviews the branch.
 
 ## Deviation Log
 

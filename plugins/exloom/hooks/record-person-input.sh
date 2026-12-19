@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# exloom — Pre/PostToolUse(AskUserQuestion) hook. Records a person's own answers to exloom's three
-# questions: "Approve spec <path>?" (with the spec's fingerprint, unchanged while the dialog was open),
-# "Pin test command `<the file's one line>` for branch <b>?" (with that file's fingerprint, likewise),
-# "Smoke result for branch <b> shows the expected result?" (with the last smoke run's fingerprint),
-# "Work type for branch <b>?", "Quick fix for branch <b>?", and "Start over on branch <b>?", whose
-# Yes is the only thing that sets a branch's mirrored receipts aside. Never blocks; always exits 0.
+# exloom — Pre/PostToolUse(AskUserQuestion) hook. Records the option a person clicked for exloom's own
+# questions (spec approval, test command, start questions, findings, unproved change), each worded
+# exactly. An answer the agent filled in is never recorded. Refuses (exit 2) only a question that
+# adds text to one of exloom's own, before it is asked; otherwise exits 0.
 set -u
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) exit 0 ;; esac
 IN=""
@@ -14,49 +12,91 @@ _DIR="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_DIR" == "${BASH_SOURCE[0]}" ]] && _DIR=.
 case "$_DIR" in /*|[A-Za-z]:*) ;; *) _DIR="$PWD/$_DIR" ;; esac
 # shellcheck source=/dev/null
 . "$_DIR/lib.sh" 2>/dev/null || exit 0
+# A question about a job in its own worktree is recorded there: the same hook runs again in that folder.
+if [[ -n "${1:-}" ]]; then cd "$1" 2>/dev/null || exit 0
+else
+  here="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+  same=0   # one relative spec path named by two checked-out branches is two different specs
+  while IFS=$'\t' read -r wt wb; do
+    s="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$wt/.claude/reviews/$wb.md" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
+    [[ -n "$s" && "$s" != none && "$IN" == *"Approve spec ${s}?"* ]] && same=$((same+1))
+  done < <(_exloom_worktrees)
+  if [[ $same -gt 1 ]]; then
+    echo "exloom: two branches name a spec at this path. Ask with the spec's absolute path: Approve spec <absolute path>?" >&2; exit 2
+  fi
+  while IFS=$'\t' read -r wt wb; do
+    [[ "$wt" != "$here" && ( "$IN" == *"branch ${wb}?"* || "$IN" == *"Approve spec "* ) ]] || continue
+    printf '%s' "$IN" | bash "${BASH_SOURCE[0]}" "$wt" || { [[ $? -eq 2 ]] && exit 2; }
+  done < <(_exloom_worktrees)
+fi
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 cd "$top" 2>/dev/null || exit 0
 b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
 spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' ".claude/reviews/$b.md" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
 [[ -n "$spec" && "$spec" != none && -f "$spec" ]] || spec=""
-tc=.claude/exloom-test-command; qtest=""
-if [[ -f "$tc" ]]; then
-  cmd="$(tr -d '\r' < "$tc"; printf x)"; cmd="${cmd%x}"; cmd="${cmd%$'\n'}"
-  [[ -n "$cmd" && "$cmd" != *$'\n'* && "$cmd" != *'`'* ]] && qtest="Pin test command \`${cmd}\` for branch ${b}?"
+qtest=""; cmd="$(exloom_test_command disk)"
+[[ -n "$cmd" && "$cmd" != *'`'* ]] && qtest="Pin test command \`${cmd}\` for branch ${b}?"
+qspec="${spec:+Approve spec ${spec}?}"
+if [[ -n "$spec" ]]; then   # the same file named by its absolute path is the same question
+  abs="$top/$spec"; IN="${IN//"Approve spec ${abs}?"/"$qspec"}"; IN="${IN//"Approve spec ${abs//\//\\\\}?"/"$qspec"}"
 fi
-mir="$(exloom_receipt_mirror "$b")"; qstart=""; [[ -d "$mir" && ! -L "$mir" ]] && qstart="Start over on branch ${b}?"
-qspec="${spec:+Approve spec ${spec}?}"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"
-v=".claude/reviews/$b.verdicts"; qsmoke=""; [[ -f "$v/smoke.json" ]] && qsmoke="Smoke result for branch ${b} shows the expected result?"
+qsmoke="Smoke test for branch ${b}?"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"; qtask="Review each task on branch ${b}?"
+v=".claude/reviews/$b.verdicts"; qproof="Ship branch ${b} with no test proved to catch the change?"
+open=""; [[ "$IN" == *"Finding "* ]] && open="$(exloom_open_findings ".claude/reviews/$b.md" "$(exloom_review_tip)" 2>/dev/null)"
+qfind="$(printf '%s\n' "$open" | awk -F'\t' -v b="$b" '$2!="" && !s[$2]++ {print "Finding " $2 " on branch " b "?"}')"
 py='import json,os,sys
-d=json.load(sys.stdin); qs=os.environ["EXLOOM_QS"].split("\n"); ti=d.get("tool_input") or {}
-asked=[x["question"] for x in ti.get("questions") or [] if x.get("question") in qs and not x.get("multiSelect")]
-if not asked: sys.exit(0)
+d=json.load(sys.stdin); qs=[q for q in os.environ["EXLOOM_QS"].split("\n") if q]; ti=d.get("tool_input") or {}
+ts=[x.get("question") for x in ti.get("questions") or [] if isinstance(x.get("question"),str)]
 ev=d.get("hook_event_name","")
+near=[q for t in ts if t not in qs for q in qs if t.startswith(q)]
+if near and ev=="PreToolUse": print("NearMiss\n"+"\n".join(near)); sys.exit(0)
+asked=[(x["question"],x["question"]) for x in ti.get("questions") or [] if x.get("question") in qs and not x.get("multiSelect")]
+if not asked: sys.exit(0)
 if ev=="PreToolUse" and ti.get("answers"): ev="PrefilledByAgent"
 r=d.get("tool_response"); r=r.get("answers") or {} if isinstance(r,dict) else {}
 print(ev)
-for q in asked: print(q+"\t"+str(r.get(q,"")))'
-jqf='($qs|split("\n")) as $Q
-| [.tool_input.questions[]? | select((.question as $x | $Q | index($x)) and ((.multiSelect // false) | not)) | .question] as $a
-| if ($a|length)==0 then empty else
+for q,t in asked: print(q+"\t"+str(r.get(t,"")))'
+jqf='($qs|split("\n")|map(select(length>0))) as $Q
+| [.tool_input.questions[]? | .question | select(type == "string") | . as $t | select(any($Q[]; . == $t) | not) | $Q[] | select(. as $q | $t | startswith($q))] as $n
+| [.tool_input.questions[]? | select(((.multiSelect // false) | not) and (.question | type == "string")) | .question as $t | select(any($Q[]; . == $t)) | {t: $t, q: $t}] as $a
+| if .hook_event_name=="PreToolUse" and ($n|length)>0 then "NearMiss", $n[]
+  elif ($a|length)==0 then empty else
   (if .hook_event_name=="PreToolUse" and ((.tool_input.answers // {})|length>0) then "PrefilledByAgent" else .hook_event_name end),
-  ($a[] as $q | $q + "\t" + ((.tool_response.answers[$q]? // "")|tostring)) end'
-qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qstart" "$qsmoke")"
+  ($a[] as $x | $x.q + "\t" + ((.tool_response.answers[$x.t]? // "")|tostring)) end'
+qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qproof" "$qtask" "$qsmoke" "$qfind")"
 if python3 -I -c '' >/dev/null 2>&1; then out="$(printf '%s' "$IN" | EXLOOM_QS="$qs" python3 -I -c "$py" 2>/dev/null)"
 else out="$(printf '%s' "$IN" | jq -r --arg qs "$qs" "$jqf" 2>/dev/null)"; fi
 [[ -n "$out" ]] || exit 0
 ev="$(printf '%s\n' "$out" | sed -n 1p | tr -d '\r')"
+# One pending file per dialog, so a second question in the same message cannot borrow its answer.
+PEND="$v/person-input.$(exloom_json_field "$IN" tool_use_id | tr -cd 'A-Za-z0-9_' | cut -c1-64).pending"
 case "$ev" in
-  PrefilledByAgent) rm -f "$v/person-input.pending"; exit 0 ;;
+  NearMiss)
+    printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS= read -r q; do
+      printf 'exloom: ask this question exactly as written, with nothing after it: %s\n' "$q" >&2; done
+    echo "exloom: a person's click counts only for the exact question. Put the explanation in your message before the dialog, or in an option's description." >&2
+    exit 2 ;;
+  PrefilledByAgent) rm -f "$PEND"; exit 0 ;;
   PreToolUse)
     mkdir -p "$v" 2>/dev/null || exit 0
     { printf 'asked\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf '%s\n' "$out" | sed 1d | cut -f1 | while IFS= read -r q; do
       if [[ "$q" == "$qspec" ]]; then printf 'spec\t%s\n' "$(exloom_spec_fingerprint "$spec")"
-      elif [[ "$q" == "$qtest" ]]; then printf 'test\t%s\n' "$(exloom_spec_fingerprint "$tc")"
-      elif [[ "$q" == "$qsmoke" ]]; then printf 'smoke\t%s\n' "$(exloom_smoke_fingerprint "$v")"
+      elif [[ "$q" == "$qtest" ]]; then printf 'test\t%s\n' "$(exloom_test_command_id disk)"
+      elif [[ "$q" == "$qproof" ]]; then printf 'proof\t%s\n' "$(sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p' "$v/proof.json" 2>/dev/null | tail -1)"
+      elif [[ "$q" == Finding\ * ]]; then c="${q#Finding }"; c="${c%% on branch *}"
+        printf '%s\n' "$open" | awk -F'\t' -v c="$c" '$2==c {print "finding\t" c "\t" $3}'
       else printf 'ask\t%s\n' "$q"; fi
-    done; } > "$v/person-input.pending" 2>/dev/null
+    done; } > "$PEND" 2>/dev/null
+    # The dialog can hide the agent's last message, so the person is told where the spec is,
+    # and what each reviewer recorded for a finding: one answer covers every finding at that place.
+    msg=""
+    [[ -n "$qspec" ]] && printf '%s\n' "$out" | sed 1d | cut -f1 | grep -qxF "$qspec" && msg="exloom: the spec to approve is $top/$spec"
+    while IFS= read -r q; do
+      [[ "$q" == Finding\ * ]] || continue; c="${q#Finding }"; c="${c%% on branch *}"
+      msg="${msg:+$msg | }exloom: $c: $(printf '%s\n' "$open" | awk -F'\t' -v c="$c" '$2==c {printf "%s%s (%s): %s", (n++?"; ":""), $1, $4, $5}' | cut -c1-900)"
+    done < <(printf '%s\n' "$out" | sed 1d | cut -f1 | tr -d '\r')
+    [[ -z "$msg" ]] || printf '{"systemMessage":"%s"}\n' "$(printf '%s' "$msg" | tr -d '\000-\037' | sed 's/[\\"]/\\&/g')"
     exit 0 ;;
   PostToolUse) ;;
   *) exit 0 ;;
@@ -70,33 +110,43 @@ _exloom_mark_spec_approved() {   # a draft spec inside the repository, not a lin
     && ! cmp -s "$f" "$t" && chmod "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" "$t" 2>/dev/null && mv -f "$t" "$f"
   rm -f "$t"
 }
-pend="$(tr -d '\r' < "$v/person-input.pending" 2>/dev/null)"; rm -f "$v/person-input.pending"
+pend="$(tr -d '\r' < "$PEND" 2>/dev/null)"; rm -f "$PEND"
 [[ -n "$pend" ]] || exit 0
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fk="$(exloom_branch_identity HEAD)"
 asked="$(printf '%s\n' "$pend" | sed -n 's/^asked\t\([0-9T:Z-]*\)$/\1/p' | head -1)"; asked="${asked:-$now}"
 printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
+  a="${a% (Recommended)}"
   if [[ -n "$qspec" && "$q" == "$qspec" ]]; then
     h="$(exloom_spec_fingerprint "$spec")" || continue
     [[ "$a" == Approve ]] && printf '%s\n' "$pend" | grep -qxF "spec	$h" || continue
     printf '{"check":"person-input","spec":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
     _exloom_mark_spec_approved "$spec"
   elif [[ -n "$qtest" && "$q" == "$qtest" ]]; then
-    h="$(exloom_spec_fingerprint "$tc")" || continue
+    h="$(exloom_test_command_id disk)"; [[ -n "$h" ]] || continue
     [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "test	$h" \
       && printf '{"check":"person-choice","key":"test-command","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
-  elif [[ -n "$qsmoke" && "$q" == "$qsmoke" ]]; then
-    h="$(exloom_smoke_fingerprint "$v")" || continue
-    [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "smoke	$h" \
-      && printf '{"check":"person-choice","key":"smoke","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
-  elif [[ -n "$qstart" && "$q" == "$qstart" ]]; then
-    [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "ask	$q" && mv "$mir" "${mir}.set-aside-$(date -u +%Y%m%dT%H%M%SZ)-$$" 2>/dev/null
+  elif [[ "$q" == "$qproof" ]]; then
+    h="$(sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p' "$v/proof.json" 2>/dev/null | tail -1)"
+    [[ "$a" == Yes && -n "$h" ]] && printf '%s\n' "$pend" | grep -qxF "proof	$h" \
+      && printf '{"check":"person-choice","key":"unproved","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
+  elif [[ "$q" == Finding\ * ]]; then
+    c="${q#Finding }"; c="${c%% on branch *}"
+    case "$a" in "Fix again") w=fix ;; "Accept: not a real problem") w=accept ;; "Accept: fix later, with a ticket") w=ticket ;; *) continue ;; esac
+    printf '%s\n' "$pend" | awk -F'\t' -v c="$c" '$1=="finding" && $2==c {print $3}' | while IFS= read -r fp; do
+      printf '{"check":"person-choice","key":"finding","answer":"%s","finding":"%s","cite":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$w" "$fp" "$c" "$fk" "$asked" "$now"
+    done
   elif printf '%s\n' "$pend" | grep -qxF "ask	$q"; then
     case "$q|$a" in
       "$qwork|New feature"|"$qwork|Bug fix"|"$qwork|Change to existing code")
         printf '{"check":"person-choice","key":"work-type","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
       "$qquick|Yes"|"$qquick|No")
         printf '{"check":"person-choice","key":"quick-fix","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
+      "$qsmoke|Run it"|"$qsmoke|Waive it")
+        printf '{"check":"person-choice","key":"smoke","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
+      "$qtask|Yes"|"$qtask|No")
+        printf '{"check":"person-choice","key":"task-review","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
     esac
   fi
 done >> "$v/person-input.jsonl" 2>/dev/null
+( exloom_sync_receipts "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" )
 exit 0

@@ -120,6 +120,7 @@ if [[ $CHANGED -eq 1 ]]; then
       *.md|*.json) WANT_SUITE[validate]=1 ;;&
       plugins/exloom-qa/hooks/*|scripts/test-qa-gate.sh) WANT_SUITE[qa]=1 ;;
       plugins/exloom/hooks/policy.sh|scripts/test-exloom-policy.sh) WANT_SUITE[policy]=1 ;;&
+      plugins/exloom/hooks/*|plugins/exloom/scripts/*|scripts/test-exloom-runs.sh) WANT_SUITE[runs]=1 ;;&
       plugins/exloom/hooks/lib.sh|plugins/exloom/hooks/policy.sh)
         mapfile -t fns < <(lib_functions_touched "$f" "$BASE")
         if printf '%s\n' "${fns[@]}" | grep -qx '__ALL__'; then want_all_sections
@@ -138,22 +139,24 @@ if [[ $CHANGED -eq 1 ]]; then
     esac
   done <<< "$CHANGED_FILES"
 else
-  WANT_SUITE=([validate]=1 [qa]=1 [policy]=1)
+  WANT_SUITE=([validate]=1 [qa]=1 [policy]=1 [runs]=1)
   want_all_sections
 fi
 
 if [[ -n "$ONLY" ]]; then
   for i in "${!WANT_SEC[@]}"; do sec_title "$i" | grep -Eq -- "$ONLY" || unset "WANT_SEC[$i]"; done
   WANT_SUITE=()
+  [[ "$ONLY" == runs ]] && WANT_SUITE=([runs]=1)
 fi
 
 JOBLIST="$TMP/jobs"; : > "$JOBLIST"
-for s in validate qa policy; do
+for s in validate qa policy runs; do
   [[ -n "${WANT_SUITE[$s]:-}" ]] || continue
   case "$s" in
     validate) printf 'bash scripts/validate-plugin.sh\n' > "$TMP/$s.sh" ;;
     qa)       printf 'bash scripts/test-qa-gate.sh\n' > "$TMP/$s.sh" ;;
     policy)   printf 'bash scripts/test-exloom-policy.sh\n' > "$TMP/$s.sh" ;;
+    runs)     printf 'bash scripts/test-exloom-runs.sh\n' > "$TMP/$s.sh" ;;
   esac
   echo "$s" >> "$JOBLIST"
 done

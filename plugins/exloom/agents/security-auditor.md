@@ -1,6 +1,6 @@
 ---
 name: security-auditor
-description: Security reviewer for changes touching user input, auth, tenancy, secrets, deserialization, external calls, cryptography or dependencies, and every Tier 3 change. Runs real scanners and reports tool-backed findings. Used by /exloom; do not start it directly. A first pass, not a guarantee.
+description: Security reviewer for changes touching user input, auth, tenancy, secrets, deserialization, external calls, cryptography, dependencies or migrations. Runs real scanners and reports tool-backed findings. Used by /exloom; do not start it directly. A first pass, not a guarantee.
 model: opus
 effort: medium
 tools: Read, Grep, Glob, Bash
@@ -66,18 +66,14 @@ Rate by real impact: a hardcoded production DB password is Critical, a weak RNG 
 
 Review only the fix range. Under `## Previous findings`, one line per earlier in-scope Critical or High finding: `- <path>:<line> — ADDRESSED` or `- <path>:<line> — NOT ADDRESSED: <what is still wrong>`. Report a new finding only if it is blocking and on a line the range adds or changes. REJECTED only for a NOT ADDRESSED finding or such a new one.
 
-# Record your verdict
+# Return your verdict
 
-exloom does not read your report: what you record here is the review. Do it last.
+exloom does not read your report: what you return is the review. Return the structured output last, once.
 
-**1. Write your findings to a file**, one per line, TAB separated. Skip this only on a first review with no findings: a verify pass always writes the file, because an earlier finding it leaves out is recorded as still open.
+- `verdict`: `APPROVED` or `REJECTED`. `round_needed`: `YES` or `NO`.
+- `head`: the commit you reviewed, as the prompt gives it. `mode`: `full`, or `verify` on a verify pass, with `from` the first commit of the fix range.
+- `task`: the task id on a per-task review, else empty.
+- `findings`: one entry per finding. `severity` is `HIGH` (Critical), `MED` (Important) or `LOW` (Minor or advisory). `scope` is `IN-SCOPE`, `PRE-EXISTING`, or `ADDRESSED` for an earlier finding now fixed. `cite` is `path/file.ext:line`. `reason` is one sentence. On a verify pass list every earlier finding: `ADDRESSED`, or again with its original severity and scope.
+- `report`: your report as written above.
 
-    printf 'HIGH\tIN-SCOPE\tsrc/a.go:12\tnull dereference on the error path\n' > /tmp/exloom-security-auditor-findings.tsv
-
-The fields are severity (`HIGH` Critical, `MED` Important, `LOW` Minor or advisory), scope (`IN-SCOPE`, `PRE-EXISTING`, or `ADDRESSED` for an earlier finding now fixed), `path/file.ext:line`, and one sentence. On a verify pass list every earlier finding: `ADDRESSED`, or again with its original severity and scope.
-
-**2. Record it**, as one command on one line:
-
-    bash "${CLAUDE_PLUGIN_ROOT}/scripts/record-verdict.sh" --agent security-auditor --verdict APPROVED|REJECTED --head <the commit you reviewed> --round-needed YES|NO [--findings /tmp/exloom-security-auditor-findings.tsv] [--task <id>] [--mode verify --from <first commit of the fix range>]
-
-`--task` for a per-task review; `--mode verify --from` for a verify pass. An APPROVED recorded over a HIGH or MED in-scope finding is stored as REJECTED.
+An `APPROVED` over a `HIGH` or `MED` in-scope finding is stored as `REJECTED`. If the output is refused, the refusal says what to correct: correct it and return it again.
