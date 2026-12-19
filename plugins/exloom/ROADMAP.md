@@ -8,18 +8,17 @@ Teams are moving from one developer driving one agent to many agents working on 
 
 ## 7.0 — the gate on the developer's machine
 
-A push needs three guarantees, each read from a recorded event: a person approved the spec, the final code was reviewed, the tests pass. After the approval the rest runs as one scripted job with no click on a clean run, in its own worktree, so several features are built at once from one session. A repository can let a session with nobody present stand in for the approval (`headless_approval`). Every option is in one committed file, `.exloom.yml`.
+A push needs three guarantees, each read from a recorded event: a person approved the spec, the final code was reviewed, the tests pass. After the approval the rest runs as one scripted job with no click on a clean run, in its own worktree, so several features are built at once from one session. A repository can let a session with nobody present stand in for the approval (`headless_approval`). Every option is in one committed file, `.exloom.yml`. Where Claude Code's Workflow tool is off, `/exloom` says how to switch it on and stops (7.0.2).
 
 ## Next on the machine (7.x)
 
-These need nothing outside the plugin, so they come first. Steps 1 and 2 are decided; 3 and 4 are candidates, built only if the numbers of step 2 show the need.
+These need nothing outside the plugin, so they come first. Step 1 is decided; 2 and 3 are candidates, built only if the numbers of step 1 show the need.
 
 | Step | What | Why it comes here |
 |---|---|---|
-| 1 | **A clear stop where the Workflow tool is off.** `/exloom` says how to switch it on and does nothing else. | The job after the spec approval runs on that tool, and it is not on in every Claude Code. Without this a developer's first run can simply hang. |
-| 2 | **Numbers from real use.** Time, cost, clicks and the share of review findings that were real, per feature, on existing repositories. | Says whether 7.x is good enough to hand to every team, and where the next change pays most. |
-| 3 | **Candidate: tests locked before the code.** The run writes the failing tests from the spec's acceptance criteria and commits them; the builder may not edit them. | Worth it only if the numbers show weak tests reaching review. It adds a stage to every run, and a change to code whose tests already pass needs its own rule. |
-| 4 | **Candidate: a model per step.** Steps that follow a fixed instruction run on a cheaper model. | Worth it only where the numbers show the cost goes. Which steps is still to be decided. |
+| 1 | **Numbers from real use.** Time, cost, clicks and the share of review findings that were real, per feature, on existing repositories. | Says whether 7.x is good enough to hand to every team, and where the next change pays most. |
+| 2 | **Candidate: tests locked before the code.** The run writes the failing tests from the spec's acceptance criteria and commits them; the builder may not edit them. | Worth it only if the numbers show weak tests reaching review. It adds a stage to every run, and a change to code whose tests already pass needs its own rule. |
+| 3 | **Candidate: a model per step.** Steps that follow a fixed instruction run on a cheaper model. | Worth it only where the numbers show the cost goes. Which steps is still to be decided. |
 
 ## Level 2: off the developer's machine, in order
 

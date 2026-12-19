@@ -765,6 +765,20 @@ d="$REG/pw2"; rm -rf "$d"; mkdir -p "$d/sub"; cd "$d" || exit 1; git init -q -b 
 printf 'x\n' > a.txt; git add -A >/dev/null 2>&1; git commit -qm base; git checkout -q -b feat/free
 ok "where exloom is off, a push of any shape is nobody's business" "$(ph 'cd $X && git push')$(ph "cd sub && git push")$(ph "git add -A && git push")" "000"
 
+section "exloom stops where Claude Code's workflows are off"
+repo wf1
+ok "nothing says workflows are off" "$(CLAUDE_CONFIG_DIR="$REG/wf-none" exloom_workflows_off; echo $?)" "1"
+ok "the environment switch is seen" "$(CLAUDE_CONFIG_DIR="$REG/wf-none" CLAUDE_CODE_DISABLE_WORKFLOWS=1 exloom_workflows_off)" "CLAUDE_CODE_DISABLE_WORKFLOWS is set"
+mkdir -p "$REG/wf-user" .claude; printf '{\n  "theme": "dark",\n  "disableWorkflows" : true\n}\n' > "$REG/wf-user/settings.json"
+ok "the user's setting is seen" "$(CLAUDE_CONFIG_DIR="$REG/wf-user" exloom_workflows_off | grep -c 'disableWorkflows is true in')" "1"
+printf '{"disableWorkflows": false}\n' > "$REG/wf-user/settings.json"
+ok "...and false is not off" "$(CLAUDE_CONFIG_DIR="$REG/wf-user" exloom_workflows_off; echo $?)" "1"
+printf '{"disableWorkflows":true}\r\n' > .claude/settings.local.json
+ok "the project's own setting is seen" "$(CLAUDE_CONFIG_DIR="$REG/wf-none" exloom_workflows_off | grep -c 'settings.local.json')" "1"
+rm -f .claude/settings.local.json
+ok "the message says where to switch it on and that nothing changed" "$(exloom_workflows_help | grep -c 'Dynamic workflows\|Nothing was changed')" "2"
+ok "/exloom checks before its first step, and not for status" "$(awk '/exloom_workflows_off/{w=NR} /^\*\*`\/exloom status`/{s=NR} /^## Steps that belong/{t=NR} END{print (s<w && w<t) ? "yes" : "no"}' "$X/skills/exloom/SKILL.md")" "yes"
+
 section "mandatory cannot be dodged"
 repo md1; git checkout -q main; printf 'future_option: true\n' >> .exloom.yml; commit; git update-ref refs/remotes/origin/main HEAD
 git checkout -q -b feat/nochk
