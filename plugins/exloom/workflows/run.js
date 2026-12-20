@@ -26,6 +26,8 @@ const VERDICT = obj({
     cite: str, reason: str }, ['severity', 'scope', 'cite', 'reason']) },
   report: str, recorded: { type: 'boolean' }, note: str,
 }, ['verdict', 'round_needed', 'head', 'mode', 'findings', 'report'])
+const FIXED = obj({ status: { type: 'string', enum: ['fixed', 'needs-decision'] }, note: str }, ['status', 'note'])
+const ENDED = obj({ status: str, step: str, reason: str }, ['status'])
 const ASKED = obj({ items: { type: 'array', items: obj({ instruction: str, done: { type: 'boolean' }, evidence: str }, ['instruction', 'done']) } }, ['items'])
 
 const PERSON = ['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'test-command', 'accept', 'accept-unproved', 'blocked']
@@ -78,6 +80,7 @@ async function buildTask(n) {
   return null
 }
 
+async function main() {
 let docsTried = false, askedChecked = false
 let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, fixedAt = '', fixerSaid = ''
 for (let i = 0; i < 120; i++) {
@@ -169,9 +172,10 @@ for (let i = 0; i < 120; i++) {
     if (!n.findings.length) return stop('stuck', n, `a fix is needed but no open finding is recorded: ${n.reason}`)
     if (fixedAt === n.head) return { ...stop('stuck', n, `the fixer changed nothing for a finding the reviewer still holds open. The fixer said:\n${fixerSaid}`), findings: n.findings }
     fixedAt = n.head
-    fixerSaid = await work(`Fix these review findings on branch ${n.branch}, round ${n.round}. Findings, verbatim:\n${lines(n.findings)}\nRulings that allow more than a minimal fix:\nnone`,
-      { agentType: 'exloom:fixer', label: `fix, round ${n.round}`, phase: 'Fix', ...(n.round >= 3 ? { model: 'opus' } : {}) })
-    fixerSaid = String(fixerSaid || '').slice(0, 1500)
+    const fx = await work(`Fix these review findings on branch ${n.branch}, round ${n.round}. Findings, verbatim:\n${lines(n.findings)}\nRulings that allow more than a minimal fix:\nnone`,
+      { agentType: 'exloom:fixer', schema: FIXED, label: `fix, round ${n.round}`, phase: 'Fix', ...(n.round >= 3 ? { model: 'opus' } : {}) })
+    fixerSaid = String((fx && fx.note) || '').slice(0, 1500)
+    if (fx && fx.status === 'needs-decision') return { ...stop('person', { ...n, step: 'accept' }, `the fixer says a finding needs a decision, not a fix:\n${fixerSaid}`), findings: n.findings }
     last = ''
     continue
   }
@@ -185,3 +189,9 @@ for (let i = 0; i < 120; i++) {
   return stop('stuck', n, `exloom:run has no rule for the step "${n.step}"`)
 }
 return { status: 'stuck', step: '', branch: '', folder, reason: 'the run reached its step limit' }
+}
+const result = await main()
+const said = (v) => JSON.stringify(String(v || '').replace(/\s+/g, ' ').slice(0, 300))
+await agent(`Return the structured output with status ${said(result.status)}, step ${said(result.step)} and reason ${said(result.reason)}.`,
+  { agentType: 'exloom:step-end', schema: ENDED, label: 'end', phase: 'Report', effort: 'low' })
+return result
