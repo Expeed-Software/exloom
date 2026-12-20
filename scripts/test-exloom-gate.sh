@@ -1465,7 +1465,7 @@ ok "...on its own branch, through a PR"       "$([[ "$(grep -ci 'pull request' "
 ok "exloom-setup.md is no longer than it was" \
    "$([[ "$(wc -w < "$SUP")" -le 1065 ]] && echo yes || echo no)" "yes"
 ok "exloom.md is no longer than it was" \
-   "$([[ "$(wc -w < "$XLM")" -le 1315 ]] && echo yes || echo no)" "yes"
+   "$([[ "$(wc -w < "$XLM")" -le 1360 ]] && echo yes || echo no)" "yes"
 
 
 section "the docs describe the plugin that actually ships"

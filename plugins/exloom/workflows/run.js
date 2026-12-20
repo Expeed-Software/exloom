@@ -31,7 +31,7 @@ const FIXED = obj({ status: { type: 'string', enum: ['fixed', 'needs-decision'] 
 const ENDED = obj({ status: str, step: str, reason: str }, ['status'])
 const ASKED = obj({ items: { type: 'array', items: obj({ instruction: str, done: { type: 'boolean' }, evidence: str }, ['instruction', 'done']) } }, ['items'])
 
-const PERSON = ['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'test-command', 'accept', 'accept-unproved', 'blocked']
+const PERSON = ['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'test-command', 'leftover', 'accept', 'accept-unproved', 'blocked']
 const NOBODY = 'Nobody is there to answer a question: never ask one. '
 const folder = args && typeof args === 'object' && typeof args.folder === 'string' ? args.folder : ''
 const where = folder ? `\n\nThis job works in its own folder, ${folder}: a fresh checkout of the branch, where nothing is installed yet. Every command you run starts there. Install the project's dependencies before the first command that needs them.` : ''
@@ -96,7 +96,7 @@ for (let i = 0; i < 120; i++) {
   if (n.step === 'commit') { await commit('Report'); continue }
   if (n.step === 'commit-work') {
     phase('Build')
-    await work(`Commit the uncommitted changes on branch ${n.branch} that are outside .claude/reviews, staging files by name, with a message that says what they are. Run git status first. Every untracked file or folder is one of two things: work, which you commit, or something a tool generated (installed dependencies, package metadata, build output, caches, test reports), which you never commit and never add to .gitignore. Return in "generated" the path of each generated one as git status prints it, one per line, or an empty string when there is none; exloom keeps those out of git on this machine and lists them in the checklist. ${NOBODY}`, { agentType: 'exloom:builder', schema: LEFT, label: 'commit work', phase: 'Build', effort: 'low' })
+    await work(`Commit the uncommitted changes on branch ${n.branch} that are outside .claude/reviews, staging files by name, with a message that says what they are. Run git status first. Every untracked file or folder is one of two things: work, which you commit, or something a tool generated (installed dependencies, package metadata, build output, caches, test reports), which you never commit and never add to .gitignore. Return in "generated" the path of each generated one as git status prints it, one per line, or an empty string when there is none; a person is then asked about each. ${NOBODY}`, { agentType: 'exloom:builder', schema: LEFT, label: 'commit work', phase: 'Build', effort: 'low' })
     continue
   }
   if (n.step === 'plan') {
