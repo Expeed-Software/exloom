@@ -154,10 +154,19 @@ case "$TOOL" in
   *) exit 0 ;;
 esac
 
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-[[ -n "$REPO_ROOT" ]] || exit 0
-cd "$REPO_ROOT" || exit 0
-exloom_gate_active_anywhere || exit 0
+# A run's registry is guarded for the repository it belongs to, wherever the session sits.
+_guards_a_gated_registry() {
+  local p
+  while IFS= read -r p; do
+    [[ -n "$p" ]] && ( cd "$p" 2>/dev/null && git rev-parse --git-dir >/dev/null 2>&1 && exloom_gate_active_anywhere ) && return 0
+  done < <(printf '%s\n' "$TARGET" | grep -oE "[^[:space:]'\"=<>|;&()]*\.git[/\\]+([^[:space:]'\"]*[/\\]+)?exloom" | sed -E 's#[/\\]*\.git[/\\].*$##'
+           printf '%s\n' "$TARGET" | grep -oE "(^|[[:space:];&|(])(cd|pushd|-C)[[:space:]]+[^[:space:];&|()]+" | sed -E "s#^.*(cd|pushd|-C)[[:space:]]+##; s#^['\"]##; s#['\"]\$##")
+  return 1
+}
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || REPO_ROOT=""
+if [[ -n "$REPO_ROOT" ]] && cd "$REPO_ROOT" 2>/dev/null && exloom_gate_active_anywhere; then :
+elif printf '%s' "$TARGET" | grep -Eq '\.git[/\\]+([^[:space:]]*[/\\]+)?exloom([^A-Za-z0-9_.-]|$)' && _guards_a_gated_registry; then :
+else exit 0; fi
 
 printf '%s\n' \
   'exloom review gate: DENIED — cannot write a reviewer verdict receipt by hand.' \

@@ -970,6 +970,8 @@ ok "...and the checklist shows it fixed" "$(grep -c '^| src/base.txt:1 | HIGH | 
 repo pre3; choose quick-fix Yes; code src/a.txt; tests
 verdict l1-reviewer APPROVED "$(printf 'MED\tPRE-EXISTING\tsrc/base.txt:1\tan old wart\nLOW\tPRE-EXISTING\tsrc/base.txt:2\tanother\n')"
 ok "a lesser fault in old code is noted and stops nothing" "$(next) $(g G2)" "push met"
+repo pre4; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED "$(printf 'HIGH\tPRE-EXISTING\tsrc/base.txt:1\t\n')"
+ok "a finding recorded with no reason keeps its place in the list" "$(exloom_open_findings "$CL" "$(exloom_review_tip)" | while IFS=$'\t' read -r a c fp sev why k; do echo "$k"; done)" "ask"
 
 section "what a person asks along the way reaches the run"
 repo ins1; choose quick-fix Yes; code src/a.txt; exloom_render_report $B >/dev/null 2>&1; commit report
@@ -977,6 +979,7 @@ exloom_instruct $B "Fix the first thing"; exloom_instruct $B "- Encode the state
 ok "each line lands under Instructions, above the generated report" "$(awk '/^## Instructions/{on=1;next} /^## |^<!-- exloom:report/{on=0} on&&NF' "$CL" | tr '\n' '|')" "- Fix the first thing|- Encode the state|"
 ok "...with nothing left below the report" "$(exloom_stray "$CL" | grep -c .)" "0"
 ok "an empty instruction is refused" "$(exloom_instruct $B '  ' >/dev/null 2>&1; echo $?)" "1"
+ok "...and so is a name that is not a branch" "$(exloom_instruct "feat/x.verdicts/l1-reviewer.report" x >/dev/null 2>&1; echo $?)$(exloom_instruct nosuch x >/dev/null 2>&1; echo $?)" "11"
 commit asked; run_started "$X/workflows/run.js" i1
 ok "the run is given both" "$(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- Encode the state')" "1"
 printf -- '- typed at the end\n' >> "$CL"; commit stray
@@ -1004,8 +1007,17 @@ rm -rf "$REG/sess"; RD="$REG/sess/subagents/workflows/wf_1"
 ( cd / && job_at "$RD" f1 "$J" | bash "$X/hooks/run-registry.sh" )
 ok "a run started from outside the repository is noted in the job's repository" "$(grep -c "wf_1	$J" "$DESK/.git/exloom/runs")" "1"
 ok "...and its step is answered for the job's folder" "$(far f1 | f folder) $(far f1 | f step)" "$J tests"
-mkdir -p "$REG/sess/subagents/workflows/wf_2"; : > "$REG/sess/subagents/workflows/wf_2/agent-f2.jsonl"; printf '%s\n' "$DESK/.git" > "$REG/sess/subagents/workflows/wf_2/exloom-job"
+W2="$REG/sess/subagents/workflows/wf_2"; mkdir -p "$W2"; : > "$W2/agent-f2.jsonl"; printf '%s\n' "$DESK/.git" > "$W2/exloom-job"
 ok "a run folder the repository never noted earns nothing" "$(far f2 | grep -c .)" "0"
+mkdir -p "$REG/fake/exloom"; printf '%s\t%s\n' "$W2" "$J" > "$REG/fake/exloom/runs"; printf '%s\n' "$REG/fake" > "$W2/exloom-job"
+ok "...nor does one noted in a list the job's repository does not own" "$(far f2 | grep -c .)" "0"
+opv() { ( cd / && pv "$1" ); }   # the write guard, asked by a session that sits outside every repository
+ok "from outside, writing the registry of a gated repository is refused" "$(opv "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$DESK/.git/exloom/runs\",\"content\":\"x\"}}")" "2"
+ok "...from the shell too" "$(opv "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo x >> $DESK/.git/exloom/runs\"}}")" "2"
+ok "...and after a cd into it" "$(opv "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cd $DESK && echo x >> .git/exloom/runs\"}}")" "2"
+mkdir -p "$REG/plain" && git -C "$REG/plain" init -q -b main . 2>/dev/null
+ok "a repository that never asked for exloom is left alone" "$(opv "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$REG/plain/.git/exloom/runs\",\"content\":\"x\"}}")" "0"
+ok "...and so is an ordinary write from outside" "$(opv '{"tool_name":"Write","tool_input":{"file_path":"/tmp/notes.txt","content":"x"}}')" "0"
 ok "a run that stops answering says to reload" "$(grep -c 'run /reload-plugins, then /exloom' "$X/workflows/run.js")" "1"
 
 section "time away is not counted as work"
