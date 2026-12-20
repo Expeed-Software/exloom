@@ -895,7 +895,7 @@ _exloom_standing_findings() {   # <checklist> <tip> <agent>
       sev="$(printf '%s' "$f" | sed -n 's/.*"severity":"\([A-Z]*\)".*/\1/p')"; why="$(printf '%s' "$f" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p')"
       read -r ans _ <<< "$(_exloom_finding_answer "$1" "$2" "${fp:-$cite}")"
       k=fix; [[ "$f" == *'"scope":"PRE-EXISTING"'* && "$ans" != fix ]] && k=ask   # old code is fixed here only when a person says so
-      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$3" "$cite" "${fp:-$cite}" "$sev" "$why" "$([[ "$ans" == accept || "$ans" == ticket ]] && echo 1 || echo 0)" "$k"
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$3" "$cite" "${fp:-$cite}" "$sev" "${why:--}" "$([[ "$ans" == accept || "$ans" == ticket ]] && echo 1 || echo 0)" "$k"
     done
 }
 
@@ -1198,7 +1198,7 @@ _exloom_worktree_of() { _exloom_worktrees | awk -F'\t' -v b="$1" '$2==b {print $
 # The folder of the job the calling agent belongs to. 0 when the agent is in a run started from the
 # shipped script (the folder is empty when that run works in the session's folder), else 1.
 exloom_agent_root() {   # <hook input>
-  local aid at f d r c tp i=0
+  local aid at f d r c tp pd i=0
   [[ "$1" == *'"agent_id"'* ]] || return 1
   aid="$(exloom_json_field "$1" agent_id | tr -cd 'A-Za-z0-9_-')"; [[ -n "$aid" ]] || return 1
   f="$(_exloom_runs_file)" || f=""
@@ -1207,12 +1207,20 @@ exloom_agent_root() {   # <hook input>
   tp="$(exloom_json_field "$1" transcript_path | tr '\\' '/' | sed 's#//*#/#g')"; tp="${tp%.jsonl}/subagents/workflows"
   [[ -n "$f" || -d "$tp" ]] || return 1
   while :; do
-    while IFS= read -r c; do
-      [[ -n "$c" && -f "$c" ]] || continue
+    if [[ -n "$f" && -f "$f" ]]; then
       while IFS=$'\t' read -r d r; do
         [[ -n "$d" && -f "$d/agent-$aid.jsonl" ]] && { printf '%s' "${r%$'\r'}"; return 0; }
-      done < "$c"
-    done < <(printf '%s\n' "$f"; cat "$tp"/*/exloom-job 2>/dev/null | tr -d '\r' | sed 's#$#/exloom/runs#' | sort -u)
+      done < "$f"
+    fi
+    # Elsewhere a run counts only when the job's own repository lists this very run folder for that job.
+    for pd in "$tp"/*/; do
+      pd="${pd%/}"; [[ -f "$pd/agent-$aid.jsonl" && -f "$pd/exloom-job" ]] || continue
+      c="$(head -1 "$pd/exloom-job" | tr -d '\r')"; [[ -n "$c" && -f "$c/exloom/runs" ]] || continue
+      while IFS=$'\t' read -r d r; do
+        r="${r%$'\r'}"; [[ -n "$d" && -n "$r" && -d "$r" && "$d" -ef "$pd" ]] || continue
+        [[ "$(git -C "$r" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" -ef "$c" ]] && { printf '%s' "$r"; return 0; }
+      done < "$c/exloom/runs"
+    done
     # A run is noted as it starts, and its first agent can ask a moment sooner.
     [[ "$at" == exloom:step-next && $i -lt 6 ]] || return 1
     i=$((i+1)); sleep 0.5
@@ -1337,6 +1345,7 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with; nothing if 
 exloom_instruct() {   # <branch> <text>
   local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_instruct "$@"; return; }
   local cl=".claude/reviews/$1.md" t tmp
+  [[ "$1" != *.verdicts* && "$1" != *..* ]] && git show-ref --verify -q "refs/heads/$1" 2>/dev/null || { echo "exloom: $1 is not a branch here" >&2; return 1; }
   [[ -f "$cl" ]] || { echo "exloom: no checklist for $1" >&2; return 1; }
   t="$(printf '%s' "${2:-}" | tr '\r\n\t' '   ' | sed -e 's/^[[:space:]-]*//' -e 's/[[:space:]]*$//')"
   [[ -n "$t" ]] || { echo "exloom: nothing to add" >&2; return 1; }
