@@ -320,10 +320,11 @@ exloom_test_command_id() {   # [disk|commit]: what a person's confirmation and a
   local c; c="$(exloom_test_command "${1:-HEAD}")"; [[ -n "$c" ]] && printf '%s\n' "$c" | git hash-object --stdin 2>/dev/null
 }
 exloom_test_command_unconfirmed() {   # <checklist> <tip> <worktree 0|1> [disk]: disk reads the working file
-  local base want
+  local base want old
   base="$(exloom_fork_point "$2" 2>/dev/null)"; [[ -n "$base" ]] || return 1
   want="$(exloom_test_command_id "$([[ "${4:-}" == disk ]] && echo disk || echo "$2")")"; [[ -n "$want" ]] || return 1
-  [[ "$want" == "$(exloom_test_command_id "$base")" ]] && return 1
+  old="$(exloom_test_command_id "$base")"; [[ -n "$old" ]] || old="$(printf '%s\n' "$(git show "$base:.claude/exloom-test-command" 2>/dev/null | tr -d '\r' | head -1)" | git hash-object --stdin 2>/dev/null)"
+  [[ "$want" == "$old" ]] && return 1
   ! _exloom_person_log "$1" "$2" "$3" | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\""
 }
 
@@ -1095,7 +1096,7 @@ exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
 }
 
 _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip and the guarantees it read for the caller
-  local branch="$1" cl=".claude/reviews/$1.md" tip spec plan wtype fork progress g="" step hl h0=""
+  local branch="$1" cl=".claude/reviews/$1.md" tip spec plan wtype fork progress g="" step hl h0="" noplan=""
   _EXLOOM_STEP=blocked; unset _EXLOOM_TIPC _EXLOOM_G_KEY
   exloom_is_protected_branch "$branch" && { _EXLOOM_STEP=branch; return 0; }
   [[ -n "$(exloom_legacy_options)" ]] && { _EXLOOM_STEP=setup; return 0; }
@@ -1120,11 +1121,10 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
       _EXLOOM_STEP=design; return 0
     fi
     _exloom_g1 "$cl" "$tip" "$(tr -d '\r' < "$cl")" >/dev/null || { _EXLOOM_STEP=spec-approval; return 0; }
-    if [[ "$wtype" != "change to existing code" || "$plan" != none ]]; then
-      [[ -n "$plan" && "$plan" != none && -f "$plan" ]] || { _EXLOOM_STEP=plan; return 0; }
-    fi
+    [[ "$wtype" == "change to existing code" && "$plan" == none ]] || [[ -n "$plan" && "$plan" != none && -f "$plan" ]] || noplan=1
   fi
   exloom_test_command_unconfirmed "$cl" "$tip" 0 && ! _exloom_headless_ok && { _EXLOOM_STEP=test-command; return 0; }
+  [[ -z "$noplan" ]] || { _EXLOOM_STEP=plan; return 0; }
   progress="$(exloom_task_progress "$branch")"
   [[ -n "$progress" && "${progress%/*}" != "${progress#*/}" ]] && { _EXLOOM_STEP=build; return 0; }
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
