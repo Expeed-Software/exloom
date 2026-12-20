@@ -979,6 +979,8 @@ repo ins1; choose quick-fix Yes; code src/a.txt; printf '\n## Instructions\n\n- 
 run_started "$X/workflows/run.js" i1
 printf -- '- typed at the end\n' >> "$CL"; commit stray
 ok "a line typed below the report is still given to the run, and stops nothing" "$(next) $(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- typed at the end')" "tests 1"
+exloom_render_report $B >/dev/null 2>&1; commit rendered
+ok "...and writing the report again keeps it an instruction" "$(exloom_stray "$CL" | grep -c .) $(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- typed at the end')" "0 1"
 printf '\n## Rulings\n\n- a note\n' >> "$CL"; commit note
 ok "a section of its own below the report is not an instruction" "$(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'a note')" "0"
 
