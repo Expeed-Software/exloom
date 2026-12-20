@@ -40,7 +40,8 @@ qspec="${spec:+Approve spec ${spec}?}"
 if [[ -n "$spec" ]]; then   # the same file named by its absolute path is the same question
   abs="$top/$spec"; IN="${IN//"Approve spec ${abs}?"/"$qspec"}"; IN="${IN//"Approve spec ${abs//\//\\\\}?"/"$qspec"}"
 fi
-qsmoke="Smoke test for branch ${b}?"; qwork="Work type for branch ${b}?"; qquick="Quick fix for branch ${b}?"; qtask="Review each task on branch ${b}?"
+qsmoke="Run the app once before review, on branch ${b}?"; qwork="What kind of work is branch ${b}?"; qquick="Is this a quick fix, on branch ${b}?"
+qtask="Review after each task, or once at the end, on branch ${b}?"; qwhere="Build in its own folder, for branch ${b}?"
 v=".claude/reviews/$b.verdicts"; qproof="Ship branch ${b} with no test proved to catch the change?"
 open=""; [[ "$IN" == *"Finding "* ]] && open="$(exloom_open_findings ".claude/reviews/$b.md" "$(exloom_review_tip)" 2>/dev/null)"
 qfind="$(printf '%s\n' "$open" | awk -F'\t' -v b="$b" '$2!="" && !s[$2]++ {print "Finding " $2 " on branch " b "?"}')"
@@ -63,7 +64,7 @@ jqf='($qs|split("\n")|map(select(length>0))) as $Q
   elif ($a|length)==0 then empty else
   (if .hook_event_name=="PreToolUse" and ((.tool_input.answers // {})|length>0) then "PrefilledByAgent" else .hook_event_name end),
   ($a[] as $x | $x.q + "\t" + ((.tool_response.answers[$x.t]? // "")|tostring)) end'
-qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qproof" "$qtask" "$qsmoke" "$qfind")"
+qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qproof" "$qtask" "$qsmoke" "$qwhere" "$qfind")"
 if python3 -I -c '' >/dev/null 2>&1; then out="$(printf '%s' "$IN" | EXLOOM_QS="$qs" python3 -I -c "$py" 2>/dev/null)"
 else out="$(printf '%s' "$IN" | jq -r --arg qs "$qs" "$jqf" 2>/dev/null)"; fi
 [[ -n "$out" ]] || exit 0
@@ -141,10 +142,12 @@ printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
         printf '{"check":"person-choice","key":"work-type","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
       "$qquick|Yes"|"$qquick|No")
         printf '{"check":"person-choice","key":"quick-fix","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
-      "$qsmoke|Run it"|"$qsmoke|Waive it")
-        printf '{"check":"person-choice","key":"smoke","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
-      "$qtask|Yes"|"$qtask|No")
-        printf '{"check":"person-choice","key":"task-review","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
+      "$qsmoke|Run it"|"$qsmoke|Skip it")
+        printf '{"check":"person-choice","key":"smoke","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$([[ "$a" == "Run it" ]] && echo "Run it" || echo "Waive it")" "$fk" "$asked" "$now" ;;
+      "$qtask|After each task"|"$qtask|Once at the end")
+        printf '{"check":"person-choice","key":"task-review","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$([[ "$a" == "After each task" ]] && echo Yes || echo No)" "$fk" "$asked" "$now" ;;
+      "$qwhere|Its own folder"|"$qwhere|This folder")
+        printf '{"check":"person-choice","key":"job-folder","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
     esac
   fi
 done >> "$v/person-input.jsonl" 2>/dev/null

@@ -17,6 +17,7 @@ const TESTS = obj({ passed: { type: 'boolean' }, exit_code: { type: 'integer' },
 const COMMIT = obj({ committed: { type: 'boolean' }, note: str, step: str, head: str, status: str, summary: str }, ['committed'])
 const BUILT = obj({ task: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, commit: str, recorded: { type: 'boolean' } }, ['status', 'note'])
 const PLANNED = obj({ plan: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, recorded: { type: 'boolean' } }, ['plan', 'status', 'note'])
+const LEFT = obj({ status: { type: 'string', enum: ['done', 'blocked'] }, note: str, generated: str }, ['status', 'note', 'generated'])
 const DONE = obj({ status: { type: 'string', enum: ['done', 'blocked'] }, note: str }, ['status', 'note'])
 const VERDICT = obj({
   verdict: { type: 'string', enum: ['APPROVED', 'REJECTED'] }, round_needed: { type: 'string', enum: ['YES', 'NO'] },
@@ -95,7 +96,7 @@ for (let i = 0; i < 120; i++) {
   if (n.step === 'commit') { await commit('Report'); continue }
   if (n.step === 'commit-work') {
     phase('Build')
-    await work(`Commit the uncommitted changes on branch ${n.branch} that are outside .claude/reviews, staging files by name, with a message that says what they are. Leave scratch and build folders uncommitted. ${NOBODY}`, { schema: DONE, label: 'commit work', phase: 'Build', effort: 'low' })
+    await work(`Commit the uncommitted changes on branch ${n.branch} that are outside .claude/reviews, staging files by name, with a message that says what they are. Run git status first. Every untracked file or folder is one of two things: work, which you commit, or something a tool generated (installed dependencies, package metadata, build output, caches, test reports), which you never commit and never add to .gitignore. Return in "generated" the path of each generated one as git status prints it, one per line, or an empty string when there is none; exloom keeps those out of git on this machine and lists them in the checklist. ${NOBODY}`, { agentType: 'exloom:builder', schema: LEFT, label: 'commit work', phase: 'Build', effort: 'low' })
     continue
   }
   if (n.step === 'plan') {
@@ -190,7 +191,8 @@ for (let i = 0; i < 120; i++) {
 }
 return { status: 'stuck', step: '', branch: '', folder, reason: 'the run reached its step limit' }
 }
-const result = await main()
+let result
+try { result = await main() } catch (e) { result = { status: 'stuck', step: '', branch: '', folder, reason: `the run failed: ${String((e && e.message) || e).slice(0, 250)}` } }
 const said = (v) => JSON.stringify(String(v || '').replace(/\s+/g, ' ').slice(0, 300))
 await agent(`Return the structured output with status ${said(result.status)}, step ${said(result.step)} and reason ${said(result.reason)}.`,
   { agentType: 'exloom:step-end', schema: ENDED, label: 'end', phase: 'Report', effort: 'low' })

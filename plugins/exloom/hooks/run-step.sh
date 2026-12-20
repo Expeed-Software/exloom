@@ -116,12 +116,13 @@ exloom:planner)
   ;;
 exloom:builder)
   task="$(_in task | tr -cd '0-9A-Za-z.-')"; status="$(_in status)"; rec=false
+  _EXLOOM_LEFT=""; _trusted && exloom_leave_out "$CL" "$(_in generated)"
   if [[ "$status" == done && "$task" =~ ^[0-9] ]] && _trusted && ! exloom_work_is_dirty; then
     f=".claude/reviews/$B.tasks"
     grep -qxF -- "$task" "$f" 2>/dev/null || printf '%s\n' "$task" >> "$f"
     rec=true
   fi
-  _fill "{\"task\":\"$task\",\"status\":\"$(_js "$status")\",\"note\":\"$(_js "$(_in note | cut -c1-600)")\",\"commit\":\"$(git rev-parse HEAD)\",\"recorded\":$rec}"
+  _fill "{\"task\":\"$task\",\"status\":\"$(_js "$status")\",\"note\":\"$(_js "$(_in note | cut -c1-600)")\",\"commit\":\"$(git rev-parse HEAD)\",\"recorded\":$rec,\"generated\":\"$(_js "$_EXLOOM_LEFT")\"}"
   ;;
 *)
   agent="${AT#exloom:}"; verdict="$(_in verdict)"; head="$(_in head)"; mode="$(_in mode)"; from="$(_in from)"
