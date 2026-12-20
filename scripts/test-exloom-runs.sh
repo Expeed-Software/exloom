@@ -869,6 +869,9 @@ rm out/helper.py; echo changed > out/a.class
 ok "...nor is a change to a file in it" "$(exloom_work_is_dirty && echo dirty || echo clean)" "dirty"
 echo y > out/a.class
 ok "...and as it was, it is covered again" "$(exloom_work_is_dirty && echo dirty || echo clean)" "clean"
+printf x > "$(printf 'out/odd\tname')"
+ok "a file whose name git has to quote is never covered" "$(exloom_path_print out >/dev/null 2>&1; echo $?) $(exloom_work_is_dirty && echo dirty || echo clean)" "1 dirty"
+rm -f "$(printf 'out/odd\tname')"
 ok "the project's .gitignore is not touched" "$([[ -f .gitignore ]] && echo yes || echo no)" "no"
 exloom_render_report $B >/dev/null 2>&1
 ok "the checklist lists what was left out, and that a person chose it" "$(grep -c '^### Left out of git$\|^- `out`, by a person at ' "$CL")" "2"
