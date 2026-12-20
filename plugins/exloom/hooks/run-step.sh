@@ -48,11 +48,10 @@ exloom:step-next)
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; docs=""; asked=""
   if [[ -f "$CL" ]]; then
-    asked="$(tr -d '\r' < "$CL" | awk '/^## Instructions[[:space:]]*$/{on=1; next} /^## |^<!-- exloom:report/{on=0} on && NF' | cut -c1-500 | head -20)"
+    asked="$( { tr -d '\r' < "$CL" | awk '/^## Instructions[[:space:]]*$/{on=1; next} /^## |^<!-- exloom:report/{on=0} on && NF'; exloom_stray "$CL"; } | cut -c1-500 | head -20)"
     exloom_task_review "$CL" "$tip" 2>/dev/null && treview=true
     round="$(exloom_round_count "$CL" "$tip" 2>/dev/null)"; [[ "$round" =~ ^[0-9]+$ ]] || round=0
     reason="$(exloom_guarantees "$CL" "$tip" 2>/dev/null | awk -F'\t' '$2=="not met"{printf "%s%s", (n++?"; ":""), $3}')"
-    [[ "$step" == blocked && -n "${_EXLOOM_WHY:-}" ]] && reason="$_EXLOOM_WHY"
   fi
   if [[ "$step" == build && -n "$plan" && "$plan" != none && -f "$plan" ]]; then
     if [[ "$treview" == true ]]; then

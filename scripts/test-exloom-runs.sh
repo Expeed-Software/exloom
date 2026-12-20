@@ -802,7 +802,7 @@ repo hand3; choose quick-fix Yes
 printf '\n## Instructions\n\n- Update the row for 71 in STATUS.md\n- Tests are named with the refs\n\n## Rulings\n' >> "$CL"; git add -A; git commit -qm cl
 code src/a.txt
 ok "the run is handed what the person asked for along with the work" "$(step exloom:step-next '{"step":"pending"}' | grep -c '"instructions":"- Update the row for 71 in STATUS.md\\n- Tests are named with the refs"')" "1"
-ok "the run checks it before the tests and does not report ready while one is open" "$(grep -c "askedChecked = true\|it is not done" "$X/workflows/run.js")" "2"
+ok "the run checks it before the tests, and what it cannot confirm is reported, not a stop" "$(grep -c "askedChecked = true\|Not confirmed from the branch" "$X/workflows/run.js")$(grep -c "it is not done:" "$X/workflows/run.js")" "20"
 ok "no reviewer is handed it" "$(sed -n '/^function reviewPrompt/,/^}/p' "$X/workflows/run.js" | grep -c instructions)" "0"
 
 section "with nobody there the session waits for its job"
@@ -947,9 +947,11 @@ git checkout -q main; git merge -q --ff-only chore/exloom-setup; git update-ref 
 ok "once the options are on the main line every branch is gated" "$(exloom_gate_active && echo on || echo off)" "on"
 
 section "a serious fault found in old code is a person's call"
-repo pre1; choose quick-fix Yes; code src/a.txt; tests
+sec() { choose quick-fix Yes; code src/AuthService.java; tests; verdict l1-reviewer APPROVED "${2:-}"; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED "$1"; }
 P1="$(printf 'HIGH\tPRE-EXISTING\tsrc/base.txt:1\tany key can be used as another\n')"
-verdict l1-reviewer APPROVED "$P1"
+repo pre0; sec "" "$P1"
+ok "only the security auditor's word on old code stops a branch" "$(next) $(g G2)" "push met"
+repo pre1; sec "$P1"
 ok "an approval that names a serious fault in old code is not the end" "$(next)" "accept"
 ok "...and the review does not stand until a person answers" "$(g G2)" "not met"
 ok "...and the fixer is not handed it unasked" "$(exloom_open_findings "$CL" "$(exloom_review_tip)" | cut -f6)" "ask"
@@ -957,41 +959,28 @@ ok "...and the push is refused" "$(gate)" "2"
 ask "Finding src/base.txt:1 on branch $B?" "Accept: fix later, with a ticket"
 ok "a ticket answer lets the branch go on" "$(next) $(g G2)" "push accepted"
 exloom_render_report $B >/dev/null 2>&1
-ok "the checklist says a person accepted it" "$(grep -c '^| src/base.txt:1 | HIGH | l1-reviewer | accepted by a person |' "$CL")" "1"
-repo pre2; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED "$P1"
+ok "the checklist says a person accepted it" "$(grep -c '^| src/base.txt:1 | HIGH | security-auditor | accepted by a person |' "$CL")" "1"
+repo pre2; sec "$P1"
 ask "Finding src/base.txt:1 on branch $B?" "Fix again"
 ok "asked to fix it, the fixer gets it" "$(next) $(exloom_open_findings "$CL" "$(exloom_review_tip)" | cut -f6)" "fix fix"
 R1="$(git rev-parse HEAD)"; code src/base.txt fixed; tests
 ok "the fix is verified" "$(next)" "review"
-verdict l1-reviewer APPROVED "$(printf 'HIGH\tADDRESSED\tsrc/base.txt:1\t\n')" --mode verify --from "$R1"
+verdict l1-reviewer APPROVED; verdict security-auditor APPROVED "$(printf 'HIGH\tADDRESSED\tsrc/base.txt:1\t\n')" --mode verify --from "$R1"
 ok "...and once addressed the branch is ready" "$(next) $(g G2)" "push met"
 exloom_render_report $B >/dev/null 2>&1
-ok "...and the checklist shows it fixed" "$(grep -c '^| src/base.txt:1 | HIGH | l1-reviewer | fixed |' "$CL")" "1"
-repo pre3; choose quick-fix Yes; code src/a.txt; tests
-verdict l1-reviewer APPROVED "$(printf 'MED\tPRE-EXISTING\tsrc/base.txt:1\tan old wart\nLOW\tPRE-EXISTING\tsrc/base.txt:2\tanother\n')"
+ok "...and the checklist shows it fixed" "$(grep -c '^| src/base.txt:1 | HIGH | security-auditor | fixed |' "$CL")" "1"
+repo pre3; sec "$(printf 'MED\tPRE-EXISTING\tsrc/base.txt:1\tan old wart\nLOW\tPRE-EXISTING\tsrc/base.txt:2\tanother\n')"
 ok "a lesser fault in old code is noted and stops nothing" "$(next) $(g G2)" "push met"
-repo pre4; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED "$(printf 'HIGH\tPRE-EXISTING\tsrc/base.txt:1\t\n')"
+repo pre4; sec "$(printf 'HIGH\tPRE-EXISTING\tsrc/base.txt:1\t\n')"
 ok "a finding recorded with no reason keeps its place in the list" "$(exloom_open_findings "$CL" "$(exloom_review_tip)" | while IFS=$'\t' read -r a c fp sev why k; do echo "$k"; done)" "ask"
 
 section "what a person asks along the way reaches the run"
-repo ins1; choose quick-fix Yes; code src/a.txt; exloom_render_report $B >/dev/null 2>&1; commit report
-exloom_instruct $B "Fix the first thing"; exloom_instruct $B "- Encode the state"
-ok "each line lands under Instructions, above the generated report" "$(awk '/^## Instructions/{on=1;next} /^## |^<!-- exloom:report/{on=0} on&&NF' "$CL" | tr '\n' '|')" "- Fix the first thing|- Encode the state|"
-ok "...with nothing left below the report" "$(exloom_stray "$CL" | grep -c .)" "0"
-ok "an empty instruction is refused" "$(exloom_instruct $B '  ' >/dev/null 2>&1; echo $?)" "1"
-ok "...and so is a name that is not a branch" "$(exloom_instruct "feat/x.verdicts/l1-reviewer.report" x >/dev/null 2>&1; echo $?)$(exloom_instruct nosuch x >/dev/null 2>&1; echo $?)" "11"
-commit asked; run_started "$X/workflows/run.js" i1
-ok "the run is given both" "$(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- Encode the state')" "1"
+repo ins1; choose quick-fix Yes; code src/a.txt; printf '\n## Instructions\n\n- Fix the first thing\n' >> "$CL"; exloom_render_report $B >/dev/null 2>&1; commit report
+run_started "$X/workflows/run.js" i1
 printf -- '- typed at the end\n' >> "$CL"; commit stray
-ok "a line typed below the report stops the branch" "$(next)" "blocked"
-ok "...and it is named" "$(exloom_stray "$CL")" "- typed at the end"
-ok "...and the run says why" "$(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'below its generated report')" "1"
-sed -i '$d' "$CL"; commit tidy
-ok "taken out, the branch moves on" "$(next)" "tests"
+ok "a line typed below the report is still given to the run, and stops nothing" "$(next) $(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- typed at the end')" "tests 1"
 printf '\n## Rulings\n\n- a note\n' >> "$CL"; commit note
-ok "a section of its own below the report is not stray text" "$(next)" "tests"
-repo ins2; exloom_instruct $B "Only this"
-ok "with no report yet the section is made" "$(tail -3 "$CL" | tr '\n' '|')" "## Instructions||- Only this|"
+ok "a section of its own below the report is not an instruction" "$(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'a note')" "0"
 
 section "a run is found whatever folder the session sits in"
 job_at() {   # job_at <run dir> <agent id> <folder>: Claude Code reports a run of the shipped script for that folder

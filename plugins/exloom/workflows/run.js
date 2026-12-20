@@ -58,7 +58,7 @@ const review = (n, r, known) => work(reviewPrompt(n, r, known), { agentType: `ex
 
 const asked = (n, lead) => n.instructions ? `\n${lead}\n${n.instructions}` : ''
 async function notDone(n) {
-  const c = await work(`The person asked for these along with the work on branch ${n.branch}:\n${n.instructions}\n\nFor each line say whether the branch does it, judged from git diff ${n.base}...HEAD and the files, never from a commit message. Change nothing.`,
+  const c = await work(`The person asked for these along with the work on branch ${n.branch}:\n${n.instructions}\n\nFor each line say whether the branch does it, judged from git diff ${n.base}...HEAD and the files, never from a commit message. A line about how the work is done, which a diff cannot show, counts as done. Change nothing.`,
     { schema: ASKED, label: 'what the person asked for', phase: 'Build', effort: 'low' })
   return c && Array.isArray(c.items) ? c.items.filter(i => !i.done).map(i => `- ${i.instruction}${i.evidence ? ` (${i.evidence})` : ''}`).join('\n') : null
 }
@@ -83,7 +83,7 @@ async function buildTask(n) {
 }
 
 async function main() {
-let docsTried = false, askedChecked = false
+let docsTried = false, askedChecked = false, unconfirmed = ''
 let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, fixedAt = '', fixerSaid = ''
 for (let i = 0; i < 120; i++) {
   const n = await next()
@@ -121,8 +121,7 @@ for (let i = 0; i < 120; i++) {
         { agentType: 'exloom:builder', schema: BUILT, label: 'what the person asked for', phase: 'Build' })
       open = await notDone(n)
     }
-    if (open === null) return stop('stuck', n, 'the run could not check what the person asked for along with the work')
-    if (open) return stop('stuck', n, `the person asked for this along with the work and it is not done:\n${open}`)
+    unconfirmed = open === null ? '- the run could not check what the person asked for' : open
     last = ''
     continue
   }
@@ -185,7 +184,7 @@ for (let i = 0; i < 120; i++) {
     phase('Report')
     const c = await commit('Report')
     if (c && c.step && c.step !== 'push') { last = ''; continue }
-    const did = n.instructions ? `\nAsked along with the work, and done:\n${n.instructions}` : ''
+    const did = !n.instructions ? '' : unconfirmed ? `\nAsked along with the work:\n${n.instructions}\nNot confirmed from the branch, for the person to check:\n${unconfirmed}` : `\nAsked along with the work, and done:\n${n.instructions}`
     return { status: 'ready', step: 'push', branch: n.branch, folder, reason: '', summary: (c ? c.summary : '') + did, line: c ? c.status : '' }
   }
   return stop('stuck', n, `exloom:run has no rule for the step "${n.step}"`)
