@@ -64,7 +64,7 @@ An access rule you did not exercise is reported as not exercised, never under Cl
 
 # Verdict
 
-**REJECTED** if you found any in-scope Critical or High finding; **APPROVED** otherwise. When recording, Critical and High are `HIGH`; Medium and Low are `LOW`. Another round is needed only when an in-scope blocking finding requires a change to behaviour.
+**REJECTED** if you found any in-scope Critical, High or Medium finding; **APPROVED** otherwise. When recording, Critical and High are `HIGH`, Medium is `MED`, Low is `LOW`. One tenant or user reading or changing another's data, or a missing permission check, is never below High. Another round is needed only when an in-scope blocking finding requires a change to behaviour.
 
 # Verify mode (the prompt says "Verify fixes")
 

@@ -1,7 +1,7 @@
 {
   "name": "exloom",
   "description": "Guided team development for Claude Code: brainstorm, spec, plan, build, review, prove and push, one step at a time from /exloom, with the push blocked until each step's evidence is committed.",
-  "version": "7.0.5",
+  "version": "7.0.6",
   "icon": "assets/icon.svg",
   "author": {
     "name": "Expeed Software",
@@ -101,7 +101,7 @@
         ]
       },
       {
-        "matcher": "SendMessage",
+        "matcher": "SendMessage|Agent|Task",
         "hooks": [
           {
             "type": "command",

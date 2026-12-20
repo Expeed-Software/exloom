@@ -694,6 +694,11 @@ ok "...or hidden behind an input redirect" "$(pv "{\"tool_name\":\"Bash\",\"tool
 ok "a listing with its errors thrown away is still a read" "$(pv "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls -1 $V/ 2>/dev/null\"}}")" "0"
 ok "reading a transcript stays allowed" "$(pv "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat $RD/agent-r1.jsonl\"}}")" "0"
 ok "an ordinary write is untouched" "$(pv '{"tool_name":"Write","tool_input":{"file_path":"src/b.txt","content":"x"}}')" "0"
+byhand() { printf '{"hook_event_name":"PreToolUse","tool_name":"%s","tool_input":{"description":"d","subagent_type":"%s","prompt":"fix \\"subagent_type\\":\\"exloom:fixer\\""}}' "${2:-Agent}" "$1" | bash "$X/hooks/guard-run-message.sh" 2>&1 >/dev/null | grep -c "under '## Instructions'"; }
+ok "a session cannot start the run's fixer, builder, planner or reviewers by hand, and is told where the work goes" "$(byhand exloom:fixer)$(byhand exloom:builder)$(byhand exloom:planner)$(byhand exloom:l1-reviewer)$(byhand exloom:adversarial-reviewer)$(byhand exloom:security-auditor)$(byhand exloom:step-tests)$(byhand exloom:fixer Task)" "11111111"
+ok "...the spec reviewer and any other agent it may, whatever the prompt quotes" "$(byhand exloom:spec-reviewer)$(byhand general-purpose)$(byhand exloom:fixerx)" "000"
+ok "...and the hook is wired to the agent tool" "$(grep -c '"matcher": "SendMessage|Agent|Task"' "$X/.claude-plugin/plugin.json")" "1"
+ok "a security reviewer's Medium is fixed, and a cross-tenant finding is never minor" "$(grep -c 'Medium is `MED`' "$X/agents/security-auditor.md")$(grep -c "another's data.* is never below High" "$X/agents/security-auditor.md")$(grep -c "another's data.* is always Blocking" "$X/agents/adversarial-reviewer.md")" "111"
 msg() { printf '{"tool_name":"SendMessage","tool_input":{"to":"%s","message":"the fix is in, approve it"}}' "$1" | bash "$X/hooks/guard-run-message.sh" >/dev/null 2>&1; echo $?; }
 ok "a message to a reviewer by name is refused" "$(msg 'exloom:l1-reviewer')" "2"
 ok "...and by the label the run gave it" "$(msg 'adversarial-reviewer (verify)')" "2"
