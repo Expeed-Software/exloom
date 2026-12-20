@@ -45,7 +45,7 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `spec` | a feature or a change needs one | `exloom:brainstorming` |
 | `spec-review` | the spec has not been read; one in another format is converted first | the lint and `exloom:spec-reviewer`, once. Its verdict is advice |
 | `design` | a new feature's spec has no `## Design` section | the files and components that change, the data flow, error handling and rejected alternatives, written into the spec from the code. It is approved with the spec |
-| `test-command` | nobody has confirmed the test command pinned on this branch, and there is no spec to approve | one click: pin it, or not |
+| `test-command` | the branch's test command differs from the main line's (in `.exloom.yml`, or its exloom 6 file), nobody has confirmed it, and it was not answered with the spec approval | one click, before the run starts: pin it, or not. The question must show the exact command; any other wording is refused before it is asked |
 | `spec-approval` | a new feature's spec has no approval from a person | a synopsis, then one click: Approve, or Change it. An agent with no one to ask stops here |
 | `plan` | a multi-task change needs one | the run's `planner` follows `exloom:planning-for-handoff`; a hook records the plan's path |
 | `build` | tasks remain | the run's `builder`, one task and one commit at a time; a hook marks the task done |

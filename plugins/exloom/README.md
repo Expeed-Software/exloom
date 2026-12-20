@@ -105,7 +105,7 @@ The report in `.claude/reviews/<branch>.md` prints each as **met**, **accepted**
 - **A finding stays open** until a verify pass marks it addressed or a person accepts it. A fresh review that does not mention it does not close it, and neither does a second run at the same commit.
 - **Leftover files are a person's call.** Well-known generated folders (`node_modules`, `.venv`, `*.egg-info`, build output and the like) are ignored. For any other untracked path the builder calls generated, the run carries on without committing it and exloom asks a person at the end, records the click, and lists the path in the checklist under **Left out of git**. The project's `.gitignore` is never touched.
 - **Records only grow.** They are mirrored outside the working tree; one deleted or cut back blocks the push.
-- **Tests run on a clean commit.** `record-tests.sh` refuses uncommitted work, so the result belongs to the code that is pushed. A test command changed on the branch needs the person's yes again.
+- **Tests run on a clean commit.** `record-tests.sh` refuses uncommitted work, so the result belongs to the code that is pushed. A test command changed on the branch needs the person's yes again, and it is asked before the run starts. The same command moved from the exloom 6 file into `.exloom.yml` is not a change and asks nothing.
 
 ### Risk decides who reviews
 

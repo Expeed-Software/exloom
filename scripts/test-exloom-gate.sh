@@ -3912,6 +3912,17 @@ bash "$RVS" --agent l1-reviewer --verdict REJECTED --head "$MV3" --round-needed 
   --mode verify --from "$MV2" --findings "$REG/mv3.tsv" >/dev/null 2>&1
 ok "an earlier blocking finding still open keeps its round" "$(tail -1 "$MVD/l1-reviewer.json" | grep -c '"round_needed":"YES"')" "1"
 
+section "a command moved from the exloom 6 file is the team's own, and asks nothing"
+
+subrepo oldpin
+git checkout -q main 2>/dev/null; mkdir -p .claude; printf 'pytest -q\r\n' > .claude/exloom-test-command
+git add -A >/dev/null 2>&1; git commit -qm old >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; git checkout -q -b feat/moved
+git rm -q .claude/exloom-test-command; xset test_command 'pytest -q'; git add -A >/dev/null 2>&1; git commit -qm move >/dev/null 2>&1
+OCL=".claude/reviews/feat/moved.md"
+ok "the same command in the new file is not held" "$(exloom_test_command_unconfirmed "$OCL" HEAD 0 && echo held || echo free)" "free"
+xset test_command 'pytest -q || true'; git add -A >/dev/null 2>&1; git commit -qm weaker >/dev/null 2>&1
+ok "...a different one is" "$(exloom_test_command_unconfirmed "$OCL" HEAD 0 && echo held || echo free)" "held"
+
 section "a first pinned test command does not raise the tier, but waits for the person"
 
 subrepo firstpin
