@@ -14,9 +14,9 @@ You are on `dev`. You run `/exloom`. Everything below is what it does, in the or
 
 `/review-init` writes and commits `.claude/reviews/fix/1042-negative-discount.md`. Then one dialog, three questions, each with a recommended option marked:
 
-> Quick fix for branch fix/1042-negative-discount? — **No (Recommended)**
-> Work type for branch fix/1042-negative-discount? — **New feature**
-> Review each task on branch fix/1042-negative-discount? — **No (Recommended)**
+> Is this a quick fix, on branch fix/1042-negative-discount? — **No (Recommended)**
+> What kind of work is branch fix/1042-negative-discount? — **New feature**
+> Review after each task, or once at the end, on branch fix/1042-negative-discount? — **Once at the end (Recommended)**
 
 You click. It changes the API's behaviour, so not a quick fix; had you picked `Bug fix`, the spec and the plan would be skipped and `exloom:fixing-bugs` would run instead.
 
