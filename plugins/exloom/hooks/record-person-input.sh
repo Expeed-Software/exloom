@@ -44,6 +44,7 @@ qsmoke="Run the app once before review, on branch ${b}?"; qwork="What kind of wo
 qtask="Review after each task, or once at the end, on branch ${b}?"; qwhere="Build in its own folder, for branch ${b}?"
 v=".claude/reviews/$b.verdicts"; qproof="Ship branch ${b} with no test proved to catch the change?"
 open=""; [[ "$IN" == *"Finding "* ]] && open="$(exloom_open_findings ".claude/reviews/$b.md" "$(exloom_review_tip)" 2>/dev/null)"
+qleft="$(exloom_leftover "$b" 2>/dev/null | while IFS= read -r p; do [[ -n "$p" ]] && printf 'Leave %s out of git, on branch %s?\n' "$p" "$b"; done)"
 qfind="$(printf '%s\n' "$open" | awk -F'\t' -v b="$b" '$2!="" && !s[$2]++ {print "Finding " $2 " on branch " b "?"}')"
 py='import json,os,sys
 d=json.load(sys.stdin); qs=[q for q in os.environ["EXLOOM_QS"].split("\n") if q]; ti=d.get("tool_input") or {}
@@ -64,7 +65,7 @@ jqf='($qs|split("\n")|map(select(length>0))) as $Q
   elif ($a|length)==0 then empty else
   (if .hook_event_name=="PreToolUse" and ((.tool_input.answers // {})|length>0) then "PrefilledByAgent" else .hook_event_name end),
   ($a[] as $x | $x.q + "\t" + ((.tool_response.answers[$x.t]? // "")|tostring)) end'
-qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qproof" "$qtask" "$qsmoke" "$qwhere" "$qfind")"
+qs="$(printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s' "$qspec" "$qtest" "$qwork" "$qquick" "$qproof" "$qtask" "$qsmoke" "$qwhere" "$qleft" "$qfind")"
 if python3 -I -c '' >/dev/null 2>&1; then out="$(printf '%s' "$IN" | EXLOOM_QS="$qs" python3 -I -c "$py" 2>/dev/null)"
 else out="$(printf '%s' "$IN" | jq -r --arg qs "$qs" "$jqf" 2>/dev/null)"; fi
 [[ -n "$out" ]] || exit 0
@@ -136,6 +137,10 @@ printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
     printf '%s\n' "$pend" | awk -F'\t' -v c="$c" '$1=="finding" && $2==c {print $3}' | while IFS= read -r fp; do
       printf '{"check":"person-choice","key":"finding","answer":"%s","finding":"%s","cite":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$w" "$fp" "$c" "$fk" "$asked" "$now"
     done
+  elif [[ "$q" == Leave\ * ]]; then
+    p="${q#Leave }"; p="${p% out of git, on branch *}"
+    [[ "$a" == "Leave it out" ]] && printf '%s\n' "$pend" | grep -qxF "ask	$q" && printf '%s\n' "$qleft" | grep -qxF -- "$q" \
+      && printf '{"check":"person-choice","key":"leave-out","answer":"leave","path":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$p" "$fk" "$asked" "$now"
   elif printf '%s\n' "$pend" | grep -qxF "ask	$q"; then
     case "$q|$a" in
       "$qwork|New feature"|"$qwork|Bug fix"|"$qwork|Change to existing code")

@@ -8,7 +8,8 @@ unset ${!_EXLOOM_@}
 EXLOOM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export GIT_NO_REPLACE_OBJECTS=1
 [[ -r "$EXLOOM_LIB_DIR/policy.sh" ]] && . "$EXLOOM_LIB_DIR/policy.sh"
-_EXLOOM_SCRATCH='\.playwright-mcp|\.superpowers|node_modules|\.pytest_cache|__pycache__|\.ruff_cache|\.venv|dist|build|\.gradle|bin|obj|\.dart_tool|\.angular|target|coverage'
+_EXLOOM_SCRATCH='\.playwright-mcp|\.superpowers|node_modules|\.pytest_cache|__pycache__|\.ruff_cache|\.venv|dist|build|\.gradle|bin|obj|\.dart_tool|\.angular|target|coverage|htmlcov|\.tox|\.nox|venv|\.eggs|\.mypy_cache|TestResults|\.next|\.nuxt|\.turbo|\.parcel-cache'
+_EXLOOM_SCRATCH_ANY='[^/ ]*\.egg-info|[^/ ]*\.dist-info|__pycache__|node_modules|\.pytest_cache|\.mypy_cache|\.ruff_cache'
 
 exloom_json_field() {
   local json="$1" field="$2" out=""
@@ -450,30 +451,56 @@ exloom_hooks_are_crlf() {   # exloom_hooks_are_crlf [plugin-root]
 }
 
 
-# Keeps generated paths out of git on this machine (info/exclude, never .gitignore) and notes each beside the review records.
+# A builder's word that a path is generated is only a proposal, noted beside the review records: a person's click decides.
 # Only a path that is untracked and holds no tracked file is taken; anything else is passed over.
-exloom_leave_out() {   # <checklist> <paths, one per line>; the paths taken are left in _EXLOOM_LEFT
-  local v gc p n=0
+exloom_propose_left_out() {   # <checklist> <paths, one per line>; the paths taken are left in _EXLOOM_LEFT
+  local v p n=0
   _EXLOOM_LEFT=""
   [[ -n "$2" ]] || return 0
-  v="$(exloom_verdict_dir "$1")"; gc="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+  v="$(exloom_verdict_dir "$1")"
   while IFS= read -r p; do
     p="${p%$'\r'}"; p="${p#./}"; p="${p%/}"
     [[ "$p" =~ ^[A-Za-z0-9_@+][A-Za-z0-9_@+./-]*$ && "$p" != *..* && "$p" != .claude && "$p" != .claude/* && "$p" != .git && "$p" != .git/* ]] || continue
     [[ -e "$p" && -z "$(git ls-files -- "$p" 2>/dev/null | head -1)" && -n "$(git ls-files --others --exclude-standard -- "$p" 2>/dev/null | head -1)" ]] || continue
     (( ++n <= 30 )) || break
-    mkdir -p "$gc/info" "$v" 2>/dev/null || return 0
-    grep -qxF -- "/$p" "$gc/info/exclude" 2>/dev/null || printf '/%s\n' "$p" >> "$gc/info/exclude"
+    mkdir -p "$v" 2>/dev/null || return 0
     grep -qxF -- "$p" "$v/left-out.txt" 2>/dev/null || printf '%s\n' "$p" >> "$v/left-out.txt"
     _EXLOOM_LEFT+="${_EXLOOM_LEFT:+ }$p"
   done <<< "$2"
   return 0
 }
+_exloom_left_ok() {   # the paths a person chose to leave out of git on the branch checked out here
+  local b; _exloom_head_fast; b="${_EXLOOM_BR:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null)}"
+  _exloom_person_log ".claude/reviews/$b.md" HEAD 1 | sed -n 's/.*"key":"leave-out","answer":"leave","path":"\([^"]*\)".*/\1/p'
+}
+_exloom_dirty_lines() {
+  git status --porcelain -- . ':(exclude).claude/reviews' 2>/dev/null \
+    | grep -vE "^\?\? (${_EXLOOM_SCRATCH})/$" | grep -vE "^\?\? ([^ ]*/)?(${_EXLOOM_SCRATCH_ANY})/$"
+}
 exloom_work_is_dirty() {
-  local left
-  left="$(git status --porcelain -- . ':(exclude).claude/reviews' 2>/dev/null \
-    | grep -vE "^\?\? (${_EXLOOM_SCRATCH})/$")"
-  [[ -n "$left" ]]
+  local left ok l p
+  left="$(_exloom_dirty_lines)"; [[ -n "$left" ]] || return 1
+  ok="$(_exloom_left_ok)"; [[ -n "$ok" ]] || return 0
+  while IFS= read -r l; do
+    p="${l#\?\? }"; p="${p%/}"
+    [[ "$l" == '?? '* ]] && grep -qxF -- "$p" <<< "$ok" || return 0
+  done <<< "$left"
+  return 1
+}
+# The paths a person is to decide on: what the builder called generated, when nothing else is uncommitted.
+exloom_leftover() {   # <branch>
+  local v=".claude/reviews/$1.verdicts" left ok l p out=""
+  [[ -s "$v/left-out.txt" ]] || return 0
+  left="$(_exloom_dirty_lines)"; [[ -n "$left" ]] || return 0
+  ok="$(_exloom_left_ok)"
+  while IFS= read -r l; do
+    [[ "$l" == '?? '* ]] || return 0
+    p="${l#\?\? }"; p="${p%/}"
+    grep -qxF -- "$p" <<< "$ok" && continue
+    tr -d '\r' < "$v/left-out.txt" | grep -qxF -- "$p" || return 0
+    out+="$p"$'\n'
+  done <<< "$left"
+  printf '%s' "$out"
 }
 
 exloom_round_count() {   # exloom_round_count <checklist> <tip>
@@ -1059,7 +1086,10 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
   exloom_sync_receipts "$branch"
   [[ -f "$cl" ]] || { _EXLOOM_STEP=init; return 0; }
   git cat-file -e "HEAD:$cl" 2>/dev/null || { _EXLOOM_STEP=commit; return 0; }
-  exloom_work_is_dirty && { _EXLOOM_STEP=commit-work; return 0; }
+  if exloom_work_is_dirty; then
+    [[ -n "$(exloom_leftover "$branch")" ]] && _EXLOOM_STEP=leftover || _EXLOOM_STEP=commit-work
+    return 0
+  fi
   tip="$(exloom_review_tip)"
   if _exloom_headless_ok; then   # the stand-in may add its record; when it adds none, what was read stands
     hl="$(exloom_verdict_dir "$cl")/headless.jsonl"; [[ -f "$hl" ]] && h0="$(< "$hl")"
@@ -1214,7 +1244,7 @@ exloom_job_start() {   # <branch>
   fi
   step="$(exloom_next_step "$b" 2>/dev/null)"
   # commit-work is not in this list: the run commits what is work and sets aside what a tool generated, in this folder.
-  case "$step" in setup|branch|init|commit|spec|spec-review|design|spec-approval|test-command)
+  case "$step" in setup|branch|init|commit|leftover|spec|spec-review|design|spec-approval|test-command)
     echo "exloom: no job yet: the step \"$step\" comes first, in this conversation" >&2; return 1 ;;
   esac
   [[ -n "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]] && { echo "exloom: .claude/reviews holds uncommitted files of another branch, so the job runs in this folder" >&2; return 0; }
@@ -1373,8 +1403,8 @@ exloom_render_report() {   # <branch>
       "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')"
     else printf -- '- Smoke: none recorded\n'; fi
     printf -- '- Proof: %s\n\n' "$(_exloom_proved_count "$file" "$tip" "$spec")"
-    line="$(_exloom_show "$tip" "$v/left-out.txt" | sed 's/^/- `/; s/$/`/')"
-    [[ -z "$line" ]] || printf '### Left out of git\n\nGenerated on the machine that built this, named by the builder and kept out of every commit:\n\n%s\n\n' "$line"
+    line="$(printf '%s\n' "$log" | sed -n 's/.*"key":"leave-out","answer":"leave","path":"\([^"]*\)".*"at":"\([^"]*\)".*/- `\1`, by a person at \2/p')"
+    [[ -z "$line" ]] || printf '### Left out of git\n\nNot part of the branch: untracked on the machine that built it, and a person chose to leave each out.\n\n%s\n\n' "$line"
     exloom_criteria_matrix "$file" "$tip" "$spec"
     printf '\n### Summary\n\n%s\n<!-- /exloom:report -->\n' "$(exloom_branch_summary "$branch")"
   } >> "$file"

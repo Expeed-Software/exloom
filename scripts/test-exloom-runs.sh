@@ -836,24 +836,38 @@ ok "the choice of folder is recorded from the click" "$(grep -c '"key":"job-fold
 ok "...and a job told to stay is started in this folder" "$(exloom_job_start $B | wc -c | tr -d ' ')$(git rev-parse --abbrev-ref HEAD)" "0$B"
 ask "Build in its own folder, for branch $B?" "Somewhere else"
 ok "an answer that is not one of the two is not recorded" "$(grep -c '"key":"job-folder"' $V/person-input.jsonl)" "1"
-section "what a build leaves behind is kept out of git, and listed"
+section "what a build leaves behind: known folders are ignored, a person decides the rest"
 repo gen1; choose quick-fix Yes; code src/a.txt; run_started "$X/workflows/run.js" g1
-mkdir -p app.egg-info out; echo x > app.egg-info/PKG-INFO; echo y > out/a.class; echo z > notes.txt
-ok "files a tool left behind count as uncommitted work" "$(next)" "commit-work"
-ok "a job can start with them there, in this folder, so its run can set them aside" "$(exloom_job_start $B 2>/dev/null | wc -c | tr -d ' ')$(exloom_job_start $B >/dev/null 2>&1; echo $?)$(git rev-parse --abbrev-ref HEAD)" "00$B"
-step exloom:builder '{"status":"done","note":"n","generated":"app.egg-info/\nout\nsrc/a.txt\n../x\n.claude/reviews\n*.txt\nmissing"}' zz >/dev/null
-ok "a step that is not the run's keeps nothing out" "$(grep -c 'egg-info' .git/info/exclude 2>/dev/null | head -1)" "0"
-ok "the builder's answer comes back naming what was kept out, as its schema requires" "$(step exloom:builder '{"status":"done","note":"n","generated":"app.egg-info/\nout\nsrc/a.txt\n../x\n.claude/reviews\n*.txt\nmissing"}' g1 | f generated)" "app.egg-info out"
-ok "...and an answer with nothing to keep out still carries the field" "$(step exloom:builder '{"status":"done","note":"n","generated":""}' g1 | grep -c '"generated":""')" "1"
-ok "every field the commit-work answer must have is one the hook returns" "$(grep -c "^const LEFT = .*\['status', 'note', 'generated'\])" "$X/workflows/run.js")$(grep -c 'try { result = await main() } catch' "$X/workflows/run.js")" "11"
-ok "the generated paths the builder named are kept out on this machine" "$(grep -cx '/app.egg-info\|/out' .git/info/exclude)" "2"
-ok "...and nothing else: no tracked file, no pattern, no path outside, no review record" "$(grep -c '^/' .git/info/exclude)" "2"
-ok "...the project's .gitignore is not touched" "$([[ -f .gitignore ]] && echo yes || echo no)" "no"
-ok "work the builder did not commit still counts" "$(next)" "commit-work"
+mkdir -p app.egg-info src/pkg.egg-info .venv htmlcov; echo x > app.egg-info/PKG-INFO; echo x > src/pkg.egg-info/PKG-INFO; echo x > .venv/pyvenv.cfg; echo x > htmlcov/index.html
+ok "well-known generated folders are not uncommitted work, at any depth for package metadata" "$(next)" "tests"
+mkdir -p out; echo y > out/a.class; echo z > notes.txt
+ok "anything else left behind counts as uncommitted work" "$(next)" "commit-work"
+ok "a job can start with it there, in this folder" "$(exloom_job_start $B 2>/dev/null | wc -c | tr -d ' ')$(exloom_job_start $B >/dev/null 2>&1; echo $?)$(git rev-parse --abbrev-ref HEAD)" "00$B"
+step exloom:builder '{"status":"done","note":"n","generated":"out\nnotes.txt"}' zz >/dev/null
+ok "a step that is not the run's proposes nothing" "$([[ -f $V/left-out.txt ]] && echo yes || echo no)" "no"
+step exloom:builder '{"status":"done","note":"n","task":"1","generated":"out"}' g1 >/dev/null
+ok "an answer that names a task proposes nothing, and records no task over the leftover files" "$([[ -f $V/left-out.txt ]] && echo yes || echo no)$([[ -f .claude/reviews/$B.tasks ]] && echo yes || echo no)" "nono"
+ok "the builder's answer comes back naming what it proposed, as its schema requires" "$(step exloom:builder '{"status":"done","note":"n","generated":"out/\nsrc/a.txt\n../x\n.claude/reviews\n*.txt\nmissing"}' g1 | f generated)" "out"
+ok "...and an answer with nothing to propose still carries the field" "$(step exloom:builder '{"status":"done","note":"n","generated":""}' g1 | grep -c '"generated":""')" "1"
+ok "every field the commit-work answer must have is one the hook returns" "$(grep -c "^const LEFT = .*\['status', 'note', 'generated'\])" "$X/workflows/run.js")" "1"
+ok "a proposal changes nothing by itself: git's exclude file is untouched and the work still counts" "$(grep -c '^/' .git/info/exclude)$(next)" "0commit-work"
 git add notes.txt; git commit -qm notes
-ok "...and once it is committed the branch moves on" "$(next)" "tests"
+ok "with only proposed paths left, the step is a person's" "$(next) $(exloom_leftover $B | tr '\n' ' ')" "leftover out "
+ok "...and the run stops there for them" "$(grep -c "'test-command', 'leftover', 'accept'" "$X/workflows/run.js")" "1"
+ok "no job starts while a person has not decided" "$(exloom_job_start $B >/dev/null 2>&1; echo $?)" "1"
+ask "Leave out out of git, on branch $B?" "No"
+ok "a No records nothing" "$(grep -c '"key":"leave-out"' $V/person-input.jsonl)" "0"
+ask "Leave src out of git, on branch $B?" "Leave it out"
+ok "a path that was not proposed cannot be left out by a click" "$(grep -c '"key":"leave-out"' $V/person-input.jsonl)" "0"
+ask "Leave out out of git, on branch $B?" "Leave it out"
+ok "the person's click to leave it out is recorded" "$(grep -c '"key":"leave-out","answer":"leave","path":"out"' $V/person-input.jsonl)" "1"
+ok "...and the branch moves on" "$(next)" "tests"
+commit records
+ok "the project's .gitignore is not touched" "$([[ -f .gitignore ]] && echo yes || echo no)" "no"
 exloom_render_report $B >/dev/null 2>&1
-ok "the checklist lists what was left out" "$(grep -c '^### Left out of git$\|^- `app.egg-info`$\|^- `out`$' "$CL")" "3"
+ok "the checklist lists what was left out, and that a person chose it" "$(grep -c '^### Left out of git$\|^- `out`, by a person at ' "$CL")" "2"
+git add .claude >/dev/null 2>&1; git commit -qm records; git checkout -q -b other main; echo o > src/o.txt; git add src/o.txt; git commit -qm other
+ok "the choice does not carry to another branch" "$(mkdir -p out; echo y > out/b.class; exloom_work_is_dirty && echo dirty || echo clean)" "dirty"; rm -rf out; git checkout -q $B
 section "a fix in a document is verified, and a fixer can hand a finding to a person"
 repo docfix; choose quick-fix Yes; code src/a.txt; printf 'usage\n' > README.md; commit "docs: readme"; tests
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tREADME.md:1\tthe example is wrong')"

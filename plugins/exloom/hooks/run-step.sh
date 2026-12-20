@@ -116,7 +116,9 @@ exloom:planner)
   ;;
 exloom:builder)
   task="$(_in task | tr -cd '0-9A-Za-z.-')"; status="$(_in status)"; rec=false
-  _EXLOOM_LEFT=""; _trusted && exloom_leave_out "$CL" "$(_in generated)"
+  # Only the commit-work step proposes files to leave out, and a person decides: an answer that names a task proposes none.
+  _EXLOOM_LEFT=""; gen="$(_in generated)"
+  [[ -n "$gen" && -z "$task" ]] && _trusted && [[ "$(exloom_next_step "$B" 2>/dev/null)" == commit-work ]] && exloom_propose_left_out "$CL" "$gen"
   if [[ "$status" == done && "$task" =~ ^[0-9] ]] && _trusted && ! exloom_work_is_dirty; then
     f=".claude/reviews/$B.tasks"
     grep -qxF -- "$task" "$f" 2>/dev/null || printf '%s\n' "$task" >> "$f"
