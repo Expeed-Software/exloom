@@ -278,13 +278,10 @@ exloom_policy_load() {
   fi
   _EXLOOM_POL_LOADED=1; _EXLOOM_POL_HEAD="$head"
   _EXLOOM_POL_PRESENT=0; _EXLOOM_POL_RISK=""; _EXLOOM_POL_REVIEWERS=""
-  _EXLOOM_POL_ERR=""; _EXLOOM_POL_FINGERPRINT=""
+  _EXLOOM_POL_ERR=""
   text="$(_exloom_cfg_text HEAD)"
   [[ -n "$text" ]] || return 0
   _EXLOOM_POL_PRESENT=1
-  _EXLOOM_POL_FINGERPRINT="$(printf '%s' "$text" \
-    | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null || printf 'unavailable  -'; } \
-    | cut -d' ' -f1)"
   _exloom_cfg_parse "$text" || { _EXLOOM_POL_ERR="$_EXLOOM_CFG_ERR"; return 1; }
   while IFS=$'\t' read -r rank glob; do
     case "$rank" in
@@ -298,11 +295,6 @@ exloom_policy_load() {
 }
 
 exloom_policy_error() { printf '%s' "${_EXLOOM_POL_ERR:-}"; }
-
-exloom_policy_fingerprint() {
-  exloom_policy_load >/dev/null 2>&1 || true
-  printf '%s' "${_EXLOOM_POL_FINGERPRINT:-none}"
-}
 
 # Prints 3 (risky security) or 2 (risky) when a repository rule matches one of the files, and
 # keeps why in _EXLOOM_POL_REASONS. The built-in rules still run; a repository only adds.

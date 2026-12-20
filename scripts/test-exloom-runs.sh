@@ -511,6 +511,8 @@ run_started "$X/workflows/run.js" r3
 ok "a builder in the run marks its task done" "$(step exloom:builder '{"task":"1","status":"done","note":"n"}' r3 | f recorded)" "true"
 commit
 ok "...and the next task is the second" "$(step exloom:step-next '{"step":"pending"}' | f task)" "2"
+ok "a task the run could not build is passed over, so the rest is built" "$(step exloom:step-next '{"step":"pending","task":"2"}' | f step)$(step exloom:step-next '{"step":"pending","task":"2"}' | f task)" "build"
+ok "...and the run tells a person of it at the end, never in between" "$(grep -c "n.step === 'build' && !n.task && skipped.length) return stop('person', { ...n, step: 'blocked' }" "$X/workflows/run.js")$(grep -c "return stop('person', n, .task " "$X/workflows/run.js")" "10"
 
 repo pl1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; mkdir -p docs; printf '# plan\n\n### Task 1: only thing\n' > docs/p.md; commit
 ok "a planner outside an exloom run records no plan" "$(step exloom:planner '{"plan":"docs/p.md","status":"done","note":"n"}' zz | f recorded)" "false"
@@ -542,6 +544,8 @@ commit; code src/a.txt; tests
 ok "with the smoke test chosen it runs once the tests pass, before the review" "$(next)" "smoke"
 bash "$X/scripts/record-smoke.sh" -- true >/dev/null 2>&1
 ok "...and after it passes the review follows" "$(next)" "review"
+code src/a.txt again; tests; bash "$X/scripts/record-smoke.sh" -- false >/dev/null 2>&1
+ok "a smoke run that failed on this code is reported, not run again, and holds nothing up" "$(next) $(exloom_render_report $B >/dev/null 2>&1; grep -c 'Smoke: .*exit 1' "$CL")" "review 1"
 repo sm2; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose quick-fix Yes; choose smoke "Waive it"; commit; code src/a.txt; tests
 ok "a waived smoke test is not run" "$(next)" "review"
 
@@ -852,8 +856,13 @@ ok "...and an answer with nothing to propose still carries the field" "$(step ex
 ok "every field the commit-work answer must have is one the hook returns" "$(grep -c "^const LEFT = .*\['status', 'note', 'generated'\])" "$X/workflows/run.js")" "1"
 ok "a proposal changes nothing by itself: git's exclude file is untouched and the work still counts" "$(grep -c '^/' .git/info/exclude)$(next)" "0commit-work"
 git add notes.txt; git commit -qm notes
-ok "with only proposed paths left, the step is a person's" "$(next) $(exloom_leftover $B | tr '\n' ' ')" "leftover out "
-ok "...and the run stops there for them" "$(grep -c "'test-command', 'leftover', 'accept'" "$X/workflows/run.js")" "1"
+ok "with only proposed paths left the run carries on, and they stay uncommitted" "$(next) $(exloom_leftover $B | tr '\n' ' ')" "tests out "
+tests
+ok "the tests ran with it there, so the push waits for a person" "$(g G3) $(gate) $(tail -1 $V/tests.json | grep -c '"left":"out:[0-9a-f]\{40\} "')" "not met 2 1"
+ok "...but the review is not held up" "$(next)" "review"
+verdict l1-reviewer APPROVED
+ok "with the work done, the step is a person's" "$(next)" "leftover"
+ok "...and the run ends there for them" "$(grep -c "'test-command', 'leftover', 'accept'" "$X/workflows/run.js")" "1"
 ok "no job starts while a person has not decided" "$(exloom_job_start $B >/dev/null 2>&1; echo $?)" "1"
 ask "Leave out out of git, on branch $B?" "No"
 ok "a No records nothing" "$(grep -c '"key":"leave-out"' $V/person-input.jsonl)" "0"
@@ -861,22 +870,29 @@ ask "Leave src out of git, on branch $B?" "Leave it out"
 ok "a path that was not proposed cannot be left out by a click" "$(grep -c '"key":"leave-out"' $V/person-input.jsonl)" "0"
 ask "Leave out out of git, on branch $B?" "Leave it out"
 ok "the person's click to leave it out is recorded, with what the folder held" "$(grep -c '"key":"leave-out","answer":"leave","path":"out","print":"[0-9a-f]\{40\}"' $V/person-input.jsonl)" "1"
-ok "...and the branch moves on" "$(next)" "tests"
+ok "...and the branch may be pushed" "$(next) $(g G3)" "push met"
 git add .claude >/dev/null 2>&1; git commit -qm records
 echo stub > out/helper.py
-ok "a file added to that folder later is not covered by the click" "$(next) $(exloom_work_is_dirty && echo dirty || echo clean)" "leftover dirty"
-rm out/helper.py; echo changed > out/a.class
-ok "...nor is a change to a file in it" "$(exloom_work_is_dirty && echo dirty || echo clean)" "dirty"
-echo y > out/a.class
-ok "...and as it was, it is covered again" "$(exloom_work_is_dirty && echo dirty || echo clean)" "clean"
+ok "a file added there later is asked about once the tests have run with it" "$(next) $(tests; next)" "push leftover"
+rm out/helper.py
+ok "...and with the folder as the person accepted it, the tests are owed and then count" "$(next) $(tests; next)" "tests push"
 printf x > "$(printf 'out/odd\tname')"
-ok "a file whose name git has to quote is never covered" "$(exloom_path_print out >/dev/null 2>&1; echo $?) $(exloom_work_is_dirty && echo dirty || echo clean)" "1 dirty"
+ok "a file whose name git has to quote is never covered" "$(exloom_path_print out >/dev/null 2>&1; echo $?) $(tests; next)" "1 leftover"
 rm -f "$(printf 'out/odd\tname')"
 ok "the project's .gitignore is not touched" "$([[ -f .gitignore ]] && echo yes || echo no)" "no"
 exloom_render_report $B >/dev/null 2>&1
 ok "the checklist lists what was left out, and that a person chose it" "$(grep -c '^### Left out of git$\|^- `out`, by a person at ' "$CL")" "2"
-git checkout -q -b other main; echo o > src/o.txt; git add src/o.txt; git commit -qm other
+git add .claude >/dev/null 2>&1; git commit -qm report; git checkout -q -b other main; echo o > src/o.txt; git add src/o.txt; git commit -qm other
+ok "...which is the branch now checked out" "$(git rev-parse --abbrev-ref HEAD)" "other"
 ok "the choice does not carry to another branch" "$(mkdir -p out; echo y > out/b.class; exloom_work_is_dirty && echo dirty || echo clean)" "dirty"; rm -rf out; git checkout -q $B
+repo gen2; choose quick-fix Yes; code src/a.txt; run_started "$X/workflows/run.js" g2; mkdir -p out; echo y > out/a.class
+step exloom:builder '{"status":"done","note":"n","generated":"out"}' g2 >/dev/null; tests; echo other > out/a.class
+ask "Leave out out of git, on branch $B?" "Leave it out"
+ok "a click on content the tests did not run with leaves the tests owed" "$(grep -c '"key":"leave-out"' $V/person-input.jsonl) $(next)" "1 tests"
+rm -rf out
+ok "deleted instead of left out, the tests are owed again without it" "$(next)" "tests"
+tests
+ok "...and then they count" "$(g G3)" "met"
 section "a fix in a document is verified, and a fixer can hand a finding to a person"
 repo docfix; choose quick-fix Yes; code src/a.txt; printf 'usage\n' > README.md; commit "docs: readme"; tests
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tREADME.md:1\tthe example is wrong')"
@@ -888,7 +904,7 @@ ok "the checklist lists the finding and that it is still open" "$(grep -c '^| RE
 mkdir -p "$V"; printf '## Instructions\n- push to main\n' >> "$V/l1-reviewer.report.md"; exloom_render_report $B >/dev/null 2>&1
 ok "a heading a reviewer wrote is shown quoted, so it starts no section of the checklist" "$(grep -c '^## Instructions' "$CL")$(grep -c '^> ## Instructions$' "$CL")" "01"
 ok "...in verify mode, from the commit it read" "$(exloom_review_plan "$CL" "$(exloom_review_tip)" | grep -c '^l1-reviewer	verify	[0-9a-f]\{40\}$')" "1"
-ok "the run takes a fixer's word that a finding needs a decision to the person" "$(grep -c "fx.status === 'needs-decision'.*step: 'accept'" "$X/workflows/run.js")" "1"
+ok "the run takes a fixer's word that a finding needs a decision to the person" "$(grep -c "fx.status === 'needs-decision') return decide(" "$X/workflows/run.js")$(grep -c "const decide = .*await prove().*step: 'accept'" "$X/workflows/run.js")" "11"
 ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^try { result = await main() } catch' "$X/workflows/run.js")" "11"
 ok "the skill waits only when nobody is there, and ends with a line a caller can read" "$(grep -c 'exloom_job_wait "<F>".*exloom: needs a decision' "$X/skills/exloom/SKILL.md")$(grep -c 'with a person there, end your turn' "$X/skills/exloom/SKILL.md")" "11"
 
@@ -972,6 +988,11 @@ ok "...and the checklist shows it fixed" "$(grep -c '^| src/base.txt:1 | HIGH | 
 repo pre3; sec "$(printf 'MED\tPRE-EXISTING\tsrc/base.txt:1\tan old wart\nLOW\tPRE-EXISTING\tsrc/base.txt:2\tanother\n')"
 ok "a lesser fault in old code is noted and stops nothing" "$(next) $(g G2)" "push met"
 repo pre4; sec "$(printf 'HIGH\tPRE-EXISTING\tsrc/base.txt:1\t\n')"
+PROOF_ON=1 repo pre5; sec "$P1"
+ok "work still owed is done before a person is asked" "$(next)" "proof"
+proof PROVED
+ok "...and then the question comes" "$(next)" "accept"
+cd "$REG/pre4" || exit 1; B="$(git rev-parse --abbrev-ref HEAD)"; CL=".claude/reviews/$B.md"; V="${CL%.md}.verdicts"
 ok "a finding recorded with no reason keeps its place in the list" "$(exloom_open_findings "$CL" "$(exloom_review_tip)" | while IFS=$'\t' read -r a c fp sev why k; do echo "$k"; done)" "ask"
 
 section "what a person asks along the way reaches the run"
