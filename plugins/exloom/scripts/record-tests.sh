@@ -16,15 +16,16 @@ HEAD_SHA="$(git rev-parse HEAD)"
 VDIR=".claude/reviews/${BRANCH}.verdicts"
 mkdir -p "$VDIR" || exit 2
 OUT="$(mktemp)"; trap 'rm -f "$OUT"' EXIT
+LEFT="$(tr -d '\r' 2>/dev/null < "$VDIR/left-out.txt" | while IFS= read -r p; do [[ "$p" =~ ^[A-Za-z0-9_@+./-]+$ && -n "$(git ls-files --others -- "$p" 2>/dev/null | head -1)" ]] && printf '%s:%s ' "$p" "$(exloom_path_print "$p")"; done)"
 if command -v timeout >/dev/null 2>&1; then
   timeout 3600 bash -c "$TESTCMD" >"$OUT" 2>&1; rc=$?
 else
   bash -c "$TESTCMD" >"$OUT" 2>&1; rc=$?
 fi
 tail -60 "$OUT" | tr -d '\r' > "$VDIR/tests.out"
-printf '{"check":"tests","head":"%s","cmd":"%s","cmd_hash":"%s","exit":%s,"output":"tests.out","at":"%s"}\n' \
+printf '{"check":"tests","head":"%s","cmd":"%s","cmd_hash":"%s","exit":%s,"output":"tests.out","at":"%s","left":"%s"}\n' \
   "$HEAD_SHA" "$(printf '%s' "$TESTCMD" | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)" \
-  "$(exloom_test_command_id HEAD)" "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" >> "$VDIR/tests.json"
+  "$(exloom_test_command_id HEAD)" "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" "$LEFT" >> "$VDIR/tests.json"
 exloom_sync_receipts "$BRANCH"
 cat "$VDIR/tests.out"
 echo "exloom: recorded the test run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/tests.json" >&2
