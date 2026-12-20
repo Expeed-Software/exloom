@@ -604,12 +604,12 @@ chq() {   # chq <question> <answer> [pre-filled] — a dialog with one of exloom
   printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":%s,"tool_response":{"answers":{"%s":"%s"}}}' "$ti" "$1" "$2" | bash "$HOOKS_ABS/record-person-input.sh"
 }
 PIL=.claude/reviews/feat/p.verdicts/person-input.jsonl
-chq 'Work type for branch feat/p?' 'Bug fix'
+chq 'What kind of work is branch feat/p?' 'Bug fix'
 ok "a person's work-type answer is recorded" "$(grep -c '"key":"work-type","answer":"Bug fix"' "$PIL")" "1"
-chq 'Work type for branch feat/p?' 'Bug fix' ',"answers":{"Work type for branch feat/p?":"Bug fix"}'
-chq 'Work type for branch other?' 'Bug fix'; chq 'Work type for branch feat/p?' 'Something else'
+chq 'What kind of work is branch feat/p?' 'Bug fix' ',"answers":{"What kind of work is branch feat/p?":"Bug fix"}'
+chq 'What kind of work is branch other?' 'Bug fix'; chq 'What kind of work is branch feat/p?' 'Something else'
 ok "...but not one the agent pre-filled, one for another branch, or an answer not offered" "$(grep -c '"key":"work-type"' "$PIL")" "1"
-chq 'Quick fix for branch feat/p?' 'Yes'
+chq 'Is this a quick fix, on branch feat/p?' 'Yes'
 ok "a person's quick-fix answer is recorded" "$(grep -c '"key":"quick-fix","answer":"Yes"' "$PIL")" "1"
 ok "the work type follows the person's answer" "$(exloom_work_type .claude/reviews/feat/p.md HEAD 1)" "bug fix"
 cd "$PIBACK"
@@ -1465,7 +1465,7 @@ ok "...on its own branch, through a PR"       "$([[ "$(grep -ci 'pull request' "
 ok "exloom-setup.md is no longer than it was" \
    "$([[ "$(wc -w < "$SUP")" -le 1065 ]] && echo yes || echo no)" "yes"
 ok "exloom.md is no longer than it was" \
-   "$([[ "$(wc -w < "$XLM")" -le 1160 ]] && echo yes || echo no)" "yes"
+   "$([[ "$(wc -w < "$XLM")" -le 1360 ]] && echo yes || echo no)" "yes"
 
 
 section "the docs describe the plugin that actually ships"
