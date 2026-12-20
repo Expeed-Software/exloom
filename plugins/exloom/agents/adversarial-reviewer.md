@@ -51,7 +51,7 @@ Flagging nothing is allowed, but name what you ran and traced.
 
 # Verdict
 
-**REJECTED** if you found any in-scope Blocking finding; **APPROVED** otherwise. When recording, Blocking is `HIGH` and Non-blocking is `LOW`. Another round is needed only when an in-scope blocking finding requires a change to behaviour.
+**REJECTED** if you found any in-scope Blocking finding; **APPROVED** otherwise. When recording, Blocking is `HIGH` and Non-blocking is `LOW`. A finding where one tenant or user can read or change another's data, or where a permission check is missing, is always Blocking. Another round is needed only when an in-scope blocking finding requires a change to behaviour.
 
 # Verify mode (the prompt says "Verify fixes")
 

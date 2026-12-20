@@ -101,7 +101,7 @@
         ]
       },
       {
-        "matcher": "SendMessage",
+        "matcher": "SendMessage|Agent|Task",
         "hooks": [
           {
             "type": "command",
