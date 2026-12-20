@@ -436,9 +436,7 @@ exloom_security_surface() {   # exloom_security_surface <base> <tip>
   return 1
 }
 
-exloom_repo_ci() {   # [tip]
-  exloom_opt ci base "${1:-HEAD}" 2>/dev/null | head -1
-}
+exloom_repo_ci() { exloom_opt ci base "${1:-HEAD}" 2>/dev/null | head -1; }   # [tip]
 
 exloom_hooks_are_crlf() {   # exloom_hooks_are_crlf [plugin-root]
   local root="${1:-}" f a b
