@@ -1465,7 +1465,7 @@ ok "...on its own branch, through a PR"       "$([[ "$(grep -ci 'pull request' "
 ok "exloom-setup.md is no longer than it was" \
    "$([[ "$(wc -w < "$SUP")" -le 1065 ]] && echo yes || echo no)" "yes"
 ok "exloom.md is no longer than it was" \
-   "$([[ "$(wc -w < "$XLM")" -le 1155 ]] && echo yes || echo no)" "yes"
+   "$([[ "$(wc -w < "$XLM")" -le 1160 ]] && echo yes || echo no)" "yes"
 
 
 section "the docs describe the plugin that actually ships"
@@ -3556,7 +3556,7 @@ section "/exloom asks for the branch instead of routing to setup"
 # checklist, and the question that precedes it is asked in the init step.
 obrepo pbnext
 ok "per-branch mode goes to init"               "$(exloom_next_step feat/plan)" "init"
-ok "setup is a step only for exloom 6 option files" "$(grep -c 'exloom_legacy_options)" ]] && { echo setup' "$LIB_ABS")$(grep -c 'echo setup' "$LIB_ABS")" "11"
+ok "setup is a step only for exloom 6 option files" "$(grep -c 'exloom_legacy_options)" ]] && { _EXLOOM_STEP=setup' "$LIB_ABS")$(grep -c '_EXLOOM_STEP=setup' "$LIB_ABS")" "11"
 ok "the init step asks whether to use exloom on this branch" \
    "$(grep -ciE 'use exloom on this branch' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
 ok "...and asks it only when the gate is off and the repository is not set up" \

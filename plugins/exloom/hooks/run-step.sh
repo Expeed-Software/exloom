@@ -12,7 +12,7 @@ case "$_DIR" in /*|[A-Za-z]:*) ;; *) _DIR="$PWD/$_DIR" ;; esac
 . "$_DIR/lib.sh" 2>/dev/null || exit 0
 AT="$(exloom_json_field "$IN" agent_type)"; AID="$(exloom_json_field "$IN" agent_id | tr -cd 'A-Za-z0-9_-')"
 case "$AT" in
-  exloom:step-next|exloom:step-tests|exloom:step-commit|exloom:builder|exloom:planner|exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor) ;;
+  exloom:step-next|exloom:step-tests|exloom:step-commit|exloom:step-end|exloom:builder|exloom:planner|exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor) ;;
   *) exit 0 ;;
 esac
 TRUSTED=0; JOB="$(exloom_agent_root "$IN")" && TRUSTED=1
@@ -42,7 +42,7 @@ _trusted() { [[ $TRUSTED -eq 1 ]]; }   # this agent belongs to a run started fro
 
 case "$AT" in
 exloom:step-next)
-  step="$(exloom_next_step "$B" 2>/dev/null)"; step="${step:-blocked}"
+  _exloom_next_step_core "$B" 2>/dev/null; step="${_EXLOOM_STEP:-blocked}"   # in this shell: what it read is reused below
   tip="$(exloom_review_tip 2>/dev/null)"; head="$(git rev-parse HEAD)"; base="$(exloom_fork_point HEAD 2>/dev/null)"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
@@ -80,6 +80,18 @@ exloom:step-next)
 exloom:step-tests)
   out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?
   _fill "{\"passed\":$([[ $rc -eq 0 ]] && echo true || echo false),\"exit_code\":$rc,\"output\":\"$(_js "$(printf '%s\n' "$out" | tail -40 | cut -c1-400)")\"}"
+  ;;
+exloom:step-end)   # how the run ended, where a session that waits for it reads it
+  st="$(_in status | tr -cd 'a-z')"; gd="$(git rev-parse --absolute-git-dir 2>/dev/null)"
+  case "$st" in ready) [[ "$(exloom_next_step "$B" 2>/dev/null)" == push ]] || st=stuck ;; person|stuck) ;; *) st=stuck ;; esac
+  if _trusted && [[ -n "$gd" ]] && mkdir -p "$gd/exloom" 2>/dev/null; then
+    printf '%s\t%s\t%s\n' "$st" "$(_in step | tr -cd 'a-z-')" "$(_in reason | tr '\t\r\n' '   ' | sed 's/ *$//' | cut -c1-400)" > "$gd/exloom/run-end"
+    if [[ "$st" != ready && -f "$CL" ]]; then   # a ready branch was reported and committed already; the others say where they stand
+      exloom_render_report "$B" >/dev/null 2>&1
+      git add -- ':/.claude/reviews' 2>/dev/null && git commit -q -m "chore(review): record where $B stands" -- ':/.claude/reviews' >/dev/null 2>&1
+    fi
+  fi
+  _fill "{\"status\":\"$st\"}"
   ;;
 exloom:step-commit)
   [[ -f "$CL" ]] || _fill '{"committed":false,"note":"no checklist on this branch"}'

@@ -37,4 +37,5 @@ fi
 [[ -z "$folder" ]] || git worktree list --porcelain 2>/dev/null | tr -d '\r' | grep -qxF -- "worktree $folder" || exit 0
 mkdir -p "$gd/exloom" 2>/dev/null || exit 0
 grep -qF -- "$dir	" "$gd/exloom/runs" 2>/dev/null || printf '%s\t%s\n' "$dir" "$folder" >> "$gd/exloom/runs"
+jd="$(git -C "${folder:-.}" rev-parse --absolute-git-dir 2>/dev/null)" && rm -f "$jd/exloom/run-end"
 exit 0

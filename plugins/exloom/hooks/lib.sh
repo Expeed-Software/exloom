@@ -3,6 +3,8 @@
 # A push needs three guarantees, each read from a recorded event and never from checklist text:
 #   G1 a person approved the spec, G2 the final code was reviewed, G3 the tests pass.
 
+# Internal state starts empty: nothing the caller's environment holds may stand in for what is read here.
+unset ${!_EXLOOM_@}
 EXLOOM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export GIT_NO_REPLACE_OBJECTS=1
 [[ -r "$EXLOOM_LIB_DIR/policy.sh" ]] && . "$EXLOOM_LIB_DIR/policy.sh"
@@ -216,13 +218,40 @@ exloom_own_base() {   # exloom_own_base <from> <to>
   printf '%s' "$1"
 }
 
+# The branch checked out here and its commit, read from git's own files: sets _EXLOOM_BR and _EXLOOM_HEAD.
+# Either is empty when it cannot be read that way (a detached HEAD, a packed ref); callers then ask git.
+_exloom_head_fast() {
+  local g=.git h=""
+  _EXLOOM_BR=""; _EXLOOM_HEAD=""
+  if [[ -f .git ]]; then IFS= read -r g < .git || true; g="${g%$'\r'}"; [[ "$g" == 'gitdir: '* ]] || return 0; g="${g#gitdir: }"; fi
+  [[ -f "$g/HEAD" ]] || return 0
+  IFS= read -r h < "$g/HEAD" || true; h="${h%$'\r'}"
+  [[ "$h" == 'ref: refs/heads/'* ]] || return 0
+  _EXLOOM_BR="${h#ref: refs/heads/}"
+  [[ -f "$g/commondir" ]] && { IFS= read -r h < "$g/commondir" || true; h="${h%$'\r'}"; case "$h" in /*|[A-Za-z]:*) g="$h" ;; *) g="$g/$h" ;; esac; }
+  [[ -f "$g/refs/heads/$_EXLOOM_BR" ]] || return 0
+  IFS= read -r h < "$g/refs/heads/$_EXLOOM_BR" || true; h="${h%$'\r'}"
+  [[ "$h" =~ ^[0-9a-f]{40}$ ]] && _EXLOOM_HEAD="$h"
+  return 0
+}
 exloom_fork_point() {   # exloom_fork_point <tip>
-  local tip="$1"
-
-  local key; key="$(git rev-parse -q --verify "$tip^{commit}" 2>/dev/null)|$(tr -d '\r' 2>/dev/null < ".claude/reviews/$(git rev-parse --abbrev-ref HEAD 2>/dev/null).md" | grep -m1 '^\*\*Base branch:\*\*')"
-  if [[ "${_EXLOOM_FP_TIP:-}" == "$key" && -n "${_EXLOOM_FP:-}" ]]; then
-    printf '%s' "$_EXLOOM_FP"; return 0
+  local tip="$1" out sha="" br="" line bl="" key i n=0 msg=""
+  _exloom_head_fast; br="$_EXLOOM_BR"
+  if [[ "$tip" =~ ^[0-9a-f]{40}$ ]]; then sha="$tip"
+  elif [[ "$tip" == HEAD && -n "$_EXLOOM_HEAD" ]]; then sha="$_EXLOOM_HEAD"
+  else sha="$(git rev-parse -q --verify "$tip^{commit}" 2>/dev/null)"; sha="${sha%$'\r'}"; fi
+  [[ -n "$br" ]] || br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  if [[ -n "$br" && -f ".claude/reviews/$br.md" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%$'\r'}"; [[ "$line" == '**Base branch:**'* ]] && { bl="$line"; break; }
+    done < ".claude/reviews/$br.md"
   fi
+  key="$sha|$bl|${_EXLOOM_FP_NOREC:-}"
+  [[ -n "${_EXLOOM_FP_TIP+x}" ]] && n=${#_EXLOOM_FP_TIP[@]}
+  for ((i = 0; i < n && ${#sha} > 0; i++)); do
+    [[ "${_EXLOOM_FP_TIP[$i]}" == "$key" && -n "${_EXLOOM_FP[$i]:-}" ]] || continue
+    printf '%s' "${_EXLOOM_FP_MSG[$i]:-}" >&2; printf '%s' "${_EXLOOM_FP[$i]}"; return 0
+  done
 
   local cand mb dist best="" best_dist="" existing recorded=""
 
@@ -236,7 +265,7 @@ ${existing}
       *"
 ${recorded}
 "*) ;;
-      *) echo "exloom: the checklist records base branch '${recorded}', which is not a ref here - deriving from the built-in candidates instead" >&2
+      *) msg+="exloom: the checklist records base branch '${recorded}', which is not a ref here - deriving from the built-in candidates instead"$'\n'
          recorded="" ;;
     esac
   fi
@@ -244,11 +273,11 @@ ${recorded}
   if [[ -n "$recorded" ]]; then
     if [[ -n "${_EXLOOM_FP_NOREC:-}" || "${recorded#origin/}" == "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" ]]; then recorded=""
     elif [[ "$recorded" != origin/* ]] && printf '%s\n' "$existing" | grep -q '^origin/'; then
-      echo "exloom: the checklist records base branch '${recorded}'; with a remote, only an origin/ branch can be a base - deriving from the built-in candidates instead" >&2
+      msg+="exloom: the checklist records base branch '${recorded}'; with a remote, only an origin/ branch can be a base - deriving from the built-in candidates instead"$'\n'
       recorded=""
     elif printf '%s\n' "$existing" | grep -qxE '(origin/)?(main|master|dev|develop|development|trunk)' \
          && ! _EXLOOM_FP_NOREC=1 exloom_is_protected_branch "${recorded#origin/}"; then
-      echo "exloom: the checklist records base branch '${recorded}', which is not a protected branch (protected_branches in .exloom.yml on the main line) - deriving from the built-in candidates instead" >&2
+      msg+="exloom: the checklist records base branch '${recorded}', which is not a protected branch (protected_branches in .exloom.yml on the main line) - deriving from the built-in candidates instead"$'\n'
       recorded=""
     fi
   fi
@@ -276,10 +305,10 @@ ${cand}
     done
     [[ -n "$best" ]] && break
   done
-  [[ -n "$best" ]] || return 1
-  [[ "$pass" == "local" ]] && echo "exloom: no origin/ base branch here; deriving from a local branch, which may be nearer HEAD than the real base" >&2
-  _EXLOOM_FP_TIP="$key"; _EXLOOM_FP="$best"
-  printf '%s' "$best"
+  [[ -n "$best" ]] || { printf '%s' "$msg" >&2; return 1; }
+  [[ "$pass" == "local" ]] && msg+="exloom: no origin/ base branch here; deriving from a local branch, which may be nearer HEAD than the real base"$'\n'
+  if [[ -n "$sha" ]]; then i=$(( ${_EXLOOM_FP_NEXT:-0} % 6 )); _EXLOOM_FP_NEXT=$(( i + 1 )); _EXLOOM_FP_TIP[$i]="$key"; _EXLOOM_FP[$i]="$best"; _EXLOOM_FP_MSG[$i]="$msg"; fi
+  printf '%s' "$msg" >&2; printf '%s' "$best"
 }
 
 exloom_verdict_dir() { printf '%s' "${1%.md}.verdicts"; }
@@ -548,8 +577,14 @@ exloom_spec_fingerprint() {   # exloom_spec_fingerprint [file]
 }
 
 exloom_branch_identity() {   # <tip>
-  local fk; fk="$(exloom_fork_point "$1" 2>/dev/null)"; [[ -n "$fk" ]] || return 1
-  git rev-list --first-parent --topo-order --reverse "$fk..$1" 2>/dev/null | head -1
+  local fk t="$1" i n=0 out; fk="$(exloom_fork_point "$1" 2>/dev/null)"; [[ -n "$fk" ]] || return 1
+  if [[ "$t" == HEAD ]]; then _exloom_head_fast; t="${_EXLOOM_HEAD:-HEAD}"; fi
+  [[ -n "${_EXLOOM_BI_KEY+x}" ]] && n=${#_EXLOOM_BI_KEY[@]}
+  for ((i = 0; i < n; i++)); do [[ "${_EXLOOM_BI_KEY[$i]}" == "$fk|$t" ]] && { printf '%s\n' "${_EXLOOM_BI[$i]}"; return 0; }; done
+  out="$(git rev-list --first-parent --topo-order --reverse "$fk..$1" 2>/dev/null | head -1)"
+  # Two commits name one answer for good, so only a full commit id is kept.
+  if [[ "$t" =~ ^[0-9a-f]{40}$ && -n "$out" ]]; then i=$(( ${_EXLOOM_BI_NEXT:-0} % 6 )); _EXLOOM_BI_NEXT=$(( i + 1 )); _EXLOOM_BI_KEY[$i]="$fk|$t"; _EXLOOM_BI[$i]="$out"; fi
+  [[ -z "$out" ]] || printf '%s\n' "$out"
 }
 
 _exloom_person_log() {   # <checklist> <tip> <worktree 0|1>
@@ -613,6 +648,7 @@ _exloom_person_spoke_after() {   # _exloom_person_spoke_after <checklist> <tip> 
 
 exloom_review_tip() {
   local idx tree tip
+  [[ -z "${_EXLOOM_TIPC:-}" ]] || { printf '%s\n' "$_EXLOOM_TIPC"; return 0; }
   [[ -z "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]] && { git rev-parse HEAD; return 0; }
   idx="$(mktemp)" || { git rev-parse HEAD; return 0; }
   if GIT_INDEX_FILE="$idx" git read-tree HEAD 2>/dev/null \
@@ -661,6 +697,7 @@ exloom_sync_receipts() {   # <branch>, run from the repository's top
     [[ "$f" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$f" != *.pending ]] || continue
     w="$v/$f"; o="$s/$f"
     [[ -L "$w" || -L "$o" || ( -e "$w" && ! -f "$w" ) || ( -e "$o" && ! -f "$o" ) ]] && continue
+    [[ -f "$w" && -f "$o" ]] && cmp -s "$w" "$o" && continue
     if [[ -f "$o" ]] && { [[ ! -f "$w" ]] || { _exloom_is_prefix "$w" "$o" && ! _exloom_is_prefix "$o" "$w"; }; }; then cp "$o" "$w"
     elif [[ -f "$w" ]] && { [[ ! -f "$o" ]] || _exloom_rewritable_receipt "$f" || _exloom_is_prefix "$o" "$w"; }; then awk '{sub(/\r$/,"")}1' < "$w" > "$o"; fi
   done
@@ -694,6 +731,10 @@ _exloom_receipts_rewound() {   # <checklist> <tip>; prints the first receipt cut
 _exloom_show() { MSYS_NO_PATHCONV=1 git show "$1:$2" 2>/dev/null | tr -d '\r'; }   # <commit> <path>
 
 # Same code: since <reviewed> only reference documents changed, or nothing that can change behaviour. Merging the base in is not a change.
+_exloom_same_tree() {   # <reviewed sha> <tip>: nothing outside the review records changed, documents included
+  git cat-file -e "$1^{commit}" 2>/dev/null || return 1
+  git diff --quiet --no-ext-diff --no-textconv "$(exloom_own_base "$1" "$2")" "$2" -- . ':(exclude).claude/reviews' 2>/dev/null
+}
 _exloom_same_code() {   # <reviewed sha> <tip>
   local own changed
   git cat-file -e "$1^{commit}" 2>/dev/null || return 1
@@ -848,6 +889,7 @@ _exloom_g2() {   # <checklist> <tip>
     fi
     why="${why:+$why; }${agent} left $(printf '%s\n' "$open" | grep -c .) finding(s) open: $(printf '%s\n' "$open" | cut -f2 | paste -sd' ' -)"
     if [[ "$agent" != l1-reviewer ]] && ! _exloom_same_code "$sha" "$2"; then step="${step:-review}"; continue; fi
+    if ! _exloom_same_tree "$sha" "$2"; then step="${step:-review}"; continue; fi   # a fix in a document is still a fix to verify
     read -r ans aat <<< "$(_exloom_finding_answer "$1" "$2" "$(printf '%s\n' "$open" | head -1 | cut -f3)")"
     rounds="$(exloom_round_count "$1" "$2")"
     if [[ "$ans" == fix && ! "$aat" < "$at" ]] || [[ "$rounds" -le "$(exloom_max_rounds)" ]]; then step="${step:-fix}"; else step="${step:-accept}"; fi
@@ -879,7 +921,10 @@ exloom_review_plan() {   # <checklist> <tip>
   for agent in $(exloom_required_reviewers "$2"); do
     read -r kind sha at <<< "$(_exloom_last_verdict "$1" "$2" "$agent")"
     if [[ -z "$kind" ]]; then printf '%s\tfull\t\n' "$agent"; continue; fi
-    _exloom_same_code "$sha" "$2" && continue
+    if _exloom_same_code "$sha" "$2"; then
+      _exloom_same_tree "$sha" "$2" || [[ -z "$(_exloom_standing_findings "$1" "$2" "$agent" | awk -F'\t' '$6=="0"')" ]] || printf '%s\tverify\t%s\n' "$agent" "$sha"
+      continue
+    fi
     if [[ "$agent" != l1-reviewer ]]; then
       lvl="$(exloom_risk "$2" "$(exloom_own_base "$sha" "$2")" 2>/dev/null)"
       { [[ "$agent" == security-auditor && "$lvl" == *security ]] || [[ "$agent" == adversarial-reviewer && "$lvl" == risky* ]]; } \
@@ -924,8 +969,24 @@ _exloom_g3() {   # <checklist> <tip>
 }
 
 # The three guarantees, one per line: "G<n>\t<met|accepted|not met>\t<reason>\t<next step>". 0 when none is "not met".
+# Reads the options and the fork point once in this shell, so the commands it starts reuse them. Both are
+# kept by what they were read from, so calling it can make a later call faster, never different.
+_exloom_prime() {   # [tip]
+  local w t
+  exloom_fork_point HEAD >/dev/null 2>&1; exloom_branch_identity HEAD >/dev/null 2>&1
+  [[ -z "${1:-}" ]] || { exloom_fork_point "$1" >/dev/null 2>&1; exloom_branch_identity "$1" >/dev/null 2>&1; }
+  _exloom_head_fast
+  for w in "$(exloom_fork_point "${1:-HEAD}" 2>/dev/null)" "$_EXLOOM_HEAD" "${1:-}"; do
+    [[ "$w" =~ ^[0-9a-f]{40}$ ]] || continue
+    _exloom_cfg_load "$w"; [[ -z "$_EXLOOM_CFGT_VAL" ]] || _exloom_cfg_parse "$_EXLOOM_CFGT_VAL" >/dev/null 2>&1
+  done
+  t="$(_exloom_cfg_text disk)"; [[ -z "$t" ]] || _exloom_cfg_parse "$t" >/dev/null 2>&1
+  return 0
+}
 exloom_guarantees() {   # <checklist> <tip>
   local content rc=0
+  if [[ -n "${_EXLOOM_G_KEY:-}" && "$_EXLOOM_G_KEY" == "$1|$2" ]]; then printf '%s\n' "$_EXLOOM_G_VAL"; return 0; fi
+  _exloom_prime "$2"
   content="$(_exloom_show "$2" "$1")"
   printf 'G1\t%s\n' "$(_exloom_g1 "$1" "$2" "$content")"
   printf 'G2\t%s\n' "$(_exloom_g2 "$1" "$2")"
@@ -971,44 +1032,55 @@ exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
   printf '%s/%s' "${done:-0}" "$total"
 }
 
-exloom_next_step() {   # <branch>
-  local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_next_step "$@"; return; }
-  local branch="$1" cl=".claude/reviews/$1.md" tip spec plan wtype fork progress g step
-  exloom_is_protected_branch "$branch" && { echo branch; return 0; }
-  [[ -n "$(exloom_legacy_options)" ]] && { echo setup; return 0; }
+_exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip and the guarantees it read for the caller
+  local branch="$1" cl=".claude/reviews/$1.md" tip spec plan wtype fork progress g="" step hl h0=""
+  _EXLOOM_STEP=blocked; unset _EXLOOM_TIPC _EXLOOM_G_KEY
+  exloom_is_protected_branch "$branch" && { _EXLOOM_STEP=branch; return 0; }
+  [[ -n "$(exloom_legacy_options)" ]] && { _EXLOOM_STEP=setup; return 0; }
   exloom_sync_receipts "$branch"
-  [[ -f "$cl" ]] || { echo init; return 0; }
-  git cat-file -e "HEAD:$cl" 2>/dev/null || { echo commit; return 0; }
-  exloom_work_is_dirty && { echo commit-work; return 0; }
+  [[ -f "$cl" ]] || { _EXLOOM_STEP=init; return 0; }
+  git cat-file -e "HEAD:$cl" 2>/dev/null || { _EXLOOM_STEP=commit; return 0; }
+  exloom_work_is_dirty && { _EXLOOM_STEP=commit-work; return 0; }
   tip="$(exloom_review_tip)"
-  if _exloom_headless_ok; then exloom_guarantees "$cl" "$tip" >/dev/null; tip="$(exloom_review_tip)"; fi
+  if _exloom_headless_ok; then   # the stand-in may add its record; when it adds none, what was read stands
+    hl="$(exloom_verdict_dir "$cl")/headless.jsonl"; [[ -f "$hl" ]] && h0="$(< "$hl")"
+    g="$(exloom_guarantees "$cl" "$tip")"
+    if [[ ! -f "$hl" && -z "$h0" ]] || [[ -f "$hl" && "$(< "$hl")" == "$h0" ]]; then :; else g=""; tip="$(exloom_review_tip)"; fi
+  fi
+  _EXLOOM_TIPC="$tip"; _exloom_prime "$tip"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$cl" | head -1 | tr -d '\r[:space:]')"
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$cl" | head -1 | tr -d '\r[:space:]')"
   wtype="$(exloom_work_type "$cl" "$tip" 0)"
   if ! exloom_quick_fix "$cl" "$tip" && [[ "$wtype" != "bug fix" ]]; then
-    [[ -n "$spec" && "$spec" != none && -f "$spec" ]] || { echo spec; return 0; }
-    if ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$' && _exloom_no_code_yet "$spec" "$plan"; then echo spec-review; return 0; fi
+    [[ -n "$spec" && "$spec" != none && -f "$spec" ]] || { _EXLOOM_STEP=spec; return 0; }
+    if ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$' && _exloom_no_code_yet "$spec" "$plan"; then _EXLOOM_STEP=spec-review; return 0; fi
     if [[ "$wtype" == "new feature" ]] && ! tr -d '\r' < "$spec" | grep -qE '^## Design[[:space:]]*$' && ! _exloom_person_spoke_after "$cl" "$tip" 0 "$spec"; then
-      echo design; return 0
+      _EXLOOM_STEP=design; return 0
     fi
-    _exloom_g1 "$cl" "$tip" "$(tr -d '\r' < "$cl")" >/dev/null || { echo spec-approval; return 0; }
+    _exloom_g1 "$cl" "$tip" "$(tr -d '\r' < "$cl")" >/dev/null || { _EXLOOM_STEP=spec-approval; return 0; }
     if [[ "$wtype" != "change to existing code" || "$plan" != none ]]; then
-      [[ -n "$plan" && "$plan" != none && -f "$plan" ]] || { echo plan; return 0; }
+      [[ -n "$plan" && "$plan" != none && -f "$plan" ]] || { _EXLOOM_STEP=plan; return 0; }
     fi
   fi
-  exloom_test_command_unconfirmed "$cl" "$tip" 0 && ! _exloom_headless_ok && { echo test-command; return 0; }
+  exloom_test_command_unconfirmed "$cl" "$tip" 0 && ! _exloom_headless_ok && { _EXLOOM_STEP=test-command; return 0; }
   progress="$(exloom_task_progress "$branch")"
-  [[ -n "$progress" && "${progress%/*}" != "${progress#*/}" ]] && { echo build; return 0; }
+  [[ -n "$progress" && "${progress%/*}" != "${progress#*/}" ]] && { _EXLOOM_STEP=build; return 0; }
   fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
   [[ -n "$fork" && -z "$(git diff --no-ext-diff --no-textconv --name-only "$fork" HEAD -- . ':(exclude).claude/reviews' \
-       ${spec:+":(exclude)$spec"} ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { echo build; return 0; }
-  g="$(exloom_guarantees "$cl" "$tip")"
-  if ! printf '%s\n' "$g" | grep -q $'^G3\tnot met\t' && exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then echo smoke; return 0; fi
-  printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { echo push; return 0; }
+       ${spec:+":(exclude)$spec"} ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { _EXLOOM_STEP=build; return 0; }
+  [[ -n "$g" ]] || g="$(exloom_guarantees "$cl" "$tip")"
+  _EXLOOM_G_VAL="$g"; _EXLOOM_G_KEY="$cl|$tip"
+  if ! printf '%s\n' "$g" | grep -q $'^G3\tnot met\t' && exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then _EXLOOM_STEP=smoke; return 0; fi
+  printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { _EXLOOM_STEP=push; return 0; }
   step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4=="tests"{print $4; exit}')"
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$1=="G2" && $2=="not met"{print $4}')"
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met"{print $4; exit}')"
-  echo "${step:-blocked}"
+  _EXLOOM_STEP="${step:-blocked}"
+}
+exloom_next_step() {   # <branch>
+  local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_next_step "$@"; return; }
+  _exloom_next_step_core "$@"; unset _EXLOOM_TIPC _EXLOOM_G_KEY
+  printf '%s\n' "$_EXLOOM_STEP"
 }
 
 exloom_criteria_matrix() {   # <checklist> <tip> [spec.md]
@@ -1053,7 +1125,7 @@ _exloom_elsewhere() {   # <branch>
   w="$(_exloom_worktree_of "$1")"; [[ -n "$w" && -d "$w" ]] && printf '%s' "$w"
 }
 _exloom_there() {   # <folder> <function> [args]: run it in that folder
-  ( cd "$1" 2>/dev/null || exit 1; unset _EXLOOM_POL_LOADED _EXLOOM_FP _EXLOOM_FP_TIP; shift; "$@" )
+  ( cd "$1" 2>/dev/null || exit 1; unset _EXLOOM_POL_LOADED _EXLOOM_FP _EXLOOM_FP_TIP _EXLOOM_BI_KEY _EXLOOM_TIPC _EXLOOM_G_KEY; shift; "$@" )
 }
 _exloom_worktree_of() { _exloom_worktrees | awk -F'\t' -v b="$1" '$2==b {print $1; exit}'; }   # <branch>
 
@@ -1142,17 +1214,19 @@ exloom_job_start() {   # <branch>
   _exloom_worktree_of "$b"
 }
 
-# Prints the step once the job needs a person or may be pushed, "idle" when its run has written nothing
-# for 30 minutes, else "running" after <seconds> (default 540).
+# Prints how the job's run ended: "push", the step a person is due at, or "stuck: <reason>". Prints "idle"
+# when the run has written nothing for 30 minutes, else "running" after <seconds> (default 540).
 exloom_job_wait() {   # [folder] [seconds]
-  local f="${1:-}" end=$(( SECONDS + ${2:-540} )) nap="${EXLOOM_WAIT_NAP:-15}" b s prev="" gd dir
+  local f="${1:-}" end=$(( SECONDS + ${2:-540} )) nap="${EXLOOM_WAIT_NAP:-5}" gd e st sp why dir
   gd="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  e="$(git -C "${f:-.}" rev-parse --absolute-git-dir 2>/dev/null)/exloom/run-end"
   while :; do
-    b="$(git -C "${f:-.}" rev-parse --abbrev-ref HEAD 2>/dev/null)"
-    s="$(_exloom_there "${f:-.}" exloom_next_step "$b" 2>/dev/null)"
-    case "$s" in push|setup|branch|init|spec|spec-review|design|spec-approval|test-command|accept|accept-unproved|blocked)
-      [[ "$s" == "$prev" ]] && { echo "$s"; return 0; } ;; esac
-    prev="$s"
+    if [[ -f "$e" ]]; then
+      IFS=$'\t' read -r st sp why < "$e" || true
+      [[ "$sp" =~ ^[a-z-]{1,30}$ ]] || sp=blocked
+      case "$st" in ready) echo push ;; person) echo "$sp" ;; *) printf 'stuck: %s\n' "$(printf '%s' "$why" | tr -cd '[:print:]' | cut -c1-400)" ;; esac
+      return 0
+    fi
     dir="$(awk -F'\t' -v f="$f" '$2==f{d=$1} END{print d}' "$gd/exloom/runs" 2>/dev/null)"
     [[ -n "$dir" && -d "$dir" && -z "$(find "$dir" -type f -mmin -30 2>/dev/null | head -1)" ]] && { echo idle; return 0; }
     (( SECONDS + nap > end )) && { echo running; return 0; }
@@ -1216,6 +1290,31 @@ exloom_status_line() {   # <branch>
 }
 
 # Writes .claude/reviews/<branch>.md. The part above the report marker is the person's; the block below it is rebuilt from the records.
+# What each reviewer checked and found, for a person to read. Reviewer text is quoted, so no line of it reads as a heading here.
+_exloom_review_text() {   # <checklist> <tip>
+  local v a rows="" rep
+  v="$(exloom_verdict_dir "$1")"
+  printf '\n### Review\n\n'
+  for a in $(exloom_required_reviewers "$2"); do
+    rows+="$(_exloom_show "$2" "$v/$a.findings.jsonl" | ST="$(_exloom_standing_findings "$1" "$2" "$a")" awk -v a="$a" '
+      function field(k,  s) { s=$0; if (!sub(".*\"" k "\":\"","",s)) return ""; sub(/".*/,"",s); return s }
+      BEGIN { n=split(ENVIRON["ST"], L, "\n"); for (i=1;i<=n;i++) { split(L[i], F, "\t"); if (F[2]=="") continue; if (F[6]=="0") open[F[2]]=1; else acc[F[2]]=1 } }
+      { c=field("cite"); sc=field("scope"); if (c=="" || sc=="ADDRESSED") next
+        if (!(c in sev)) order[++m]=c; sev[c]=field("severity"); why[c]=field("reason"); scope[c]=sc }
+      END { for (i=1;i<=m;i++) { c=order[i]; r=why[c]; gsub(/\|/,"/",r); if (length(r)>220) r=substr(r,1,217) "..."
+        s=(c in open) ? "open" : (c in acc) ? "accepted by a person" : (scope[c]=="IN-SCOPE" && sev[c]!="LOW") ? "fixed" : "noted, not blocking"
+        printf "| %s | %s | %s | %s | %s |\n", c, sev[c], a, s, r } }')"$'\n'
+  done
+  rows="$(printf '%s' "$rows" | grep . || true)"
+  if [[ -n "$rows" ]]; then printf '| Where | Severity | Found by | Now | What |\n|---|---|---|---|---|\n%s\n' "$rows"; else printf 'No findings recorded.\n'; fi
+  for a in $(exloom_required_reviewers "$2"); do
+    rep="$(_exloom_show "$2" "$v/$a.report.md")"; [[ -n "$rep" ]] || continue
+    printf '\n<details><summary>%s: what it checked, in its own words</summary>\n\n' "$a"
+    printf '%s\n' "$rep" | head -150 | sed 's/^/> /'
+    [[ "$(printf '%s\n' "$rep" | wc -l)" -le 150 ]] || printf '>\n> (cut here; all of it is in %s)\n' "$v/$a.report.md"
+    printf '\n</details>\n'
+  done
+}
 exloom_render_report() {   # <branch>
   local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_render_report "$@"; return; }
   local branch="$1" file human tip risk spec v a kind sha at line log
@@ -1236,6 +1335,7 @@ exloom_render_report() {   # <branch>
     printf '%s\n' "$log" | sed -n 's/.*"key":"\(test-command\|unproved\|quick-fix\|work-type\)","answer":"\([^"]*\)".*"at":"\([^"]*\)".*/- \1: \2 at \3/p'
     printf '%s\n' "$log" | sed -n 's/.*"key":"finding","answer":"\([a-z]*\)","finding":"[^"]*","cite":"\([^"]*\)".*"at":"\([^"]*\)".*/- Finding \2: \1 at \3/p'
     _exloom_show "$tip" "$v/headless.jsonl" | sed -n 's/.*"what":"\([a-z-]*\)".*"at":"\([^"]*\)".*/- \1: headless stand-in (managed settings) at \2, not a person/p'
+    _exloom_review_text "$file" "$tip"
     printf '\n### Reviewers\n\n| Reviewer | Verdict | Commit |\n|---|---|---|\n'
     for a in $(exloom_required_reviewers "$tip"); do
       read -r kind sha at <<< "$(_exloom_last_verdict "$file" "$tip" "$a")"
