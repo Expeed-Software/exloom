@@ -860,13 +860,19 @@ ok "a No records nothing" "$(grep -c '"key":"leave-out"' $V/person-input.jsonl)"
 ask "Leave src out of git, on branch $B?" "Leave it out"
 ok "a path that was not proposed cannot be left out by a click" "$(grep -c '"key":"leave-out"' $V/person-input.jsonl)" "0"
 ask "Leave out out of git, on branch $B?" "Leave it out"
-ok "the person's click to leave it out is recorded" "$(grep -c '"key":"leave-out","answer":"leave","path":"out"' $V/person-input.jsonl)" "1"
+ok "the person's click to leave it out is recorded, with what the folder held" "$(grep -c '"key":"leave-out","answer":"leave","path":"out","print":"[0-9a-f]\{40\}"' $V/person-input.jsonl)" "1"
 ok "...and the branch moves on" "$(next)" "tests"
-commit records
+git add .claude >/dev/null 2>&1; git commit -qm records
+echo stub > out/helper.py
+ok "a file added to that folder later is not covered by the click" "$(next) $(exloom_work_is_dirty && echo dirty || echo clean)" "leftover dirty"
+rm out/helper.py; echo changed > out/a.class
+ok "...nor is a change to a file in it" "$(exloom_work_is_dirty && echo dirty || echo clean)" "dirty"
+echo y > out/a.class
+ok "...and as it was, it is covered again" "$(exloom_work_is_dirty && echo dirty || echo clean)" "clean"
 ok "the project's .gitignore is not touched" "$([[ -f .gitignore ]] && echo yes || echo no)" "no"
 exloom_render_report $B >/dev/null 2>&1
 ok "the checklist lists what was left out, and that a person chose it" "$(grep -c '^### Left out of git$\|^- `out`, by a person at ' "$CL")" "2"
-git add .claude >/dev/null 2>&1; git commit -qm records; git checkout -q -b other main; echo o > src/o.txt; git add src/o.txt; git commit -qm other
+git checkout -q -b other main; echo o > src/o.txt; git add src/o.txt; git commit -qm other
 ok "the choice does not carry to another branch" "$(mkdir -p out; echo y > out/b.class; exloom_work_is_dirty && echo dirty || echo clean)" "dirty"; rm -rf out; git checkout -q $B
 section "a fix in a document is verified, and a fixer can hand a finding to a person"
 repo docfix; choose quick-fix Yes; code src/a.txt; printf 'usage\n' > README.md; commit "docs: readme"; tests

@@ -88,6 +88,7 @@ case "$ev" in
       elif [[ "$q" == "$qproof" ]]; then printf 'proof\t%s\n' "$(sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p' "$v/proof.json" 2>/dev/null | tail -1)"
       elif [[ "$q" == Finding\ * ]]; then c="${q#Finding }"; c="${c%% on branch *}"
         printf '%s\n' "$open" | awk -F'\t' -v c="$c" '$2==c {print "finding\t" c "\t" $3}'
+      elif [[ "$q" == Leave\ * ]]; then p="${q#Leave }"; p="${p% out of git, on branch *}"; printf 'left\t%s\t%s\n' "$p" "$(exloom_path_print "$p")"
       else printf 'ask\t%s\n' "$q"; fi
     done; } > "$PEND" 2>/dev/null
     # The dialog can hide the agent's last message, so the person is told where the spec is,
@@ -139,8 +140,9 @@ printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
     done
   elif [[ "$q" == Leave\ * ]]; then
     p="${q#Leave }"; p="${p% out of git, on branch *}"
-    [[ "$a" == "Leave it out" ]] && printf '%s\n' "$pend" | grep -qxF "ask	$q" && printf '%s\n' "$qleft" | grep -qxF -- "$q" \
-      && printf '{"check":"person-choice","key":"leave-out","answer":"leave","path":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$p" "$fk" "$asked" "$now"
+    h="$(exloom_path_print "$p")"   # what the person was asked about, unchanged since
+    [[ "$a" == "Leave it out" && -n "$h" ]] && printf '%s\n' "$pend" | grep -qxF "left	$p	$h" && printf '%s\n' "$qleft" | grep -qxF -- "$q" \
+      && printf '{"check":"person-choice","key":"leave-out","answer":"leave","path":"%s","print":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$p" "$h" "$fk" "$asked" "$now"
   elif printf '%s\n' "$pend" | grep -qxF "ask	$q"; then
     case "$q|$a" in
       "$qwork|New feature"|"$qwork|Bug fix"|"$qwork|Change to existing code")
