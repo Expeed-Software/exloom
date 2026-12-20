@@ -470,9 +470,12 @@ exloom_propose_left_out() {   # <checklist> <paths, one per line>; the paths tak
   return 0
 }
 # A click covers a path as it was: its untracked files by name and content. Anything added or changed there asks again.
-exloom_path_print() {   # <path>
-  local l; l="$(git ls-files --others -- "$1" 2>/dev/null | LC_ALL=C sort)"; [[ -n "$l" ]] || return 1
-  { printf '%s\n' "$l"; printf '%s\n' "$l" | git hash-object --stdin-paths 2>/dev/null; } | git hash-object --stdin
+exloom_path_print() {   # <path>; fails unless every file under it is named plainly and hashed
+  local l h; l="$(git ls-files --others -- "$1" 2>/dev/null | LC_ALL=C sort)"; [[ -n "$l" ]] || return 1
+  [[ "$l" != \"* && "$l" != *$'\n"'* && "$l" != */ && "$l" != *$'/\n'* ]] || return 1
+  h="$(printf '%s\n' "$l" | git hash-object --no-filters --stdin-paths 2>/dev/null)" || return 1
+  [[ "$(printf '%s\n' "$l" | grep -c .)" -eq "$(printf '%s\n' "$h" | grep -c '^[0-9a-f]\{40\}$')" ]] || return 1
+  printf '%s\n%s\n' "$l" "$h" | git hash-object --stdin
 }
 _exloom_left_ok() {   # the paths a person chose to leave out of git on the branch checked out here, still as they were
   local b p h; _exloom_head_fast; b="${_EXLOOM_BR:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null)}"
