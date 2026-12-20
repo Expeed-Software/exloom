@@ -46,9 +46,9 @@ exloom:step-next)
   tip="$(exloom_review_tip 2>/dev/null)"; head="$(git rev-parse HEAD)"; base="$(exloom_fork_point HEAD 2>/dev/null)"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
-  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; docs=""; asked=""
+  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; docs=""; asked=""; skip=",$(_in task | tr -cd '0-9A-Za-z.,-'),"
   if [[ -f "$CL" ]]; then
-    asked="$(tr -d '\r' < "$CL" | awk '/^## Instructions[[:space:]]*$/{on=1; next} /^## |^<!-- exloom:report/{on=0} on && NF' | cut -c1-500 | head -20)"
+    asked="$( { tr -d '\r' < "$CL" | awk '/^## Instructions[[:space:]]*$/{on=1; next} /^## |^<!-- exloom:report/{on=0} on && NF'; exloom_stray "$CL"; } | cut -c1-500 | head -20)"
     exloom_task_review "$CL" "$tip" 2>/dev/null && treview=true
     round="$(exloom_round_count "$CL" "$tip" 2>/dev/null)"; [[ "$round" =~ ^[0-9]+$ ]] || round=0
     reason="$(exloom_guarantees "$CL" "$tip" 2>/dev/null | awk -F'\t' '$2=="not met"{printf "%s%s", (n++?"; ":""), $3}')"
@@ -60,7 +60,7 @@ exloom:step-next)
     while IFS= read -r line; do
       id="$(printf '%s' "$line" | sed -nE 's/^### Task ([0-9][0-9A-Za-z.-]*).*/\1/p')"; id="${id%.}"; id="${id%:}"
       [[ -n "$id" ]] || continue
-      printf '%s\n' "$donelist" | grep -qxF -- "$id" && continue
+      { printf '%s\n' "$donelist" | grep -qxF -- "$id" || [[ "$skip" == *",$id,"* ]]; } && continue   # done, or the run could not build it and says so at the end
       task="$id"; title="$(printf '%s' "$line" | sed -E 's/^### Task [0-9][0-9A-Za-z.-]*[[:space:]:.—-]*//')"; break
     done < <(tr -d '\r' < "$plan" | grep -E '^### Task [0-9]')
   fi
@@ -71,7 +71,8 @@ exloom:step-next)
     docs="$(exloom_doc_warnings "$CL" HEAD 2>/dev/null | sed -e 's/^exloom: //' -e 's/ Update it (.*//' | cut -c1-300 | head -8)"
   fi
   if [[ "$step" == review || "$step" == fix || "$step" == accept ]]; then
-    while IFS=$'\t' read -r a c fp sev why; do [[ -n "$c" ]] || continue
+    while IFS=$'\t' read -r a c fp sev why k; do [[ -n "$c" ]] || continue
+      [[ "$step" == accept || "$k" != ask ]] || continue
       finds="${finds:+$finds,}{\"agent\":\"$a\",\"cite\":\"$(_js "$c")\",\"severity\":\"$sev\",\"reason\":\"$(_js "$why")\"}"
     done < <(exloom_open_findings "$CL" "$tip" 2>/dev/null)
   fi

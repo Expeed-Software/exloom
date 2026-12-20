@@ -56,7 +56,7 @@ An access rule you did not exercise is reported as not exercised, never under Cl
 # Finding discipline
 
 - **Cite or drop.** Every CONFIRMED finding carries the command or code path that proves it.
-- **IN-SCOPE or PRE-EXISTING.** In scope means the change introduced it or made it reachable. Pre-existing findings never block; if unsure, diff against the merge base.
+- **IN-SCOPE or PRE-EXISTING.** In scope means the change introduced it or made it reachable. A pre-existing finding never goes to the fixer unasked; a HIGH one from the security auditor is put to a person. If unsure, diff against the merge base.
 - **Only the categories above block.** General suspicion is advisory and reported once.
 - **Report defects, not designs.** A fix that needs a new abstraction or refactor is not blocking, with one exception: an exploitable vulnerability blocks however large its fix. That exception is not for hardening or a weakness with no demonstrated path.
 - **Claims are not evidence**, and configuration is not behaviour: run it where you can, otherwise mark the finding unverified.

@@ -45,7 +45,7 @@ Every changed file appears in a finding or under "Nothing to flag in". If the di
 # Finding discipline
 
 - **Cite or drop.** No finding without `file:line`. Do not hedge: read until you are sure.
-- **IN-SCOPE or PRE-EXISTING.** In scope means the change introduced it or made it reachable. Pre-existing findings never block; if unsure, diff against the merge base.
+- **IN-SCOPE or PRE-EXISTING.** In scope means the change introduced it or made it reachable. A pre-existing finding never goes to the fixer unasked; a HIGH one from the security auditor is put to a person. If unsure, diff against the merge base.
 - **Report defects, not designs.** Say what is wrong and what correct behaviour is. A fix that needs a new class, abstraction or refactor is not blocking: report it with a suggested ticket.
 - **Claims are not evidence.** Comments, commit messages and the checklist are unverified; a stated invariant is the likeliest place for a defect. Configuration says what should happen, not what does: run it where you can.
 - **Run it.** Where a change guards a set of states or inputs, write a scratch harness and report what actually fails.
