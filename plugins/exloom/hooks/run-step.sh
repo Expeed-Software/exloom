@@ -52,6 +52,7 @@ exloom:step-next)
     exloom_task_review "$CL" "$tip" 2>/dev/null && treview=true
     round="$(exloom_round_count "$CL" "$tip" 2>/dev/null)"; [[ "$round" =~ ^[0-9]+$ ]] || round=0
     reason="$(exloom_guarantees "$CL" "$tip" 2>/dev/null | awk -F'\t' '$2=="not met"{printf "%s%s", (n++?"; ":""), $3}')"
+    [[ "$step" == blocked && -n "${_EXLOOM_WHY:-}" ]] && reason="$_EXLOOM_WHY"
   fi
   if [[ "$step" == build && -n "$plan" && "$plan" != none && -f "$plan" ]]; then
     if [[ "$treview" == true ]]; then
@@ -71,7 +72,8 @@ exloom:step-next)
     docs="$(exloom_doc_warnings "$CL" HEAD 2>/dev/null | sed -e 's/^exloom: //' -e 's/ Update it (.*//' | cut -c1-300 | head -8)"
   fi
   if [[ "$step" == review || "$step" == fix || "$step" == accept ]]; then
-    while IFS=$'\t' read -r a c fp sev why; do [[ -n "$c" ]] || continue
+    while IFS=$'\t' read -r a c fp sev why k; do [[ -n "$c" ]] || continue
+      [[ "$step" == accept || "$k" != ask ]] || continue
       finds="${finds:+$finds,}{\"agent\":\"$a\",\"cite\":\"$(_js "$c")\",\"severity\":\"$sev\",\"reason\":\"$(_js "$why")\"}"
     done < <(exloom_open_findings "$CL" "$tip" 2>/dev/null)
   fi

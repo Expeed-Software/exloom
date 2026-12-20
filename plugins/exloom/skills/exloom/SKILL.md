@@ -42,7 +42,7 @@ Every question to the person is asked with AskUserQuestion, never as plain text,
 | `accept` | For each line of `exloom_open_findings "$CL" "$(exloom_review_tip)"` show the reviewer's reason and ask `Finding <cite> on branch <branch>?` (`Fix again`, `Accept: not a real problem`, `Accept: fix later, with a ticket`), up to four findings a call. On a ticket answer, add the ticket id to the ledger. |
 | `accept-unproved` | Say what the proof printed, then ask `Ship branch <branch> with no test proved to catch the change?` (`Yes`, `No`). |
 | `push` | Print `exloom_branch_summary "$B"`. Never push unasked. A pull request body ends with `exloom_pr_note "$B"`. Push, or `gh pr create --head <branch>`, as a command on its own. |
-| `blocked` | Show `exloom_guarantees "$CL" "$(exloom_review_tip)"` and ask. |
+| `blocked` | Lines `exloom_stray "$CL"` prints sit below the report, where nothing reads them: re-add each with `exloom_instruct`, delete them there, commit. Otherwise show `exloom_guarantees "$CL" "$(exloom_review_tip)"` and ask. |
 
 ## Every other step is a job
 
@@ -52,7 +52,7 @@ Every question to the person is asked with AskUserQuestion, never as plain text,
 F="$(exloom_job_start "$B")"; echo "folder: ${F:-this folder}"
 ```
 
-That prints the job's folder: a worktree beside the repository, with this folder back on the main line. Call the Workflow tool with `name: "exloom:run"` and `args: {"folder": "<F>"}`. With no folder printed, pass none: the job runs here, so start no other until it ends. Pass nothing else. What the person or the calling skill asked for beyond the spec (a file to update, rules for the plan) goes first, a line each, under `## Instructions` in the checklist, committed: the run does and reports each. Say the job has started and another feature can be started, then, with a person there, end your turn; never wait.
+That prints the job's folder: a worktree beside the repository, with this folder back on the main line. Call the Workflow tool with `name: "exloom:run"` and `args: {"folder": "<F>"}`. With no folder printed, pass none: the job runs here, so start no other until it ends. Pass nothing else. What the person or the calling skill asked for beyond the spec (a file to update, rules for the plan) goes first, a line each, with `exloom_instruct "$B" "<line>"`, committed: the run does and reports each. Say the job has started and another feature can be started, then, with a person there, end your turn; never wait.
 
 The run reports back with its `branch`, `folder` and a `status`:
 

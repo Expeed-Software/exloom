@@ -946,5 +946,75 @@ ok "...so its push goes through" "$(printf '{"tool_name":"Bash","tool_input":{"c
 git checkout -q main; git merge -q --ff-only chore/exloom-setup; git update-ref refs/remotes/origin/main HEAD; git checkout -q -b feat/after
 ok "once the options are on the main line every branch is gated" "$(exloom_gate_active && echo on || echo off)" "on"
 
+section "a serious fault found in old code is a person's call"
+repo pre1; choose quick-fix Yes; code src/a.txt; tests
+P1="$(printf 'HIGH\tPRE-EXISTING\tsrc/base.txt:1\tany key can be used as another\n')"
+verdict l1-reviewer APPROVED "$P1"
+ok "an approval that names a serious fault in old code is not the end" "$(next)" "accept"
+ok "...and the review does not stand until a person answers" "$(g G2)" "not met"
+ok "...and the fixer is not handed it unasked" "$(exloom_open_findings "$CL" "$(exloom_review_tip)" | cut -f6)" "ask"
+ok "...and the push is refused" "$(gate)" "2"
+ask "Finding src/base.txt:1 on branch $B?" "Accept: fix later, with a ticket"
+ok "a ticket answer lets the branch go on" "$(next) $(g G2)" "push accepted"
+exloom_render_report $B >/dev/null 2>&1
+ok "the checklist says a person accepted it" "$(grep -c '^| src/base.txt:1 | HIGH | l1-reviewer | accepted by a person |' "$CL")" "1"
+repo pre2; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED "$P1"
+ask "Finding src/base.txt:1 on branch $B?" "Fix again"
+ok "asked to fix it, the fixer gets it" "$(next) $(exloom_open_findings "$CL" "$(exloom_review_tip)" | cut -f6)" "fix fix"
+R1="$(git rev-parse HEAD)"; code src/base.txt fixed; tests
+ok "the fix is verified" "$(next)" "review"
+verdict l1-reviewer APPROVED "$(printf 'HIGH\tADDRESSED\tsrc/base.txt:1\t\n')" --mode verify --from "$R1"
+ok "...and once addressed the branch is ready" "$(next) $(g G2)" "push met"
+exloom_render_report $B >/dev/null 2>&1
+ok "...and the checklist shows it fixed" "$(grep -c '^| src/base.txt:1 | HIGH | l1-reviewer | fixed |' "$CL")" "1"
+repo pre3; choose quick-fix Yes; code src/a.txt; tests
+verdict l1-reviewer APPROVED "$(printf 'MED\tPRE-EXISTING\tsrc/base.txt:1\tan old wart\nLOW\tPRE-EXISTING\tsrc/base.txt:2\tanother\n')"
+ok "a lesser fault in old code is noted and stops nothing" "$(next) $(g G2)" "push met"
+
+section "what a person asks along the way reaches the run"
+repo ins1; choose quick-fix Yes; code src/a.txt; exloom_render_report $B >/dev/null 2>&1; commit report
+exloom_instruct $B "Fix the first thing"; exloom_instruct $B "- Encode the state"
+ok "each line lands under Instructions, above the generated report" "$(awk '/^## Instructions/{on=1;next} /^## |^<!-- exloom:report/{on=0} on&&NF' "$CL" | tr '\n' '|')" "- Fix the first thing|- Encode the state|"
+ok "...with nothing left below the report" "$(exloom_stray "$CL" | grep -c .)" "0"
+ok "an empty instruction is refused" "$(exloom_instruct $B '  ' >/dev/null 2>&1; echo $?)" "1"
+commit asked; run_started "$X/workflows/run.js" i1
+ok "the run is given both" "$(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- Encode the state')" "1"
+printf -- '- typed at the end\n' >> "$CL"; commit stray
+ok "a line typed below the report stops the branch" "$(next)" "blocked"
+ok "...and it is named" "$(exloom_stray "$CL")" "- typed at the end"
+ok "...and the run says why" "$(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'below its generated report')" "1"
+sed -i '$d' "$CL"; commit tidy
+ok "taken out, the branch moves on" "$(next)" "tests"
+printf '\n## Rulings\n\n- a note\n' >> "$CL"; commit note
+ok "a section of its own below the report is not stray text" "$(next)" "tests"
+repo ins2; exloom_instruct $B "Only this"
+ok "with no report yet the section is made" "$(tail -3 "$CL" | tr '\n' '|')" "## Instructions||- Only this|"
+
+section "a run is found whatever folder the session sits in"
+job_at() {   # job_at <run dir> <agent id> <folder>: Claude Code reports a run of the shipped script for that folder
+  mkdir -p "$1"; : > "$1/agent-$2.jsonl"
+  python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Workflow","tool_input":{"name":"exloom:run","script":open(sys.argv[1],encoding="utf-8").read(),"args":{"folder":sys.argv[3]}},"tool_response":{"runId":"wf_1","transcriptDir":sys.argv[2]}}))' "$X/workflows/run.js" "$1" "$3"
+}
+far() {   # far <agent id>: the next step as its hook answers a session that sits outside every repository
+  ( cd / && printf '{"hook_event_name":"PreToolUse","tool_name":"StructuredOutput","agent_type":"exloom:step-next","agent_id":"%s","transcript_path":"%s","tool_input":{"step":"pending"}}' "$1" "$REG/sess.jsonl" | bash "$X/hooks/run-step.sh" )
+}
+repo far1; DESK="$PWD"; choose quick-fix Yes; code src/a.txt; J="$(exloom_job_start $B)"
+ok "the job has its own folder" "$([[ -n "$J" && -d "$J" ]] && echo yes || echo no)" "yes"
+rm -rf "$REG/sess"; RD="$REG/sess/subagents/workflows/wf_1"
+( cd / && job_at "$RD" f1 "$J" | bash "$X/hooks/run-registry.sh" )
+ok "a run started from outside the repository is noted in the job's repository" "$(grep -c "wf_1	$J" "$DESK/.git/exloom/runs")" "1"
+ok "...and its step is answered for the job's folder" "$(far f1 | f folder) $(far f1 | f step)" "$J tests"
+mkdir -p "$REG/sess/subagents/workflows/wf_2"; : > "$REG/sess/subagents/workflows/wf_2/agent-f2.jsonl"; printf '%s\n' "$DESK/.git" > "$REG/sess/subagents/workflows/wf_2/exloom-job"
+ok "a run folder the repository never noted earns nothing" "$(far f2 | grep -c .)" "0"
+ok "a run that stops answering says to reload" "$(grep -c 'run /reload-plugins, then /exloom' "$X/workflows/run.js")" "1"
+
+section "time away is not counted as work"
+repo tm1; code src/a.txt; T0="$(date -u +%s)"; ago() { date -u -d "@$(( T0 - $1 * 60 ))" +%Y-%m-%dT%H:%M:%SZ; }
+ok "work with no long gap shows no idle time" "$(exloom_branch_summary $B | grep -c idle)" "0"
+printf '{"agent":"l1-reviewer","key":"final","at":"%s"}\n' "$(ago 180)" >> "$V/dispatches.jsonl"
+ok "hours with nothing recorded are shown as idle, not as work" "$(exloom_branch_summary $B | grep -cE '^3 h [0-9]+ min \([0-9] min working, (2 h 59|3 h [0-9]+) min idle\)')" "1"
+printf '{"check":"person-choice","key":"quick-fix","answer":"Yes","branch":"x","asked":"%s","at":"%s"}\n' "$(ago 150)" "$(ago 30)" >> "$V/person-input.jsonl"
+ok "time a question was open is waiting, not idle" "$(exloom_branch_summary $B | grep -cE '^3 h [0-9]+ min \(1 h [0-9]+ min working, 2 h 0 min waiting for a person\)')" "1"
+
 echo "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]
