@@ -70,6 +70,10 @@ ok "then a person approves it" "$(next)" "spec-approval"
 ok "G1 is not met before the click" "$(g G1)" "not met"
 approve_spec docs/F-001-x.md
 ok "after the click the plan is next" "$(next)" "plan"
+xset test_command 'bash run-tests.sh && true'; commit repin
+ok "a command no person confirmed is asked about before the run starts on the plan" "$(next)" "test-command"
+xset test_command 'bash run-tests.sh'; commit unpin
+ok "...and with the base's command back the plan is next" "$(next)" "plan"
 ok "G1 is met by the click" "$(g G1)" "met"
 mkdir -p docs/plans; printf '# plan\n\n### Task 1\ndo it\n' > docs/plans/p.md
 sed -i 's#^\*\*Plan:\*\* none#**Plan:** docs/plans/p.md#' "$CL"; commit plan
@@ -646,6 +650,10 @@ repo qx1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit
 r="$(pre "Run the app once before review, on branch $B? It boots the server and calls the new route.")"
 ok "the dialog is refused" "$(printf '%s' "$r" | tail -1)" "rc=2"
 ok "...and the refusal gives the exact wording" "$(printf '%s' "$r" | grep -c "exactly as written, with nothing after it: Run the app once before review, on branch $B?\$")" "1"
+xset test_command 'bash run-tests.sh && true'; commit repin
+r="$(pre "Pin test command \`test_command: 'bash run-tests.sh && true'\` for branch $B?")"
+ok "a pin question that shows anything but the command is refused, with the exact wording" "$(printf '%s' "$r" | tail -1)$(printf '%s' "$r" | grep -c "nothing after it: Pin test command \`bash run-tests.sh && true\` for branch $B?\$")" "rc=21"
+ok "...the exact one is let through, and another question that only starts alike is too" "$(pre "Pin test command \`bash run-tests.sh && true\` for branch $B?" | tail -1)$(pre "Pin the dependency versions?" | tail -1)$(pre "Pin test command \`npm test\` for branch feat/other?" | tail -1)" "rc=0rc=0rc=0"
 ask "Run the app once before review, on branch $B? It boots the server and calls the new route." "Skip it" >/dev/null 2>&1
 ok "...and a click on it is not recorded" "$(cat $V/person-input.jsonl 2>/dev/null | grep -c '"key":"smoke"')" "0"
 ok "the exact question is asked" "$(pre "Run the app once before review, on branch $B?" | tail -1)" "rc=0"

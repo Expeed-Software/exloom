@@ -50,7 +50,7 @@ py='import json,os,sys
 d=json.load(sys.stdin); qs=[q for q in os.environ["EXLOOM_QS"].split("\n") if q]; ti=d.get("tool_input") or {}
 ts=[x.get("question") for x in ti.get("questions") or [] if isinstance(x.get("question"),str)]
 ev=d.get("hook_event_name","")
-near=[q for t in ts if t not in qs for q in qs if t.startswith(q)]
+near=[q for t in ts if t not in qs for q in qs if t.startswith(q) or (q.count("`")>1 and t.startswith(q.split("`")[0]+"`") and t.endswith("`"+q.split("`")[-1]))]
 if near and ev=="PreToolUse": print("NearMiss\n"+"\n".join(near)); sys.exit(0)
 asked=[(x["question"],x["question"]) for x in ti.get("questions") or [] if x.get("question") in qs and not x.get("multiSelect")]
 if not asked: sys.exit(0)
@@ -59,7 +59,7 @@ r=d.get("tool_response"); r=r.get("answers") or {} if isinstance(r,dict) else {}
 print(ev)
 for q,t in asked: print(q+"\t"+str(r.get(t,"")))'
 jqf='($qs|split("\n")|map(select(length>0))) as $Q
-| [.tool_input.questions[]? | .question | select(type == "string") | . as $t | select(any($Q[]; . == $t) | not) | $Q[] | select(. as $q | $t | startswith($q))] as $n
+| [.tool_input.questions[]? | .question | select(type == "string") | . as $t | select(any($Q[]; . == $t) | not) | $Q[] | select(. as $q | $t | (startswith($q) or (($q|split("`")) as $p | ($p|length)>2 and startswith($p[0]+"`") and endswith("`"+$p[-1]))))] as $n
 | [.tool_input.questions[]? | select(((.multiSelect // false) | not) and (.question | type == "string")) | .question as $t | select(any($Q[]; . == $t)) | {t: $t, q: $t}] as $a
 | if .hook_event_name=="PreToolUse" and ($n|length)>0 then "NearMiss", $n[]
   elif ($a|length)==0 then empty else
