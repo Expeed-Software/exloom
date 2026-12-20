@@ -43,7 +43,8 @@ Three things follow from that:
 
 - **A step cannot be skipped by persuasion.** The script decides what runs next, from the records, not from what an agent says it did.
 - **Nobody marks their own work.** The agent that builds does not review; a reviewer returns a verdict and a hook records it; the test result is the command's exit code, not a sentence.
-- **It can run with nobody there.** Since the order is code, the run needs a person only for a decision, and stops with a clear line when it reaches one.
+- **A person is needed twice, not throughout.** At the start: the questions and the spec approval. At the end: any decision still open. In between the run never asks. It does all the work it can first (the other reviewers, the fixes, the proof, the rest of the plan), then ends either ready to push or with every open decision together, so the developer can leave it running.
+- **Only the run does the run's work.** A session that tries to start the builder, planner, fixer or a code reviewer by hand is refused and told to put what it wants under `## Instructions` in the checklist and run `/exloom`. A review started by hand would be paid for and never counted.
 
 ## What it does
 
@@ -53,7 +54,7 @@ On a feature branch, `/exloom` asks the person its few questions, then runs each
 2. **Plan** — a step-by-step plan someone other than its author can execute.
 3. **Build** — one task at a time, one commit each.
 4. **Tests** — the pinned test command runs on the committed code, before the review. A repository can also switch on the proof (the tests are rerun without the change to show they catch it) and a smoke test (the real thing is run once); both are off unless asked for.
-5. **Review** — the whole branch is reviewed once against the code and the spec; a fixer agent fixes only what is reported, and after three fix rounds a person decides what is left.
+5. **Review** — the whole branch is reviewed once against the code and the spec; a fixer agent fixes only what is reported, and after three fix rounds a person decides what is left, once everything else is done. A security reviewer's medium finding is fixed like a high one, and a finding where one tenant or user reaches another's data is never treated as minor.
 6. **Push** — allowed once three guarantees hold.
 
 The steps are guidance a model follows. The last one is enforced: when a repository opts in, the Claude Code harness, not the model, refuses the push until a person approved the spec, the final code was reviewed, and the tests pass. Each is read from a recorded event, so a reviewer, a lead or the next developer can see what was asked for, what was built and what a person accepted, without taking the author's word for it.
@@ -127,7 +128,7 @@ Once the spec is approved, the rest is a job, and a job has its own folder: a gi
 `proof.enabled` and `smoke_test` in `.exloom.yml` switch them on. A branch can switch one on for itself; it cannot switch off one its base has.
 
 - **The proof is an experiment.** `prove-change-is-tested.sh` runs your tests at the base commit, then at the base with your tests added, then with change and tests together. If your tests pass without your change, they do not test it. The report says `n of m criteria proved`; tests that cannot even load without the change prove nothing and count as zero. It blocks only a risky change with nothing proved, until a person accepts that by click.
-- **The smoke test** runs once, before the review: the command and what it printed, recorded by `record-smoke.sh`. Nothing is committed for it, so it cannot reopen a review.
+- **The smoke test** runs once, before the review: the command and what it printed, recorded by `record-smoke.sh`. Nothing is committed for it, so it cannot reopen a review. If it fails the cause is fixed and it runs again, three times at most; a run that still fails is shown in the report and holds nothing up.
 
 ### What the reviewers can and cannot do
 
@@ -284,7 +285,7 @@ Every loop is bounded:
 - **11 agents** — `l1-reviewer` once over the branch, and per plan task when the person asks for that; `adversarial-reviewer` and `security-auditor` once, when the risk calls for them; `spec-reviewer`, which reads a finished spec against the code and never gates anything; `planner`, `builder` and `fixer`, which write the plan, build one task and apply the smallest fix for findings they are given; `step-next`, `step-tests`, `step-commit` and `step-end`, placeholders whose answers a hook fills in by running the real check. No reviewer can edit a file or create a worktree, and none records its own verdict: it returns it, and a hook writes the record.
 - **1 scripted run** — `workflows/run.js`, started by `/exloom` as `exloom:run`. It holds the order of the steps after the spec is approved.
 - **6 scripts** — `config.sh` (the one writer of `.exloom.yml`), `record-tests.sh` (the pinned test command on the committed code), `prove-change-is-tested.sh` (narrowed to the tests the diff touches, falling back to the whole suite when that command will not run), `record-smoke.sh`, `lint-spec.sh` (gapless refs, a criterion under every requirement, no placeholders), and `record-verdict.sh`, which a reviewer calls to record its own verdict — nothing else may.
-- **8 hook scripts**, 9 registrations — record a person's click, record a reviewer's verdict on real dispatch, log each dispatch, deny writing a record by hand, refuse to resume a reviewer rather than dispatch a fresh one, refuse a worktree from a reviewer, block the push until the three guarantees hold, announce the flow at session start in a repository with the gate on.
+- **9 hook scripts**, 10 registrations — record a person's click, fill in and record each step of the run (the next step, a test run, a reviewer's verdict), register a run, place a job's agents in its folder, deny writing a record by hand, refuse to message an agent of a run or start one by hand, keep a reviewer's shell read-only, block the push until the three guarantees hold, announce the flow at session start in a repository with the gate on.
 - **2 templates** — the head of the review checklist, and the spec format.
 
 ## Honest scope

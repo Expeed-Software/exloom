@@ -50,14 +50,17 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `plan` | a multi-task change needs one | the run's `planner` follows `exloom:planning-for-handoff`; a hook records the plan's path |
 | `build` | tasks remain | the run's `builder`, one task and one commit at a time; a hook marks the task done |
 | `tests` | the pinned test command has not passed on this code | a hook runs `scripts/record-tests.sh`; on a failure the builder fixes the cause, three times at most |
-| `smoke` | the person chose the smoke test, and it has not passed on this code | `/smoke-test`, once the tests pass and before the review |
+| `smoke` | the person chose the smoke test, and it has not run on this code | `/smoke-test`, once the tests pass and before the review. A failure is fixed and tried again, three times at most; after that it is reported, not a stop |
 | `review` | a required reviewer has not covered this code | the run dispatches L1, then the others with L1's findings. Each returns its verdict and a hook records it |
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim, then the same reviewer in verify mode |
-| `accept` | findings are still open after three fix rounds | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket |
+| `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket |
 | `proof` | the proof is switched on, and a risky change has no proof run on this code | `scripts/prove-change-is-tested.sh` |
 | `accept-unproved` | the proof is switched on, the change is risky, and no test is proved to catch it | one click: ship it anyway, or add a test |
+| `leftover` | the tests ran with an untracked file the builder called generated, and no person has left it out | one click per path, bound to its contents: leave it out of git, or commit or delete it |
 | `push` | the three guarantees hold | the gate lets it through |
-| `blocked` | the gate cannot name a next step | read what it printed |
+| `blocked` | a plan task could not be built (the rest is), or the gate cannot name a next step | read the reason it gives |
+
+Work comes before questions: `accept`, `accept-unproved` and `leftover` are reached only when no review, fix, proof or task is still owed, so a person is asked everything at once, at the end.
 
 Tests run **before** the review and commit no code, so nothing that happens after a review can reopen it. The same holds for the smoke test, which runs when the person chose it at the start, and for the proof, which is off unless the repository sets `proof.enabled`.
 

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# exloom — PreToolUse(SendMessage). A reviewer, and any agent of a run, is dispatched and never
-# messaged: a message carries the session's framing into the verdict. Refuses with exit 2.
+# exloom — PreToolUse(SendMessage|Agent|Task). An agent of a run is never messaged, and never started by a
+# session: the run starts its own with no tool call, and only what it starts is recorded. Refuses with exit 2.
 set -u
 IN=""
 if [[ -p /dev/stdin || ! -t 0 ]]; then IFS= read -r -d '' IN || true; fi
+printf '%s' "$IN" | grep -Eq '"tool_name"[[:space:]]*:[[:space:]]*"(Agent|Task)"' && { printf '%s' "$IN" | grep -Eq '"subagent_type"[[:space:]]*:[[:space:]]*"exloom:(builder|planner|fixer|l1-reviewer|adversarial-reviewer|security-auditor|step-[a-z]+)"' || exit 0
+  echo "exloom: refusing to start this agent from a session: only exloom's run starts it, and nothing it does here is recorded. Put what you want done (findings from another review too) as lines under '## Instructions' in the branch's checklist, commit, and run /exloom." >&2; exit 2; }
 [[ "$IN" == *SendMessage* ]] || exit 0
 _DIR="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_DIR" == "${BASH_SOURCE[0]}" ]] && _DIR=.
 case "$_DIR" in /*|[A-Za-z]:*) ;; *) _DIR="$PWD/$_DIR" ;; esac
