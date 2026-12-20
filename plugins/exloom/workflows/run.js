@@ -184,7 +184,7 @@ for (let i = 0; i < 120; i++) {
     phase('Report')
     const c = await commit('Report')
     if (c && c.step && c.step !== 'push') { last = ''; continue }
-    const did = !n.instructions ? '' : unconfirmed ? `\nAsked along with the work:\n${n.instructions}\nNot confirmed from the branch, for the person to check:\n${unconfirmed}` : `\nAsked along with the work, and done:\n${n.instructions}`
+    const did = !n.instructions ? '' : `\nAsked along with the work:\n${n.instructions}` + (unconfirmed ? `\nNot confirmed from the branch, for the person to check:\n${unconfirmed}` : '')
     return { status: 'ready', step: 'push', branch: n.branch, folder, reason: '', summary: (c ? c.summary : '') + did, line: c ? c.status : '' }
   }
   return stop('stuck', n, `exloom:run has no rule for the step "${n.step}"`)

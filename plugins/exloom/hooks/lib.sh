@@ -1416,7 +1416,7 @@ exloom_render_report() {   # <branch>
   local branch="$1" file human tip risk spec v a kind sha at line log
   file=".claude/reviews/${branch}.md"; v="$(exloom_verdict_dir "$file")"
   mkdir -p "$(dirname "$file")" || return 1
-  if [[ -f "$file" ]]; then human="$(tr -d '\r' < "$file" | awk '/^<!-- exloom:report/{skip=1} !skip{print} /^<!-- \/exloom:report -->/{skip=0}')"
+  if [[ -f "$file" ]]; then human="$(tr -d '\r' < "$file" | awk '/^<!-- exloom:report/{skip=1} !skip && t && /^## /{t=0} !skip && t && NF && !h{print "\n## Instructions\n"; h=1} !skip{print} /^<!-- \/exloom:report -->/{skip=0; t=1}')"
   else human="$(cat "$EXLOOM_LIB_DIR/../templates/review-checklist.md")"; human="${human//<branch-name>/$branch}"; fi
   printf '%s\n' "$human" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$file"
   tip="$(exloom_review_tip)"; risk="$(exloom_risk "$tip" 2>/dev/null || echo 'unknown: no base branch found; set **Base branch:** above')"
