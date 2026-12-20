@@ -477,11 +477,12 @@ exloom_path_print() {   # <path>; fails unless every file under it is named plai
   [[ "$(printf '%s\n' "$l" | grep -c .)" -eq "$(printf '%s\n' "$h" | grep -c '^[0-9a-f]\{40\}$')" ]] || return 1
   printf '%s\n%s\n' "$l" "$h" | git hash-object --stdin
 }
-_exloom_left_ok() {   # the paths a person chose to leave out of git on the branch checked out here, still as they were
+_exloom_left_ok() {   # [all]: the paths a person left out of git on this branch, still as they were; with all, those proposed too
   local b p h; _exloom_head_fast; b="${_EXLOOM_BR:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null)}"
   _exloom_person_log ".claude/reviews/$b.md" "$(exloom_review_tip)" 0 \
     | sed -n 's/.*"key":"leave-out","answer":"leave","path":"\([^"]*\)","print":"\([0-9a-f]\{40\}\)".*/\1 \2/p' \
     | while read -r p h; do [[ "$(exloom_path_print "$p")" == "$h" ]] && printf '%s\n' "$p"; done
+  [[ -z "${1:-}" ]] || tr -d '\r' 2>/dev/null < ".claude/reviews/$b.verdicts/left-out.txt"
 }
 _exloom_dirty_lines() {
   git status --porcelain -- . ':(exclude).claude/reviews' 2>/dev/null \
@@ -490,7 +491,7 @@ _exloom_dirty_lines() {
 exloom_work_is_dirty() {
   local left ok l p
   left="$(_exloom_dirty_lines)"; [[ -n "$left" ]] || return 1
-  ok="$(_exloom_left_ok)"; [[ -n "$ok" ]] || return 0
+  ok="$(_exloom_left_ok all)"; [[ -n "$ok" ]] || return 0
   while IFS= read -r l; do
     p="${l#\?\? }"; p="${p%/}"
     [[ "$l" == '?? '* ]] && grep -qxF -- "$p" <<< "$ok" || return 0
@@ -920,7 +921,7 @@ _exloom_g1() {   # <checklist> <tip> <checklist content>
 }
 
 _exloom_g2() {   # <checklist> <tip>
-  local agent kind sha at st open fixable ans aat rounds lvl accepted=0 step="" why=""
+  local agent kind sha at st open fixable ans aat rounds lvl accepted=0 step="" ask="" why=""
   for agent in $(exloom_required_reviewers "$2"); do
     read -r kind sha at <<< "$(_exloom_last_verdict "$1" "$2" "$agent")"
     if [[ -z "$kind" ]]; then why="${why:+$why; }${agent} has not reviewed this branch"; step="${step:-review}"; continue; fi
@@ -946,14 +947,14 @@ _exloom_g2() {   # <checklist> <tip>
     fi
     why="${why:+$why; }${agent} left $(printf '%s\n' "$open" | grep -c .) finding(s) open: $(printf '%s\n' "$open" | cut -f2 | paste -sd' ' -)"
     fixable="$(printf '%s\n' "$open" | awk -F'\t' '$7!="ask"')"
-    if [[ -z "$fixable" ]]; then step="${step:-accept}"; continue; fi
+    if [[ -z "$fixable" ]]; then ask=accept; continue; fi
     if [[ "$agent" != l1-reviewer ]] && ! _exloom_same_code "$sha" "$2"; then step="${step:-review}"; continue; fi
     if ! _exloom_same_tree "$sha" "$2"; then step="${step:-review}"; continue; fi   # a fix in a document is still a fix to verify
     read -r ans aat <<< "$(_exloom_finding_answer "$1" "$2" "$(printf '%s\n' "$fixable" | head -1 | cut -f3)")"
     rounds="$(exloom_round_count "$1" "$2")"
-    if [[ "$ans" == fix && ! "$aat" < "$at" ]] || [[ "$rounds" -le "$(exloom_max_rounds)" ]]; then step="${step:-fix}"; else step="${step:-accept}"; fi
+    if [[ "$ans" == fix && ! "$aat" < "$at" ]] || [[ "$rounds" -le "$(exloom_max_rounds)" ]]; then step="${step:-fix}"; else ask=accept; fi
   done
-  if [[ -n "$why" ]]; then printf 'not met\t%s\t%s\n' "$why" "$step"; return 1; fi
+  if [[ -n "$why" ]]; then printf 'not met\t%s\t%s\n' "$why" "${step:-$ask}"; return 1; fi
   if [[ $accepted -eq 1 ]]; then printf 'accepted\ta person accepted each finding the review left open\t\n'
   else printf 'met\tthe review approved this code\t\n'; fi
 }
@@ -969,10 +970,10 @@ exloom_smoke_wanted() {   # <checklist> <tip>: the person's answer at the start,
   local a; a="$(_exloom_person_choice "$1" smoke "$2" 0)"
   [[ "$a" == "Run it" ]] || { [[ -z "$a" ]] && exloom_smoke_on "$2"; }
 }
-_exloom_smoke_done() {   # <checklist> <tip>: the last smoke run passed on this code
+_exloom_smoke_done() {   # <checklist> <tip>: the last smoke run was of this code; a failed one is reported, not run again
   local line sha; line="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
   sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
-  [[ -n "$sha" && "$line" == *'"exit":0,'* ]] && _exloom_same_code "$sha" "$2"
+  [[ -n "$sha" ]] && _exloom_same_code "$sha" "$2"
 }
 # What the review step dispatches: "<agent>\t<full|verify>\t<from>", one line per reviewer that has to read this code.
 exloom_review_plan() {   # <checklist> <tip>
@@ -993,7 +994,7 @@ exloom_review_plan() {   # <checklist> <tip>
   done
 }
 _exloom_g3() {   # <checklist> <tip>
-  local line sha ci res ans how="" accepted=0
+  local line sha ci res ans p how="" accepted=0
   if exloom_test_command_unconfirmed "$1" "$2" 0; then
     _exloom_headless_ok && _exloom_headless_record "$1" "$2" test-command "$(exloom_test_command_id "$2")" \
       || { printf 'not met\tno person confirmed the test command pinned on this branch\ttest-command\n'; return 1; }
@@ -1012,6 +1013,10 @@ _exloom_g3() {   # <checklist> <tip>
     [[ -n "$sha" ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\tthe pinned test command has not run on this code\ttests\n'; return 1; }
     [[ "$line" == *'"exit":0,'* ]] || { printf 'not met\tthe pinned test command failed at %s\ttests\n' "${sha:0:12}"; return 1; }
     how="the pinned test command passed at ${sha:0:12}"
+    for p in $(printf '%s' "$line" | sed -n 's/.*"left":"\([^"]*\)".*/\1/p'); do   # path:fingerprint of each untracked file the run had; a person's click on that content leaves it out
+      _exloom_person_log "$1" "$2" 0 | grep -qF "\"key\":\"leave-out\",\"answer\":\"leave\",\"path\":\"${p%%:*}\",\"print\":\"${p#*:}\"" && continue
+      printf 'not met\t%s with %s there, which is not in git and no person has left out\t%s\n' "$how" "${p%%:*}" "$([[ "$(exloom_path_print "${p%%:*}" 2>/dev/null)" == "${p#*:}" ]] && echo leftover || echo tests)"; return 1
+    done
   fi
   if exloom_proof_on "$2" && [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* ]]; then
     line="$(_exloom_proof_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
@@ -1099,10 +1104,7 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
   exloom_sync_receipts "$branch"
   [[ -f "$cl" ]] || { _EXLOOM_STEP=init; return 0; }
   git cat-file -e "HEAD:$cl" 2>/dev/null || { _EXLOOM_STEP=commit; return 0; }
-  if exloom_work_is_dirty; then
-    [[ -n "$(exloom_leftover "$branch")" ]] && _EXLOOM_STEP=leftover || _EXLOOM_STEP=commit-work
-    return 0
-  fi
+  exloom_work_is_dirty && { _EXLOOM_STEP=commit-work; return 0; }
   tip="$(exloom_review_tip)"
   if _exloom_headless_ok; then   # the stand-in may add its record; when it adds none, what was read stands
     hl="$(exloom_verdict_dir "$cl")/headless.jsonl"; [[ -f "$hl" ]] && h0="$(< "$hl")"
@@ -1132,10 +1134,10 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
        ${spec:+":(exclude)$spec"} ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { _EXLOOM_STEP=build; return 0; }
   [[ -n "$g" ]] || g="$(exloom_guarantees "$cl" "$tip")"
   _EXLOOM_G_VAL="$g"; _EXLOOM_G_KEY="$cl|$tip"
-  if ! printf '%s\n' "$g" | grep -q $'^G3\tnot met\t' && exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then _EXLOOM_STEP=smoke; return 0; fi
+  if ! printf '%s\n' "$g" | grep -q $'^G3\tnot met\t.*\ttests$' && exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then _EXLOOM_STEP=smoke; return 0; fi
   printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { _EXLOOM_STEP=push; return 0; }
   step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4=="tests"{print $4; exit}')"
-  [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$1=="G2" && $2=="not met"{print $4}')"
+  [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4 !~ /^(accept|leftover|test-command|spec-approval)/{print $4; exit}')"   # work before questions
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met"{print $4; exit}')"
   _EXLOOM_STEP="${step:-blocked}"
 }

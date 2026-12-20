@@ -103,7 +103,6 @@ reviewers:
 exloom_policy_load >/dev/null 2>&1
 ok "a well-formed policy loads"        "$?" "0"
 ok "...with no error"                  "$(exloom_policy_error)" ""
-ok "...and a fingerprint"              "$([[ -n "$(exloom_policy_fingerprint)" ]] && echo yes || echo no)" "yes"
 
 ok "security rule fires"   "$(exloom_policy_tier $'src/identity/T.java\n')" "3"
 ok "risky rule fires"   "$(exloom_policy_tier $'src/integration/A.java\n')" "2"

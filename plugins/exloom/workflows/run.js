@@ -36,7 +36,8 @@ const NOBODY = 'Nobody is there to answer a question: never ask one. '
 const folder = args && typeof args === 'object' && typeof args.folder === 'string' ? args.folder : ''
 const where = folder ? `\n\nThis job works in its own folder, ${folder}: a fresh checkout of the branch, where nothing is installed yet. Every command you run starts there. Install the project's dependencies before the first command that needs them.` : ''
 const work = (prompt, opts) => agent(prompt + where, opts)
-const next = () => agent('Return the structured output with step "pending".', { agentType: 'exloom:step-next', schema: NEXT, label: 'next step', effort: 'low' })
+const skipped = []
+const next = () => agent(`Return the structured output with step "pending" and task "${skipped.map(s => s.task).join(',')}".`, { agentType: 'exloom:step-next', schema: NEXT, label: 'next step', effort: 'low' })
 const tests = () => agent('Return the structured output with passed false.', { agentType: 'exloom:step-tests', schema: TESTS, label: 'tests', phase: 'Tests', effort: 'low' })
 const commit = (phase) => agent('Return the structured output with committed false.', { agentType: 'exloom:step-commit', schema: COMMIT, label: 'commit records', phase, effort: 'low' })
 const lines = (fs) => fs.map(f => `- ${f.cite}: ${f.reason}`).join('\n')
@@ -68,8 +69,11 @@ async function buildTask(n) {
     ? `Execute task ${n.task}${n.task_title ? ` (${n.task_title})` : ''} of the plan ${n.plan} on branch ${n.branch}. Spec: ${n.spec}.`
     : `Make the change that ${n.spec && n.spec !== 'none' ? `the spec ${n.spec} describes` : `the checklist .claude/reviews/${n.branch}.md describes`} on branch ${n.branch}, with its tests, and commit it.`
   const b = await work(`${what}${asked(n, 'The person also asked for this along with the work; do what belongs to this change:')}\nReturn task "${n.task}".`, { agentType: 'exloom:builder', schema: BUILT, label: n.task ? `task ${n.task}` : 'build', phase: 'Build' })
-  if (!b || b.status !== 'done') return stop('person', n, `task ${n.task || ''} is blocked: ${b ? b.note : 'the builder did not finish'}`)
-  if (!n.task || !n.task_review) return null
+  if (!b || b.status !== 'done') {
+    if (!n.task) return stop('person', n, `the build is blocked: ${b ? b.note : 'the builder did not finish'}`)
+    skipped.push({ task: n.task, note: b ? b.note : 'the builder did not finish' })
+  }
+  if (!b || b.status !== 'done' || !n.task || !n.task_review) return null
   let v = await work(`Review task ${n.task} of ${n.plan}. Diff: git diff ${n.head}..${b.commit}\n\nReturn head ${b.commit}, mode full, task "${n.task}".`,
     { agentType: 'exloom:l1-reviewer', schema: VERDICT, label: `l1-reviewer task ${n.task}`, phase: 'Review' })
   for (let round = 1; v && v.verdict === 'REJECTED' && round <= 2; round++) {
@@ -79,6 +83,7 @@ async function buildTask(n) {
     v = await work(`Verify fixes for task ${n.task} on branch ${n.branch}. Fix range: ${from}..HEAD\nPrevious findings:\n${lines(blocking(v))}\n\nReturn head as the commit git rev-parse HEAD prints, mode verify, from ${from}, task "${n.task}".`,
       { agentType: 'exloom:l1-reviewer', schema: VERDICT, label: `l1-reviewer task ${n.task} (verify)`, phase: 'Review' })
   }
+  if (!v || v.verdict === 'REJECTED') skipped.push({ task: n.task, note: `its review is not approved:\n${lines(blocking(v))}` })
   return null
 }
 
@@ -93,6 +98,7 @@ for (let i = 0; i < 120; i++) {
   repeats = key === last ? repeats + 1 : 0; last = key
   if (repeats >= 2) return stop('stuck', n, `the step "${n.step}" did not move the branch forward: ${n.reason}`)
   if (PERSON.includes(n.step)) return { ...stop('person', n), findings: n.findings || [] }
+  if (n.step === 'build' && !n.task && skipped.length) return stop('person', { ...n, step: 'blocked' }, `the rest of the plan is built, but not:\n${skipped.map(s => `- task ${s.task}: ${s.note}`).join('\n')}`)
 
   if (n.step === 'commit') { await commit('Report'); continue }
   if (n.step === 'commit-work') {
@@ -138,16 +144,13 @@ for (let i = 0; i < 120; i++) {
   }
   if (n.step === 'smoke') {
     phase('Tests')
-    if (++failedSmoke > 3) return stop('person', n, 'the smoke test still fails after three attempts')
-    await work(`Load the skill exloom:smoke-test with the Skill tool and follow it for branch ${n.branch} (spec ${n.spec}). The recorder is ${n.root}/scripts/record-smoke.sh. ${NOBODY}If the smoke test fails, fix the cause in the code, commit, and say so.`, { schema: DONE, label: 'smoke test', phase: 'Tests' })
+    if (++failedSmoke > 5) return stop('stuck', n, 'the smoke test could not be recorded')
+    await work(`Load the skill exloom:smoke-test with the Skill tool and follow it for branch ${n.branch} (spec ${n.spec}). The recorder is ${n.root}/scripts/record-smoke.sh. ${NOBODY}${failedSmoke <= 3 ? 'If the smoke test fails, fix the cause in the code, commit, and say so.' : 'It has failed three times: change no code, run it once more through the recorder, and leave the failed result recorded for the person.'}`, { schema: DONE, label: 'smoke test', phase: 'Tests' })
     last = ''
     continue
   }
-  if (n.step === 'proof') {
-    phase('Tests')
-    await work(`Run exactly: bash "${n.root}/scripts/prove-change-is-tested.sh"\nIt writes its own record. Change no file and commit nothing. Return status done with the result line it printed.`, { schema: DONE, label: 'proof', phase: 'Tests', effort: 'low' })
-    continue
-  }
+  const prove = () => work(`Run exactly: bash "${n.root}/scripts/prove-change-is-tested.sh"\nIt writes its own record. Change no file and commit nothing. Return status done with the result line it printed.`, { schema: DONE, label: 'proof', phase: 'Tests', effort: 'low' })
+  if (n.step === 'proof') { phase('Tests'); await prove(); continue }
   if (n.step === 'review') {
     if (n.docs && !docsTried) {
       docsTried = true
@@ -171,12 +174,14 @@ for (let i = 0; i < 120; i++) {
   if (n.step === 'fix') {
     phase('Fix')
     if (!n.findings.length) return stop('stuck', n, `a fix is needed but no open finding is recorded: ${n.reason}`)
-    if (fixedAt === n.head) return { ...stop('stuck', n, `the fixer changed nothing for a finding the reviewer still holds open. The fixer said:\n${fixerSaid}`), findings: n.findings }
+    // The proof still owed is run first, so the person is asked everything at once.
+    const decide = async (why) => { if (/no proof run/.test(n.reason)) await prove(); return { ...stop('person', { ...n, step: 'accept' }, `${why}\n${fixerSaid}`), findings: n.findings } }
+    if (fixedAt === n.head) return decide('the fixer changed nothing for a finding the reviewer still holds open. The fixer said:')
     fixedAt = n.head
     const fx = await work(`Fix these review findings on branch ${n.branch}, round ${n.round}. Findings, verbatim:\n${lines(n.findings)}\nRulings that allow more than a minimal fix:\nnone`,
       { agentType: 'exloom:fixer', schema: FIXED, label: `fix, round ${n.round}`, phase: 'Fix', ...(n.round >= 3 ? { model: 'opus' } : {}) })
     fixerSaid = String((fx && fx.note) || '').slice(0, 1500)
-    if (fx && fx.status === 'needs-decision') return { ...stop('person', { ...n, step: 'accept' }, `the fixer says a finding needs a decision, not a fix:\n${fixerSaid}`), findings: n.findings }
+    if (fx && fx.status === 'needs-decision') return decide('the fixer says a finding needs a decision, not a fix:')
     last = ''
     continue
   }
