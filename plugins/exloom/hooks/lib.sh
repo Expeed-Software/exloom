@@ -884,24 +884,25 @@ _exloom_finding_answer() {   # <checklist> <tip> <fingerprint>: prints "<answer>
 # Blocking findings a reviewer raised that it has not since marked addressed: "<agent>\t<cite>\t<fingerprint>\t<severity>\t<reason>\t<accepted 0|1>".
 # Read over the reviewer's whole history, so a later approval cannot drop one.
 _exloom_standing_findings() {   # <checklist> <tip> <agent>
-  local cite fp sev why ans
+  local cite fp sev why ans k
   _exloom_show "$2" "$(exloom_verdict_dir "$1")/$3.findings.jsonl" | awk '
     { c=$0; if (!sub(/.*"cite":"/,"",c)) next; sub(/".*/,"",c); f=$0; if (sub(/.*"fingerprint":"/,"",f)) sub(/".*/,"",f); else f=""
       if ($0 ~ /"scope":"ADDRESSED"/) { for (k in open) if (cof[k]==c) delete open[k]; next }
-      if ($0 ~ /"scope":"IN-SCOPE"/ && $0 !~ /"severity":"LOW"/) { k=c SUBSEP f; order[++n]=k; open[k]=$0; cof[k]=c } }
+      if (($0 ~ /"scope":"IN-SCOPE"/ && $0 !~ /"severity":"LOW"/) || ($0 ~ /"scope":"PRE-EXISTING"/ && $0 ~ /"severity":"HIGH"/)) { k=c SUBSEP f; order[++n]=k; open[k]=$0; cof[k]=c } }
     END { for (i=1;i<=n;i++) if ((order[i] in open) && !seen[order[i]]++) print open[order[i]] }' \
   | while IFS= read -r f; do
       cite="$(printf '%s' "$f" | sed -n 's/.*"cite":"\([^"]*\)".*/\1/p')"; fp="$(printf '%s' "$f" | sed -n 's/.*"fingerprint":"\([^"]*\)".*/\1/p')"
       sev="$(printf '%s' "$f" | sed -n 's/.*"severity":"\([A-Z]*\)".*/\1/p')"; why="$(printf '%s' "$f" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p')"
       read -r ans _ <<< "$(_exloom_finding_answer "$1" "$2" "${fp:-$cite}")"
-      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$3" "$cite" "${fp:-$cite}" "$sev" "$why" "$([[ "$ans" == accept || "$ans" == ticket ]] && echo 1 || echo 0)"
+      k=fix; [[ "$f" == *'"scope":"PRE-EXISTING"'* && "$ans" != fix ]] && k=ask   # old code is fixed here only when a person says so
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$3" "$cite" "${fp:-$cite}" "$sev" "$why" "$([[ "$ans" == accept || "$ans" == ticket ]] && echo 1 || echo 0)" "$k"
     done
 }
 
 # Findings still waiting for a fix or a person: "<agent>\t<cite>\t<fingerprint>\t<severity>\t<reason>".
 exloom_open_findings() {   # <checklist> <tip>
   local agent
-  for agent in $(exloom_required_reviewers "$2"); do _exloom_standing_findings "$1" "$2" "$agent"; done | awk -F'\t' -v OFS='\t' '$6==0 {print $1,$2,$3,$4,$5}'
+  for agent in $(exloom_required_reviewers "$2"); do _exloom_standing_findings "$1" "$2" "$agent"; done | awk -F'\t' -v OFS='\t' '$6==0 {print $1,$2,$3,$4,$5,$7}'
 }
 
 _exloom_g1() {   # <checklist> <tip> <checklist content>
@@ -919,7 +920,7 @@ _exloom_g1() {   # <checklist> <tip> <checklist content>
 }
 
 _exloom_g2() {   # <checklist> <tip>
-  local agent kind sha at st open ans aat rounds lvl accepted=0 step="" why=""
+  local agent kind sha at st open fixable ans aat rounds lvl accepted=0 step="" why=""
   for agent in $(exloom_required_reviewers "$2"); do
     read -r kind sha at <<< "$(_exloom_last_verdict "$1" "$2" "$agent")"
     if [[ -z "$kind" ]]; then why="${why:+$why; }${agent} has not reviewed this branch"; step="${step:-review}"; continue; fi
@@ -944,9 +945,11 @@ _exloom_g2() {   # <checklist> <tip>
       why="${why:+$why; }${agent} rejected ${sha:0:12} with no finding recorded"; step="${step:-review}"; continue
     fi
     why="${why:+$why; }${agent} left $(printf '%s\n' "$open" | grep -c .) finding(s) open: $(printf '%s\n' "$open" | cut -f2 | paste -sd' ' -)"
+    fixable="$(printf '%s\n' "$open" | awk -F'\t' '$7!="ask"')"
+    if [[ -z "$fixable" ]]; then step="${step:-accept}"; continue; fi
     if [[ "$agent" != l1-reviewer ]] && ! _exloom_same_code "$sha" "$2"; then step="${step:-review}"; continue; fi
     if ! _exloom_same_tree "$sha" "$2"; then step="${step:-review}"; continue; fi   # a fix in a document is still a fix to verify
-    read -r ans aat <<< "$(_exloom_finding_answer "$1" "$2" "$(printf '%s\n' "$open" | head -1 | cut -f3)")"
+    read -r ans aat <<< "$(_exloom_finding_answer "$1" "$2" "$(printf '%s\n' "$fixable" | head -1 | cut -f3)")"
     rounds="$(exloom_round_count "$1" "$2")"
     if [[ "$ans" == fix && ! "$aat" < "$at" ]] || [[ "$rounds" -le "$(exloom_max_rounds)" ]]; then step="${step:-fix}"; else step="${step:-accept}"; fi
   done
@@ -1090,12 +1093,16 @@ exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
 
 _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip and the guarantees it read for the caller
   local branch="$1" cl=".claude/reviews/$1.md" tip spec plan wtype fork progress g="" step hl h0=""
-  _EXLOOM_STEP=blocked; unset _EXLOOM_TIPC _EXLOOM_G_KEY
+  _EXLOOM_STEP=blocked; _EXLOOM_WHY=""; unset _EXLOOM_TIPC _EXLOOM_G_KEY
   exloom_is_protected_branch "$branch" && { _EXLOOM_STEP=branch; return 0; }
   [[ -n "$(exloom_legacy_options)" ]] && { _EXLOOM_STEP=setup; return 0; }
   exloom_sync_receipts "$branch"
   [[ -f "$cl" ]] || { _EXLOOM_STEP=init; return 0; }
   git cat-file -e "HEAD:$cl" 2>/dev/null || { _EXLOOM_STEP=commit; return 0; }
+  if [[ -n "$(exloom_stray "$cl")" ]]; then
+    _EXLOOM_WHY="the checklist has text below its generated report, where exloom reads nothing: add each line with exloom_instruct, delete it there, and commit"
+    return 0
+  fi
   if exloom_work_is_dirty; then
     [[ -n "$(exloom_leftover "$branch")" ]] && _EXLOOM_STEP=leftover || _EXLOOM_STEP=commit-work
     return 0
@@ -1191,17 +1198,21 @@ _exloom_worktree_of() { _exloom_worktrees | awk -F'\t' -v b="$1" '$2==b {print $
 # The folder of the job the calling agent belongs to. 0 when the agent is in a run started from the
 # shipped script (the folder is empty when that run works in the session's folder), else 1.
 exloom_agent_root() {   # <hook input>
-  local aid at f d r i=0
+  local aid at f d r c tp i=0
   [[ "$1" == *'"agent_id"'* ]] || return 1
   aid="$(exloom_json_field "$1" agent_id | tr -cd 'A-Za-z0-9_-')"; [[ -n "$aid" ]] || return 1
-  f="$(_exloom_runs_file)" || return 1
+  f="$(_exloom_runs_file)" || f=""
   at="$(exloom_json_field "$1" agent_type)"
+  # A run in another repository is listed there; the session's own run folders say where.
+  tp="$(exloom_json_field "$1" transcript_path | tr '\\' '/' | sed 's#//*#/#g')"; tp="${tp%.jsonl}/subagents/workflows"
+  [[ -n "$f" || -d "$tp" ]] || return 1
   while :; do
-    if [[ -f "$f" ]]; then
+    while IFS= read -r c; do
+      [[ -n "$c" && -f "$c" ]] || continue
       while IFS=$'\t' read -r d r; do
         [[ -n "$d" && -f "$d/agent-$aid.jsonl" ]] && { printf '%s' "${r%$'\r'}"; return 0; }
-      done < "$f"
-    fi
+      done < "$c"
+    done < <(printf '%s\n' "$f"; cat "$tp"/*/exloom-job 2>/dev/null | tr -d '\r' | sed 's#$#/exloom/runs#' | sort -u)
     # A run is noted as it starts, and its first agent can ask a moment sooner.
     [[ "$at" == exloom:step-next && $i -lt 6 ]] || return 1
     i=$((i+1)); sleep 0.5
@@ -1322,9 +1333,34 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with; nothing if 
   ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$EXLOOM_LIB_DIR/../.claude-plugin/plugin.json" 2>/dev/null | head -1)"
   printf 'Checked with exloom %s: %s.\nhttps://github.com/Expeed-Software/exloom\n' "$ver" "$(printf '%s\n' "$g" | awk -F'\t' '{printf "%s%s", (NR>1?"; ":""), $3}')"
 }
+# What a person asks for beyond the spec is one line under "## Instructions": the only place a run reads it from.
+exloom_instruct() {   # <branch> <text>
+  local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_instruct "$@"; return; }
+  local cl=".claude/reviews/$1.md" t tmp
+  [[ -f "$cl" ]] || { echo "exloom: no checklist for $1" >&2; return 1; }
+  t="$(printf '%s' "${2:-}" | tr '\r\n\t' '   ' | sed -e 's/^[[:space:]-]*//' -e 's/[[:space:]]*$//')"
+  [[ -n "$t" ]] || { echo "exloom: nothing to add" >&2; return 1; }
+  tmp="$(mktemp)" || return 1
+  tr -d '\r' < "$cl" | T="- $t" awk '
+    { L[++n]=$0 }
+    END { t=ENVIRON["T"]
+      for (i=1;i<=n;i++) if (L[i] ~ /^## Instructions[[:space:]]*$/) { s=i; break }
+      if (s) { e=n+1; for (i=s+1;i<=n;i++) if (L[i] ~ /^## |^<!-- exloom:report/) { e=i; break }
+        last=s; for (i=s+1;i<e;i++) if (L[i] ~ /[^[:space:]]/) last=i
+        for (i=1;i<=last;i++) print L[i]; if (last==s) print ""; print t; if (last+1>=e && e<=n) print ""
+        for (i=last+1;i<=n;i++) print L[i]
+      } else { m=n+1; for (i=1;i<=n;i++) if (L[i] ~ /^<!-- exloom:report/) { m=i; break }
+        last=m-1; while (last>0 && L[last] !~ /[^[:space:]]/) last--
+        for (i=1;i<=last;i++) print L[i]; print ""; print "## Instructions"; print ""; print t; if (m<=n) print ""
+        for (i=m;i<=n;i++) print L[i] } }' > "$tmp" && cat "$tmp" > "$cl"
+  rm -f "$tmp"
+}
+exloom_stray() {   # <checklist>: lines below the generated report and under no heading
+  tr -d '\r' < "$1" 2>/dev/null | awk '/^<!-- \/exloom:report -->/{on=1; next} /^<!-- exloom:report|^## /{on=0} on && NF'
+}
 exloom_branch_summary() {   # <branch> [end-time]
   local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_branch_summary "$@"; return; }
-  local cl=".claude/reviews/$1.md" v tip start end secs=0 wait dur="time not recorded" spec
+  local cl=".claude/reviews/$1.md" v tip start end secs=0 wait idle fork dur="time not recorded" spec
   v="$(exloom_verdict_dir "$cl")"; tip="$(exloom_review_tip)"
   start="$( { git log --diff-filter=A --format=%cI -- "$cl" 2>/dev/null | tail -1
              cat "$v"/dispatches.jsonl "$v"/*.json 2>/dev/null | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1/p'; } \
@@ -1335,7 +1371,22 @@ exloom_branch_summary() {   # <branch> [end-time]
     wait="$(sed -n 's/.*"asked":"\([0-9T:Z-]*\)".*"at":"\([0-9T:Z-]*\)".*/\1 \2/p' "$v/person-input.jsonl" 2>/dev/null | sort -u \
       | while read -r a z; do echo $(( $(date -u -d "$z" +%s 2>/dev/null || echo 0) - $(date -u -d "$a" +%s 2>/dev/null || echo 0) )); done \
       | awk '$1>0 {s+=$1} END {print s+0}')"
-    [[ "$wait" -gt 0 && "$wait" -le "$secs" ]] && dur="$dur ($(_exloom_minutes $(( (secs - wait) / 60 ))) working, $(_exloom_minutes $(( wait / 60 ))) waiting for a person)"
+    [[ "$wait" -le "$secs" ]] || wait=0
+    fork="$(exloom_fork_point HEAD 2>/dev/null || true)"
+    # An hour with nothing recorded and no question open is time nobody was working.
+    idle="$( { git log --format='%ct e' "${fork:+$fork..}HEAD" 2>/dev/null
+               cat "$v"/dispatches.jsonl "$v"/*.json "$v"/*.findings.jsonl 2>/dev/null | sed -n 's/.*"at":"\([0-9T:Z-]*\)".*/\1 e/p'
+               sed -n 's/.*"asked":"\([0-9T:Z-]*\)".*"at":"[0-9T:Z-]*".*/\1 a/p' "$v/person-input.jsonl" 2>/dev/null
+               sed -n 's/.*"asked":"[0-9T:Z-]*".*"at":"\([0-9T:Z-]*\)".*/\1 z/p' "$v/person-input.jsonl" 2>/dev/null
+               printf '%s e\n%s e\n' "$start" "$end"; } | awk '
+      function ep(s,  y,m,d) { if (s ~ /^[0-9]+$/) return s+0; y=substr(s,1,4)+0; m=substr(s,6,2)+0; d=substr(s,9,2)+0; if (m<=2) { y--; m+=12 }
+        return (365*y + int(y/4) - int(y/100) + int(y/400) + int((153*(m-3)+2)/5) + d - 719469)*86400 + substr(s,12,2)*3600 + substr(s,15,2)*60 + substr(s,18,2) }
+      NF==2 { print ep($1), $2 }' | sort -k1,1n -k2,2 | awk -v s0="$(date -u -d "$start" +%s 2>/dev/null)" -v s1="$(date -u -d "$end" +%s 2>/dev/null)" '
+      $1<s0 || $1>s1 { next } p!="" { g=$1-p; if (!(pk=="a" && $2=="z") && g>3600) idle+=g } { p=$1; pk=$2 } END { print idle+0 }')"
+    [[ "$idle" =~ ^[0-9]+$ && $(( wait + idle )) -le "$secs" ]] || idle=0
+    if [[ "$idle" -gt 0 ]]; then
+      dur="$dur ($(_exloom_minutes $(( (secs - wait - idle) / 60 ))) working, $([[ "$wait" -ge 60 ]] && printf '%s waiting for a person, ' "$(_exloom_minutes $(( wait / 60 )))")$(_exloom_minutes $(( idle / 60 ))) idle)"
+    elif [[ "$wait" -gt 0 ]]; then dur="$dur ($(_exloom_minutes $(( (secs - wait) / 60 ))) working, $(_exloom_minutes $(( wait / 60 ))) waiting for a person)"; fi
   fi
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$cl" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   printf '%s · %s review pass(es) · %s · %s\n' "$dur" "$(exloom_round_count "$cl" "$tip")" \
@@ -1361,10 +1412,10 @@ _exloom_review_text() {   # <checklist> <tip>
     rows+="$(_exloom_show "$2" "$v/$a.findings.jsonl" | ST="$(_exloom_standing_findings "$1" "$2" "$a")" awk -v a="$a" '
       function field(k,  s) { s=$0; if (!sub(".*\"" k "\":\"","",s)) return ""; sub(/".*/,"",s); return s }
       BEGIN { n=split(ENVIRON["ST"], L, "\n"); for (i=1;i<=n;i++) { split(L[i], F, "\t"); if (F[2]=="") continue; if (F[6]=="0") open[F[2]]=1; else acc[F[2]]=1 } }
-      { c=field("cite"); sc=field("scope"); if (c=="" || sc=="ADDRESSED") next
+      { c=field("cite"); sc=field("scope"); if (c=="") next; if (sc=="ADDRESSED") { adr[c]=1; next }
         if (!(c in sev)) order[++m]=c; sev[c]=field("severity"); why[c]=field("reason"); scope[c]=sc }
       END { for (i=1;i<=m;i++) { c=order[i]; r=why[c]; gsub(/\|/,"/",r); if (length(r)>220) r=substr(r,1,217) "..."
-        s=(c in open) ? "open" : (c in acc) ? "accepted by a person" : (scope[c]=="IN-SCOPE" && sev[c]!="LOW") ? "fixed" : "noted, not blocking"
+        s=(c in open) ? "open" : (c in acc) ? "accepted by a person" : ((scope[c]=="IN-SCOPE" && sev[c]!="LOW") || (c in adr)) ? "fixed" : "noted, not blocking"
         printf "| %s | %s | %s | %s | %s |\n", c, sev[c], a, s, r } }')"$'\n'
   done
   rows="$(printf '%s' "$rows" | grep . || true)"

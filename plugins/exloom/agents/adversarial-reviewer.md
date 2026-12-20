@@ -42,7 +42,7 @@ Flagging nothing is allowed, but name what you ran and traced.
 # Finding discipline
 
 - **Cite or drop.** Every blocking finding carries its `file:line` and the command that confirms it. Do not soften: grep, then state it plainly.
-- **IN-SCOPE or PRE-EXISTING.** In scope means the change introduced it or made it reachable. Pre-existing findings never block; if unsure, diff against the merge base.
+- **IN-SCOPE or PRE-EXISTING.** In scope means the change introduced it or made it reachable. A pre-existing finding never goes to the fixer unasked, and a HIGH one is put to a person; if unsure, diff against the merge base.
 - **Only the eight questions block.** General suspicion is non-blocking and reported once.
 - **Report defects, not designs.** A fix that needs a new class, abstraction or refactor is not blocking: report it with a suggested ticket.
 - **Claims are not evidence**, and configuration is not behaviour: run it where you can, otherwise mark the finding unverified and name the check that would settle it.

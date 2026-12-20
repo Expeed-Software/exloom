@@ -41,6 +41,7 @@ const tests = () => agent('Return the structured output with passed false.', { a
 const commit = (phase) => agent('Return the structured output with committed false.', { agentType: 'exloom:step-commit', schema: COMMIT, label: 'commit records', phase, effort: 'low' })
 const lines = (fs) => fs.map(f => `- ${f.cite}: ${f.reason}`).join('\n')
 const blocking = (v) => ((v && v.findings) || []).filter(f => f.scope === 'IN-SCOPE' && f.severity !== 'LOW')
+const RELOAD = "exloom's hooks did not answer for this run. If exloom was updated while this session was open, run /reload-plugins, then /exloom; otherwise run /exloom to see why"
 const stop = (status, n, reason) => ({ status, step: n ? n.step : '', branch: n ? n.branch : '', folder, reason: reason || (n && n.reason) || '' })
 
 function reviewPrompt(n, r, known) {
@@ -86,8 +87,8 @@ let docsTried = false, askedChecked = false
 let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, fixedAt = '', fixerSaid = ''
 for (let i = 0; i < 120; i++) {
   const n = await next()
-  if (n && folder && n.folder !== folder) return stop('stuck', n, `this run was started for the folder ${folder} but its steps are read from ${n.folder || 'the session folder'}; run /exloom again`)
-  if (!n || !n.step || n.step === 'pending') return stop('stuck', n, 'exloom could not read the next step; run /exloom to see why')
+  if (n && folder && n.folder !== folder) return stop('stuck', n, n.folder ? `this run was started for the folder ${folder} but its steps are read from ${n.folder}; run /exloom again` : RELOAD)
+  if (!n || !n.step || n.step === 'pending') return stop('stuck', n, RELOAD)
   const key = `${n.step}|${n.head}|${n.task || ''}|${n.round || 0}`
   repeats = key === last ? repeats + 1 : 0; last = key
   if (repeats >= 2) return stop('stuck', n, `the step "${n.step}" did not move the branch forward: ${n.reason}`)
