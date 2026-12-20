@@ -8,10 +8,11 @@ The README's quick start is two commands. This page is what `/exloom` does under
 
 | Question | What the answer changes |
 |---|---|
-| **Quick fix?** | Yes skips the spec and the plan. The review and the tests are the same |
-| **Work type?** | **New feature**: the full flow below. **Bug fix**: `exloom:fixing-bugs` — reproduce it, commit the failing test with the fix; no spec, no plan. **Change to existing code**: a short change note instead of a spec; a plan only when there is more than one task |
-| **Review each task?** | No (recommended): one review of the whole branch. Yes: L1 also reviews each plan task as it lands |
-| **Smoke test?** | Run it: after the tests pass, the change is started and used once, and the result is recorded. Waive it: that step is skipped |
+| **Is this a quick fix?** | Yes skips the spec and the plan. The review and the tests are the same |
+| **What kind of work is this?** | **New feature**: the full flow below. **Bug fix**: `exloom:fixing-bugs` — reproduce it, commit the failing test with the fix; no spec, no plan. **Change to existing code**: a short change note instead of a spec; a plan only when there is more than one task |
+| **Review after each task, or once at the end?** | Once at the end (recommended): one review of the whole branch. After each task: L1 also reviews each plan task as it lands |
+| **Run the app once before review?** | Run it: after the tests pass, the change is started and used once, and the result is recorded. Skip it: that step is skipped |
+| **Build in its own folder?** | Its own folder: the job gets a worktree beside the repository, and another feature can start here meanwhile. This folder: one job at a time. `jobs_in_place` in `.exloom.yml` sets which is recommended |
 
 How deep the review goes is not a question. The **risk** is derived from the diff: a normal change gets L1; an API, route or deployment surface, or five or more files, adds the adversarial reviewer; auth, tenancy, secrets, crypto, a migration, a dependency or exloom's own settings adds the security auditor.
 

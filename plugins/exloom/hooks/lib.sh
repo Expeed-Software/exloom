@@ -450,6 +450,25 @@ exloom_hooks_are_crlf() {   # exloom_hooks_are_crlf [plugin-root]
 }
 
 
+# Keeps generated paths out of git on this machine (info/exclude, never .gitignore) and notes each beside the review records.
+# Only a path that is untracked and holds no tracked file is taken; anything else is passed over.
+exloom_leave_out() {   # <checklist> <paths, one per line>; the paths taken are left in _EXLOOM_LEFT
+  local v gc p n=0
+  _EXLOOM_LEFT=""
+  [[ -n "$2" ]] || return 0
+  v="$(exloom_verdict_dir "$1")"; gc="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+  while IFS= read -r p; do
+    p="${p%$'\r'}"; p="${p#./}"; p="${p%/}"
+    [[ "$p" =~ ^[A-Za-z0-9_@+][A-Za-z0-9_@+./-]*$ && "$p" != *..* && "$p" != .claude && "$p" != .claude/* && "$p" != .git && "$p" != .git/* ]] || continue
+    [[ -e "$p" && -z "$(git ls-files -- "$p" 2>/dev/null | head -1)" && -n "$(git ls-files --others --exclude-standard -- "$p" 2>/dev/null | head -1)" ]] || continue
+    (( ++n <= 30 )) || break
+    mkdir -p "$gc/info" "$v" 2>/dev/null || return 0
+    grep -qxF -- "/$p" "$gc/info/exclude" 2>/dev/null || printf '/%s\n' "$p" >> "$gc/info/exclude"
+    grep -qxF -- "$p" "$v/left-out.txt" 2>/dev/null || printf '%s\n' "$p" >> "$v/left-out.txt"
+    _EXLOOM_LEFT+="${_EXLOOM_LEFT:+ }$p"
+  done <<< "$2"
+  return 0
+}
 exloom_work_is_dirty() {
   local left
   left="$(git status --porcelain -- . ':(exclude).claude/reviews' 2>/dev/null \
@@ -1180,7 +1199,9 @@ exloom_job_start() {   # <branch>
   top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
   wt="$(_exloom_worktree_of "$b")"
   [[ -n "$wt" && "$wt" != "$top" ]] && { printf '%s\n' "$wt"; return 0; }
-  [[ "$(exloom_opt jobs_in_place HEAD 2>/dev/null)" == true ]] && return 0
+  c="$(_exloom_person_choice ".claude/reviews/$b.md" job-folder "$(exloom_review_tip)" 0)"   # the person's answer, else the repository's default
+  [[ "$c" == "This folder" ]] && return 0
+  [[ "$c" == "Its own folder" || "$(exloom_opt jobs_in_place HEAD 2>/dev/null)" != true ]] || return 0
   [[ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" == "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]] || return 0
   command -v jq >/dev/null 2>&1 || python3 -I -c '' >/dev/null 2>&1 || { echo "exloom: neither jq nor python3 is installed, so the job runs in this folder" >&2; return 0; }
   [[ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" == "$b" ]] || { echo "exloom: this folder is not on $b" >&2; return 1; }
@@ -1192,7 +1213,8 @@ exloom_job_start() {   # <branch>
     git add -- "${own[@]}" 2>/dev/null; git commit -q -m "chore(review): record the answers for $b" -- "${own[@]}" >/dev/null 2>&1
   fi
   step="$(exloom_next_step "$b" 2>/dev/null)"
-  case "$step" in setup|branch|init|commit|commit-work|spec|spec-review|design|spec-approval|test-command)
+  # commit-work is not in this list: the run commits what is work and sets aside what a tool generated, in this folder.
+  case "$step" in setup|branch|init|commit|spec|spec-review|design|spec-approval|test-command)
     echo "exloom: no job yet: the step \"$step\" comes first, in this conversation" >&2; return 1 ;;
   esac
   [[ -n "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]] && { echo "exloom: .claude/reviews holds uncommitted files of another branch, so the job runs in this folder" >&2; return 0; }
@@ -1351,6 +1373,8 @@ exloom_render_report() {   # <branch>
       "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')"
     else printf -- '- Smoke: none recorded\n'; fi
     printf -- '- Proof: %s\n\n' "$(_exloom_proved_count "$file" "$tip" "$spec")"
+    line="$(_exloom_show "$tip" "$v/left-out.txt" | sed 's/^/- `/; s/$/`/')"
+    [[ -z "$line" ]] || printf '### Left out of git\n\nGenerated on the machine that built this, named by the builder and kept out of every commit:\n\n%s\n\n' "$line"
     exloom_criteria_matrix "$file" "$tip" "$spec"
     printf '\n### Summary\n\n%s\n<!-- /exloom:report -->\n' "$(exloom_branch_summary "$branch")"
   } >> "$file"

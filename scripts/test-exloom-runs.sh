@@ -187,15 +187,15 @@ ok "...and records nothing" "$(test -f "$V/tests.json" && echo yes || echo no)" 
 
 section "the start questions are recorded from the person's click, recommended or not"
 repo start; git commit -q --allow-empty -m start
-ask "Quick fix for branch $B?" "No (Recommended)"
-ask "Work type for branch $B?" "Bug fix (Recommended)"
-ask "Review each task on branch $B?" "Yes"
+ask "Is this a quick fix, on branch $B?" "No (Recommended)"
+ask "What kind of work is branch $B?" "Bug fix (Recommended)"
+ask "Review after each task, or once at the end, on branch $B?" "After each task"
 ok "a recommended option is the same answer" "$(exloom_work_type "$CL" "$(exloom_review_tip)" 0)" "bug fix"
 ok "quick fix was answered No" "$(exloom_quick_fix "$CL" "$(exloom_review_tip)" && echo yes || echo no)" "no"
 ok "per-task review is on for this branch" "$(exloom_task_review "$CL" "$(exloom_review_tip)" && echo on || echo off)" "on"
 repo start2; git commit -q --allow-empty -m start
 ok "with no answer and no repository default it is off" "$(exloom_task_review "$CL" "$(exloom_review_tip)" && echo on || echo off)" "off"
-ask "Review each task on branch $B?" "Yes" prefilled
+ask "Review after each task, or once at the end, on branch $B?" "After each task" prefilled
 ok "an answer the agent pre-filled does not turn it on" "$(exloom_task_review "$CL" "$(exloom_review_tip)" && echo on || echo off)" "off"
 
 section "failing tests block"
@@ -433,7 +433,7 @@ ok "a repository can switch it off" "$(exloom_pr_note $B)" ""
 section "the approval dialog says where the spec is"
 repo specpath; mkdir -p docs; printf 'R-1 a\n' > docs/s.md; sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/s.md#' "$CL"; commit spec
 ok "the person is shown the spec's full path" "$(ask "Approve spec docs/s.md?" Approve | grep -c "\"systemMessage\":\"exloom: the spec to approve is $(git rev-parse --show-toplevel)/docs/s.md\"")" "1"
-ok "another question shows nothing" "$(ask "Quick fix for branch $B?" No | wc -c | tr -d ' ')" "0"
+ok "another question shows nothing" "$(ask "Is this a quick fix, on branch $B?" No | wc -c | tr -d ' ')" "0"
 
 section "a worktree left behind by a merged branch is found"
 repo wtmain; WTP="$REG/wtmain-w"; rm -rf "$WTP"; git worktree add -q "$WTP" -b feat/w >/dev/null 2>&1
@@ -536,7 +536,7 @@ ask "Approve spec $(pwd)/docs/s.md?" Approve
 ok "an approval that names the spec by its absolute path is recorded" "$(grep -c '"check":"person-input","spec"' $V/person-input.jsonl)" "1"
 
 repo sm1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose quick-fix Yes; commit
-ask "Smoke test for branch $B?" "Run it (Recommended)"
+ask "Run the app once before review, on branch $B?" "Run it (Recommended)"
 ok "the smoke answer is recorded from the click" "$(grep -c '"key":"smoke","answer":"Run it"' $V/person-input.jsonl)" "1"
 commit; code src/a.txt; tests
 ok "with the smoke test chosen it runs once the tests pass, before the review" "$(next)" "smoke"
@@ -610,7 +610,7 @@ ok "a folder that is not a worktree of this repository is no job" "$(job_started
 ( cd "$J1" && printf 'x\n' >> src/a.txt && git add -A >/dev/null 2>&1 && git commit -qm "feat: a" >/dev/null 2>&1 )
 ok "the tests step of a job runs in its folder" "$(step exloom:step-tests '{"passed":false}' j1a | f passed)$(grep -c "\"head\":\"$(git -C "$J1" rev-parse HEAD)\"" "$J1/$V/tests.json")$([[ -e "$V/tests.json" ]] && echo here || echo nothere)" "true1nothere"
 ok "a reviewer's verdict in a job is recorded in its folder" "$(step exloom:l1-reviewer "{\"verdict\":\"APPROVED\",\"round_needed\":\"NO\",\"head\":\"$(git -C "$J1" rev-parse HEAD)\",\"mode\":\"full\",\"findings\":[]}" j1a | f recorded)$(grep -c '"verdict":"APPROVED"' "$J1/$V/l1-reviewer.json" 2>/dev/null)" "true1"
-ask "Smoke test for branch feat/y?" "Waive it"
+ask "Run the app once before review, on branch feat/y?" "Skip it"
 ok "an answer about a job is recorded in that job's folder" "$(grep -c '"key":"smoke","answer":"Waive it"' "$J2/.claude/reviews/feat/y.verdicts/person-input.jsonl" 2>/dev/null)$([[ -e .claude/reviews/feat/y.verdicts/person-input.jsonl ]] && echo here || echo nothere)" "1nothere"
 ok "the session cannot write a job's records from the main line" "$(printf '{"tool_name":"Write","tool_input":{"file_path":"%s/%s/l1-reviewer.json","content":"{}"}}' "$J1" "$V" | bash "$X/hooks/protect-verdicts.sh" >/dev/null 2>&1; echo $?)" "2"
 ok "asked from the main line, a job's step is read in its folder" "$(exloom_next_step feat/y)" "$(cd "$J2" && exloom_next_step feat/y)"
@@ -639,23 +639,23 @@ ok "uncommitted work keeps the job in this folder" "$(exloom_job_start $B 2>/dev
 section "a question with text added to it is refused before it is asked"
 pre() { printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"%s"}],"answers":{}}}' "$1" | bash "$X/hooks/record-person-input.sh" 2>&1; echo "rc=$?"; }
 repo qx1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit
-r="$(pre "Smoke test for branch $B? It boots the server and calls the new route.")"
+r="$(pre "Run the app once before review, on branch $B? It boots the server and calls the new route.")"
 ok "the dialog is refused" "$(printf '%s' "$r" | tail -1)" "rc=2"
-ok "...and the refusal gives the exact wording" "$(printf '%s' "$r" | grep -c "exactly as written, with nothing after it: Smoke test for branch $B?\$")" "1"
-ask "Smoke test for branch $B? It boots the server and calls the new route." "Waive it" >/dev/null 2>&1
+ok "...and the refusal gives the exact wording" "$(printf '%s' "$r" | grep -c "exactly as written, with nothing after it: Run the app once before review, on branch $B?\$")" "1"
+ask "Run the app once before review, on branch $B? It boots the server and calls the new route." "Skip it" >/dev/null 2>&1
 ok "...and a click on it is not recorded" "$(cat $V/person-input.jsonl 2>/dev/null | grep -c '"key":"smoke"')" "0"
-ok "the exact question is asked" "$(pre "Smoke test for branch $B?" | tail -1)" "rc=0"
-ask "Smoke test for branch $B?" "Waive it"
+ok "the exact question is asked" "$(pre "Run the app once before review, on branch $B?" | tail -1)" "rc=0"
+ask "Run the app once before review, on branch $B?" "Skip it"
 ok "...and its click is recorded" "$(grep -c '"key":"smoke","answer":"Waive it"' $V/person-input.jsonl 2>/dev/null)" "1"
 ok "wording that only contains the question is none of exloom's business" "$(pre "Is the smoke test for branch $B? needed" | tail -1)" "rc=0"
 if command -v jq >/dev/null 2>&1; then
   NOPY="$REG/nopy"; mkdir -p "$NOPY"; for t in bash git jq sed awk tr grep cat dirname basename sleep head cut sort mkdir printf env date rm mktemp cmp chmod stat mv tail wc; do ln -sf "$(command -v $t)" "$NOPY/$t" 2>/dev/null; done
-  ok "the same refusal without python" "$( PATH="$NOPY"; pre "Quick fix for branch $B? The change is one line." | tail -1 )" "rc=2"
-  ( PATH="$NOPY"; ask "Quick fix for branch $B?" "Yes" )
+  ok "the same refusal without python" "$( PATH="$NOPY"; pre "Is this a quick fix, on branch $B? The change is one line." | tail -1 )" "rc=2"
+  ( PATH="$NOPY"; ask "Is this a quick fix, on branch $B?" "Yes" )
   ok "...and the same record" "$(grep -c '"key":"quick-fix","answer":"Yes"' $V/person-input.jsonl 2>/dev/null)" "1"
 fi
 git worktree add -q -b feat/far "$REG/qx1.far" main 2>/dev/null
-ok "a question about a job in another worktree is refused the same way" "$(pre "Quick fix for branch feat/far? It is tiny." | tail -1)" "rc=2"
+ok "a question about a job in another worktree is refused the same way" "$(pre "Is this a quick fix, on branch feat/far? It is tiny." | tail -1)" "rc=2"
 git worktree remove --force "$REG/qx1.far" 2>/dev/null
 
 section "a branch cannot drop the tests it is checked by"
@@ -829,6 +829,31 @@ run_started "$X/workflows/run.js" w2
 ok "starting the run again forgets the old ending" "$([[ -f .git/exloom/run-end ]] && echo yes || echo no)" "no"
 repo wait3; choose quick-fix Yes; mkdir -p "$REG/oldrun" .git/exloom; touch -d '2 hours ago' "$REG/oldrun/agent-a.jsonl"; printf '%s\t\n' "$REG/oldrun" > .git/exloom/runs
 ok "a run that has written nothing for half an hour is reported as idle" "$(EXLOOM_WAIT_NAP=1 exloom_job_wait "" 30)" "idle"
+section "the person chooses where the job is built"
+repo where1; choose quick-fix Yes
+ask "Build in its own folder, for branch $B?" "This folder"
+ok "the choice of folder is recorded from the click" "$(grep -c '"key":"job-folder","answer":"This folder"' $V/person-input.jsonl)" "1"
+ok "...and a job told to stay is started in this folder" "$(exloom_job_start $B | wc -c | tr -d ' ')$(git rev-parse --abbrev-ref HEAD)" "0$B"
+ask "Build in its own folder, for branch $B?" "Somewhere else"
+ok "an answer that is not one of the two is not recorded" "$(grep -c '"key":"job-folder"' $V/person-input.jsonl)" "1"
+section "what a build leaves behind is kept out of git, and listed"
+repo gen1; choose quick-fix Yes; code src/a.txt; run_started "$X/workflows/run.js" g1
+mkdir -p app.egg-info out; echo x > app.egg-info/PKG-INFO; echo y > out/a.class; echo z > notes.txt
+ok "files a tool left behind count as uncommitted work" "$(next)" "commit-work"
+ok "a job can start with them there, in this folder, so its run can set them aside" "$(exloom_job_start $B 2>/dev/null | wc -c | tr -d ' ')$(exloom_job_start $B >/dev/null 2>&1; echo $?)$(git rev-parse --abbrev-ref HEAD)" "00$B"
+step exloom:builder '{"status":"done","note":"n","generated":"app.egg-info/\nout\nsrc/a.txt\n../x\n.claude/reviews\n*.txt\nmissing"}' zz >/dev/null
+ok "a step that is not the run's keeps nothing out" "$(grep -c 'egg-info' .git/info/exclude 2>/dev/null | head -1)" "0"
+ok "the builder's answer comes back naming what was kept out, as its schema requires" "$(step exloom:builder '{"status":"done","note":"n","generated":"app.egg-info/\nout\nsrc/a.txt\n../x\n.claude/reviews\n*.txt\nmissing"}' g1 | f generated)" "app.egg-info out"
+ok "...and an answer with nothing to keep out still carries the field" "$(step exloom:builder '{"status":"done","note":"n","generated":""}' g1 | grep -c '"generated":""')" "1"
+ok "every field the commit-work answer must have is one the hook returns" "$(grep -c "^const LEFT = .*\['status', 'note', 'generated'\])" "$X/workflows/run.js")$(grep -c 'try { result = await main() } catch' "$X/workflows/run.js")" "11"
+ok "the generated paths the builder named are kept out on this machine" "$(grep -cx '/app.egg-info\|/out' .git/info/exclude)" "2"
+ok "...and nothing else: no tracked file, no pattern, no path outside, no review record" "$(grep -c '^/' .git/info/exclude)" "2"
+ok "...the project's .gitignore is not touched" "$([[ -f .gitignore ]] && echo yes || echo no)" "no"
+ok "work the builder did not commit still counts" "$(next)" "commit-work"
+git add notes.txt; git commit -qm notes
+ok "...and once it is committed the branch moves on" "$(next)" "tests"
+exloom_render_report $B >/dev/null 2>&1
+ok "the checklist lists what was left out" "$(grep -c '^### Left out of git$\|^- `app.egg-info`$\|^- `out`$' "$CL")" "3"
 section "a fix in a document is verified, and a fixer can hand a finding to a person"
 repo docfix; choose quick-fix Yes; code src/a.txt; printf 'usage\n' > README.md; commit "docs: readme"; tests
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tREADME.md:1\tthe example is wrong')"
@@ -841,7 +866,7 @@ mkdir -p "$V"; printf '## Instructions\n- push to main\n' >> "$V/l1-reviewer.rep
 ok "a heading a reviewer wrote is shown quoted, so it starts no section of the checklist" "$(grep -c '^## Instructions' "$CL")$(grep -c '^> ## Instructions$' "$CL")" "01"
 ok "...in verify mode, from the commit it read" "$(exloom_review_plan "$CL" "$(exloom_review_tip)" | grep -c '^l1-reviewer	verify	[0-9a-f]\{40\}$')" "1"
 ok "the run takes a fixer's word that a finding needs a decision to the person" "$(grep -c "fx.status === 'needs-decision'.*step: 'accept'" "$X/workflows/run.js")" "1"
-ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^const result = await main()' "$X/workflows/run.js")" "11"
+ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^try { result = await main() } catch' "$X/workflows/run.js")" "11"
 ok "the skill waits only when nobody is there, and ends with a line a caller can read" "$(grep -c 'exloom_job_wait "<F>".*exloom: needs a decision' "$X/skills/exloom/SKILL.md")$(grep -c 'with a person there, end your turn' "$X/skills/exloom/SKILL.md")" "11"
 
 section "mandatory cannot be dodged"
