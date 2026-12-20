@@ -885,10 +885,10 @@ _exloom_finding_answer() {   # <checklist> <tip> <fingerprint>: prints "<answer>
 # Read over the reviewer's whole history, so a later approval cannot drop one.
 _exloom_standing_findings() {   # <checklist> <tip> <agent>
   local cite fp sev why ans k
-  _exloom_show "$2" "$(exloom_verdict_dir "$1")/$3.findings.jsonl" | awk '
+  _exloom_show "$2" "$(exloom_verdict_dir "$1")/$3.findings.jsonl" | awk -v a="$3" '
     { c=$0; if (!sub(/.*"cite":"/,"",c)) next; sub(/".*/,"",c); f=$0; if (sub(/.*"fingerprint":"/,"",f)) sub(/".*/,"",f); else f=""
       if ($0 ~ /"scope":"ADDRESSED"/) { for (k in open) if (cof[k]==c) delete open[k]; next }
-      if (($0 ~ /"scope":"IN-SCOPE"/ && $0 !~ /"severity":"LOW"/) || ($0 ~ /"scope":"PRE-EXISTING"/ && $0 ~ /"severity":"HIGH"/)) { k=c SUBSEP f; order[++n]=k; open[k]=$0; cof[k]=c } }
+      if (($0 ~ /"scope":"IN-SCOPE"/ && $0 !~ /"severity":"LOW"/) || (a=="security-auditor" && $0 ~ /"scope":"PRE-EXISTING"/ && $0 ~ /"severity":"HIGH"/)) { k=c SUBSEP f; order[++n]=k; open[k]=$0; cof[k]=c } }
     END { for (i=1;i<=n;i++) if ((order[i] in open) && !seen[order[i]]++) print open[order[i]] }' \
   | while IFS= read -r f; do
       cite="$(printf '%s' "$f" | sed -n 's/.*"cite":"\([^"]*\)".*/\1/p')"; fp="$(printf '%s' "$f" | sed -n 's/.*"fingerprint":"\([^"]*\)".*/\1/p')"
@@ -1093,16 +1093,12 @@ exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
 
 _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip and the guarantees it read for the caller
   local branch="$1" cl=".claude/reviews/$1.md" tip spec plan wtype fork progress g="" step hl h0=""
-  _EXLOOM_STEP=blocked; _EXLOOM_WHY=""; unset _EXLOOM_TIPC _EXLOOM_G_KEY
+  _EXLOOM_STEP=blocked; unset _EXLOOM_TIPC _EXLOOM_G_KEY
   exloom_is_protected_branch "$branch" && { _EXLOOM_STEP=branch; return 0; }
   [[ -n "$(exloom_legacy_options)" ]] && { _EXLOOM_STEP=setup; return 0; }
   exloom_sync_receipts "$branch"
   [[ -f "$cl" ]] || { _EXLOOM_STEP=init; return 0; }
   git cat-file -e "HEAD:$cl" 2>/dev/null || { _EXLOOM_STEP=commit; return 0; }
-  if [[ -n "$(exloom_stray "$cl")" ]]; then
-    _EXLOOM_WHY="the checklist has text below its generated report, where exloom reads nothing: add each line with exloom_instruct, delete it there, and commit"
-    return 0
-  fi
   if exloom_work_is_dirty; then
     [[ -n "$(exloom_leftover "$branch")" ]] && _EXLOOM_STEP=leftover || _EXLOOM_STEP=commit-work
     return 0
@@ -1341,29 +1337,7 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with; nothing if 
   ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$EXLOOM_LIB_DIR/../.claude-plugin/plugin.json" 2>/dev/null | head -1)"
   printf 'Checked with exloom %s: %s.\nhttps://github.com/Expeed-Software/exloom\n' "$ver" "$(printf '%s\n' "$g" | awk -F'\t' '{printf "%s%s", (NR>1?"; ":""), $3}')"
 }
-# What a person asks for beyond the spec is one line under "## Instructions": the only place a run reads it from.
-exloom_instruct() {   # <branch> <text>
-  local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_instruct "$@"; return; }
-  local cl=".claude/reviews/$1.md" t tmp
-  [[ "$1" != *.verdicts* && "$1" != *..* ]] && git show-ref --verify -q "refs/heads/$1" 2>/dev/null || { echo "exloom: $1 is not a branch here" >&2; return 1; }
-  [[ -f "$cl" ]] || { echo "exloom: no checklist for $1" >&2; return 1; }
-  t="$(printf '%s' "${2:-}" | tr '\r\n\t' '   ' | sed -e 's/^[[:space:]-]*//' -e 's/[[:space:]]*$//')"
-  [[ -n "$t" ]] || { echo "exloom: nothing to add" >&2; return 1; }
-  tmp="$(mktemp)" || return 1
-  tr -d '\r' < "$cl" | T="- $t" awk '
-    { L[++n]=$0 }
-    END { t=ENVIRON["T"]
-      for (i=1;i<=n;i++) if (L[i] ~ /^## Instructions[[:space:]]*$/) { s=i; break }
-      if (s) { e=n+1; for (i=s+1;i<=n;i++) if (L[i] ~ /^## |^<!-- exloom:report/) { e=i; break }
-        last=s; for (i=s+1;i<e;i++) if (L[i] ~ /[^[:space:]]/) last=i
-        for (i=1;i<=last;i++) print L[i]; if (last==s) print ""; print t; if (last+1>=e && e<=n) print ""
-        for (i=last+1;i<=n;i++) print L[i]
-      } else { m=n+1; for (i=1;i<=n;i++) if (L[i] ~ /^<!-- exloom:report/) { m=i; break }
-        last=m-1; while (last>0 && L[last] !~ /[^[:space:]]/) last--
-        for (i=1;i<=last;i++) print L[i]; print ""; print "## Instructions"; print ""; print t; if (m<=n) print ""
-        for (i=m;i<=n;i++) print L[i] } }' > "$tmp" && cat "$tmp" > "$cl"
-  rm -f "$tmp"
-}
+# A line added below the generated report, under no heading, is read as an instruction: it is not lost.
 exloom_stray() {   # <checklist>: lines below the generated report and under no heading
   tr -d '\r' < "$1" 2>/dev/null | awk '/^<!-- \/exloom:report -->/{on=1; next} /^<!-- exloom:report|^## /{on=0} on && NF'
 }
