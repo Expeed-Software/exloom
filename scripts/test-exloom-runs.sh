@@ -257,7 +257,7 @@ ask "Ship branch $B with no test proved to catch the change?" Yes
 ok "the person's yes is recorded as accepted" "$(g G3)" "accepted"
 ok "the branch can be pushed" "$(next)" "push"
 code src/AuthService.java again; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_APPLICABLE
-ok "one yes holds for the branch's later fixes too" "$(g G3)" "accepted"
+ok "a yes covers only the code it was given for: a later fix asks again" "$(g G3)" "not met"
 ok "the run fixes a listed finding in the code and never ticks it by hand" "$(grep -c 'Never edit .claude/reviews: a finding listed there is done once the code no longer has the problem' "$X/workflows/run.js")" "1"
 repo normalproof; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED; proof NOT_PROVED
 ok "on a normal change an unproved result does not block" "$(next)" "push"
