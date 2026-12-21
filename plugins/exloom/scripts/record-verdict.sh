@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Record a reviewer's verdict and findings, called by the reviewer itself.
+# Record a reviewer's verdict and findings. Only run-step.sh calls it, with what the reviewer returned.
 #
 # The hook that used to read reviewer reports had to infer two things it could
 # not see: which commit the reviewer read, and which dispatch its report
 # belonged to. It resolved both by correlating async events, and when that
 # failed it wrote a line into the wrong receipt. The reviewer knows both.
 #
-# protect-verdicts.sh permits this script only when the caller is a reviewer
-# subagent, so the authoring session still cannot write its own approval.
+# protect-verdicts.sh refuses it to every session and agent, so nobody
+# records a verdict by hand, their own approval included.
 #
 # What the reviewer states is checked, never taken: the head must be on this
 # branch, a verify range must match what this agent last reviewed, and an
