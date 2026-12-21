@@ -55,7 +55,7 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim, then the same reviewer in verify mode |
 | `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket |
 | `proof` | the proof is switched on, and a risky change has no proof run on this code | `scripts/prove-change-is-tested.sh` |
-| `accept-unproved` | the proof is switched on, the change is risky, and no test is proved to catch it | one click: ship it anyway, or add a test |
+| `accept-unproved` | the proof is switched on, the change is risky, and no test is proved to catch it | one click per branch: ship it anyway, or add a test |
 | `leftover` | the tests ran with an untracked file the builder called generated, and no person has left it out | one click per path, bound to its contents: leave it out of git, or commit or delete it |
 | `push` | the three guarantees hold | the gate lets it through |
 | `blocked` | a plan task could not be built (the rest is), or the gate cannot name a next step | read the reason it gives |

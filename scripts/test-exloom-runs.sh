@@ -256,6 +256,9 @@ ok "G3 is not met" "$(g G3)" "not met"
 ask "Ship branch $B with no test proved to catch the change?" Yes
 ok "the person's yes is recorded as accepted" "$(g G3)" "accepted"
 ok "the branch can be pushed" "$(next)" "push"
+code src/AuthService.java again; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_APPLICABLE
+ok "one yes holds for the branch's later fixes too" "$(g G3)" "accepted"
+ok "the run fixes a listed finding in the code and never ticks it by hand" "$(grep -c 'Never edit .claude/reviews: a finding listed there is done once the code no longer has the problem' "$X/workflows/run.js")" "1"
 repo normalproof; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED; proof NOT_PROVED
 ok "on a normal change an unproved result does not block" "$(next)" "push"
 
@@ -639,6 +642,9 @@ $B
 J5="$PWD"; git checkout -q main; git worktree add -q "$PWD.worktrees/feat-x" $B >/dev/null 2>&1
 ask "Approve spec docs/s.md?" "Approve"
 ok "an approval clicked on the main line is recorded in the job's folder" "$(grep -c '"check":"person-input","spec":' "$J5.worktrees/feat-x/$V/person-input.jsonl" 2>/dev/null)" "1"
+printf '{"check":"change-is-tested","result":"NOT_PROVED","base":"x","head":"%s","matrix":""}\n' "$(git -C "$J5.worktrees/feat-x" rev-parse HEAD)" >> "$J5.worktrees/feat-x/$V/proof.json"
+ask "Ship branch $B with no test proved to catch the change?" Yes
+ok "...and so is a yes to shipping it unproved" "$(grep -c '"key":"unproved"' "$J5.worktrees/feat-x/$V/person-input.jsonl" 2>/dev/null)" "1"
 repo job2; xset jobs_in_place true; commit "in place"
 ok "a repository that asks for it runs the job in this folder" "$(exloom_job_start $B)$(git rev-parse --abbrev-ref HEAD)" "$B"
 repo job3; printf 'wip\n' > src/wip.txt
@@ -646,6 +652,10 @@ ok "uncommitted work keeps the job in this folder" "$(exloom_job_start $B 2>/dev
 
 section "a question with text added to it is refused before it is asked"
 pre() { printf '{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"%s"}],"answers":{}}}' "$1" | bash "$X/hooks/record-person-input.sh" 2>&1; echo "rc=$?"; }
+repo own0; git checkout -q -b feat/y main
+r="$(pre "Run the app once before review, on branch feat/y?")"
+ok "a start question before the branch has a commit of its own is refused" "$(printf '%s' "$r" | tail -1)" "rc=2"
+ok "...and says to commit the checklist first" "$(printf '%s' "$r" | grep -c 'Commit the checklist first')" "1"
 repo qx1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit
 r="$(pre "Run the app once before review, on branch $B? It boots the server and calls the new route.")"
 ok "the dialog is refused" "$(printf '%s' "$r" | tail -1)" "rc=2"

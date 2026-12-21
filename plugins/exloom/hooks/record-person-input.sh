@@ -25,7 +25,7 @@ else
     echo "exloom: two branches name a spec at this path. Ask with the spec's absolute path: Approve spec <absolute path>?" >&2; exit 2
   fi
   while IFS=$'\t' read -r wt wb; do
-    [[ "$wt" != "$here" && ( "$IN" == *"branch ${wb}?"* || "$IN" == *"Approve spec "* ) ]] || continue
+    [[ "$wt" != "$here" && ( "$IN" == *"branch ${wb}"[?\ ]* || "$IN" == *"Approve spec "* ) ]] || continue
     printf '%s' "$IN" | bash "${BASH_SOURCE[0]}" "$wt" || { [[ $? -eq 2 ]] && exit 2; }
   done < <(_exloom_worktrees)
 fi
@@ -80,6 +80,7 @@ case "$ev" in
     exit 2 ;;
   PrefilledByAgent) rm -f "$PEND"; exit 0 ;;
   PreToolUse)
+    [[ -n "$(exloom_branch_identity HEAD)" ]] || { echo "exloom: $b has no commit of its own yet, so no answer could be kept for it. Commit the checklist first, then ask." >&2; exit 2; }
     mkdir -p "$v" 2>/dev/null || exit 0
     { printf 'asked\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf '%s\n' "$out" | sed 1d | cut -f1 | while IFS= read -r q; do
