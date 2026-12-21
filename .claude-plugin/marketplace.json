@@ -12,7 +12,7 @@
       "description": "Guided team development for Claude Code \u2014 brainstorm, spec, plan, build, review, prove and push, one step at a time from /exloom. Each step leaves evidence in the repo, and the push is blocked until it is there.",
       "source": "./plugins/exloom",
       "category": "development-workflow",
-      "version": "7.0.8"
+      "version": "7.0.9"
     },
     {
       "name": "exloom-qa",
