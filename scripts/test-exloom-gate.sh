@@ -3609,7 +3609,7 @@ printf 'v=$(bash src/calc.sh); [ -n "$v" ]  # still only non-empty\n' > tests/ca
 git add -A >/dev/null 2>&1; git commit -qm five >/dev/null 2>&1
 ok "an unfiltered command still reaches NOT_PROVED"                "$(prove "$B" >/dev/null; proofres)" "NOT_PROVED"
 
-section "a reviewer records its own verdict, and only a reviewer may"
+section "record-verdict.sh writes the verdict a reviewer returned"
 
 # The report-reading hook infers which commit a reviewer read and which dispatch
 # its report belongs to by correlating async events. The reviewer knows both.
@@ -3631,7 +3631,7 @@ printf 'a
 SRR="$(git rev-parse HEAD)"
 
 bash "$RV" --agent l1-reviewer --verdict APPROVED --head "$SRR" --round-needed NO >/dev/null 2>&1
-ok "the reviewer's own verdict is written"       "$(grep -c '"verdict":"APPROVED"' "$SRD/l1-reviewer.json")" "1"
+ok "the reviewer's verdict is written"           "$(grep -c '"verdict":"APPROVED"' "$SRD/l1-reviewer.json")" "1"
 ok "...marked as written by the reviewer"        "$(grep -c '"via":"reviewer"' "$SRD/l1-reviewer.json")" "1"
 git add -A >/dev/null 2>&1; git commit -qm receipt >/dev/null 2>&1
 g2chk "$SRC" 1 HEAD "$SRR" "test" 2>/dev/null

@@ -85,3 +85,14 @@ It runs **only the tests your diff touches**, which is why it takes seconds. Whe
 It is a report: `n of m criteria proved`, in the checklist and the summary. It holds a push only for a risky change with nothing proved, and then only until a person says to ship it.
 
 The **whole suite** is guarantee 3: `record-tests.sh` runs the pinned command on the committed code. A repository whose suite cannot run on a developer machine sets `ci` to `github` or `azure`, and branch protection carries it.
+
+## What it relies on in Claude Code
+
+exloom is tested on Claude Code 2.1.353. The run depends on parts of Claude Code that are not a documented contract, so a Claude Code update can stop it:
+
+- the Workflow tool, which runs `workflows/run.js`;
+- a `PreToolUse` hook on `StructuredOutput` replacing a step agent's answer through `updatedInput` (`hooks/run-step.sh`);
+- `agent_type` and `agent_id` in a hook's input, which say which agent is calling;
+- the transcript layout `<transcript>/subagents/workflows/`, with `wf_*` and `agent-*.jsonl` names, which tie an agent to its run.
+
+When one changes, every run stops with "exloom's hooks did not answer". Nothing is pushed or recorded wrongly; the run stops until exloom is updated for that Claude Code version.

@@ -42,7 +42,7 @@ const tests = () => agent('Return the structured output with passed false.', { a
 const commit = (phase) => agent('Return the structured output with committed false.', { agentType: 'exloom:step-commit', schema: COMMIT, label: 'commit records', phase, effort: 'low' })
 const lines = (fs) => fs.map(f => `- ${f.cite}: ${f.reason}`).join('\n')
 const blocking = (v) => ((v && v.findings) || []).filter(f => f.scope === 'IN-SCOPE' && f.severity !== 'LOW')
-const RELOAD = "exloom's hooks did not answer for this run. If exloom was updated while this session was open, run /reload-plugins, then /exloom; otherwise run /exloom to see why"
+const RELOAD = "exloom's hooks did not answer for this run. If exloom was updated while this session was open, run /reload-plugins, then /exloom; otherwise run /exloom to see why. exloom needs Claude Code 2.1.353 or later (claude --version)"
 const stop = (status, n, reason) => ({ status, step: n ? n.step : '', branch: n ? n.branch : '', folder, reason: reason || (n && n.reason) || '' })
 
 function reviewPrompt(n, r, known) {
@@ -89,7 +89,7 @@ async function buildTask(n) {
 
 async function main() {
 let docsTried = false, askedChecked = false, unconfirmed = ''
-let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, fixedAt = '', fixerSaid = ''
+let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = ''
 for (let i = 0; i < 120; i++) {
   const n = await next()
   if (n && folder && n.folder !== folder) return stop('stuck', n, n.folder ? `this run was started for the folder ${folder} but its steps are read from ${n.folder}; run /exloom again` : RELOAD)
@@ -165,10 +165,10 @@ for (let i = 0; i < 120; i++) {
     const rest = n.reviewers.filter(r => r.agent !== 'l1-reviewer')
     if (!l1 && !rest.length) return stop('stuck', n, `a review is needed but no reviewer has anything to read: ${n.reason}`)
     const first = l1 ? await review(n, l1, []) : null
-    if (l1 && !first) return stop('stuck', n, 'l1-reviewer did not return a verdict')
-    if (first && !first.recorded) return stop('stuck', n, `the l1-reviewer verdict was not recorded: ${first.note || ''}`)
+    if (l1 && !(first && first.recorded)) return stop('stuck', n, `no verdict was recorded for l1-reviewer: ${first ? first.note || '' : 'it did not return one'}`)
     const known = first ? blocking(first) : []
-    await parallel(rest.map(r => () => review(n, r, r.mode === 'full' ? known : [])))
+    const lost = (await parallel(rest.map(r => () => review(n, r, r.mode === 'full' ? known : [])))).map((v, i) => v && v.recorded ? '' : rest[i].agent).filter(Boolean)
+    if (lost.length) return stop('stuck', n, `no verdict was recorded for ${lost.join(', ')}`)
     continue
   }
   if (n.step === 'fix') {
@@ -188,7 +188,7 @@ for (let i = 0; i < 120; i++) {
   if (n.step === 'push') {
     phase('Report')
     const c = await commit('Report')
-    if (c && c.step && c.step !== 'push') { last = ''; continue }
+    if (c && c.step && c.step !== 'push') { if (++notPushed > 3) return stop('stuck', n, `after the records were committed the next step is still ${c.step}, not push`); last = ''; continue }
     const did = !n.instructions ? '' : `\nAsked along with the work:\n${n.instructions}` + (unconfirmed ? `\nNot confirmed from the branch, for the person to check:\n${unconfirmed}` : '')
     return { status: 'ready', step: 'push', branch: n.branch, folder, reason: '', summary: (c ? c.summary : '') + did, line: c ? c.status : '' }
   }
