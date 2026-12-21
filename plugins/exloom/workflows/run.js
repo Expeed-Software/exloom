@@ -59,7 +59,7 @@ const review = (n, r, known) => work(reviewPrompt(n, r, known), { agentType: `ex
 
 const asked = (n, lead) => n.instructions ? `\n${lead}\n${n.instructions}` : ''
 async function notDone(n) {
-  const c = await work(`The person asked for these along with the work on branch ${n.branch}:\n${n.instructions}\n\nFor each line say whether the branch does it, judged from git diff ${n.base}...HEAD and the files, never from a commit message. A line about how the work is done, which a diff cannot show, counts as done. Change nothing.`,
+  const c = await work(`The person asked for these along with the work on branch ${n.branch}:\n${n.instructions}\n\nFor each line say whether the branch does it, judged from git diff ${n.base}...HEAD and the code, never from a commit message or a checkbox under .claude/reviews. A line about how the work is done, which a diff cannot show, counts as done. Change nothing.`,
     { schema: ASKED, label: 'what the person asked for', phase: 'Build', effort: 'low' })
   return c && Array.isArray(c.items) ? c.items.filter(i => !i.done).map(i => `- ${i.instruction}${i.evidence ? ` (${i.evidence})` : ''}`).join('\n') : null
 }
@@ -123,7 +123,7 @@ for (let i = 0; i < 120; i++) {
     phase('Build')
     let open = await notDone(n)
     if (open) {
-      await work(`On branch ${n.branch} the person asked for these along with the work, and they are not done:\n${open}\nDo them and commit.\nReturn task "".`,
+      await work(`On branch ${n.branch} the person asked for these along with the work, and they are not done:\n${open}\nDo each one you can and commit. Never edit .claude/reviews: a finding listed there is done once the code no longer has the problem. Say in note which you could not do, and why.\nReturn task "".`,
         { agentType: 'exloom:builder', schema: BUILT, label: 'what the person asked for', phase: 'Build' })
       open = await notDone(n)
     }
