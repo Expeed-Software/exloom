@@ -1023,7 +1023,7 @@ _exloom_g3() {   # <checklist> <tip>
     [[ -n "$sha" && "$line" == *"\"base\":\"$(exloom_fork_point "$2" 2>/dev/null)\""* ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this risky change has no proof run on this code\tproof\n' "$how"; return 1; }
     case "$res" in
       PROVED|PROVED_BY_MUTATION|TESTS_ONLY|NOT_TESTABLE) ;;
-      *) _exloom_person_log "$1" "$2" 0 | grep -qF '"key":"unproved"' || { printf 'not met\t%s, but no test is proved to catch this risky change (%s)\taccept-unproved\n' "$how" "$res"; return 1; }
+      *) _exloom_person_log "$1" "$2" 0 | grep -F '"key":"unproved"' | grep -qF "\"answer\":\"$sha\"" || { printf 'not met\t%s, but no test is proved to catch this risky change (%s)\taccept-unproved\n' "$how" "$res"; return 1; }
          accepted=1; how="${how}; a person accepted that no test is proved to catch the change" ;;
     esac
   fi
