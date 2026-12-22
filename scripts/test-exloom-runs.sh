@@ -613,6 +613,9 @@ ok "...and after it passes the review follows" "$(next)" "review"
 repo sm2; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose quick-fix Yes; commit
 ask "Run the app once before review, on branch $B?" "Run it (Recommended)"; commit; mkdir -p tests; printf 'x\n' > tests/a.test.js; commit; tests
 ok "a change to tests alone has no app to run, so the smoke step does not apply" "$(next)" "review"
+ok "...and the pull request note does not say a person skipped it" "$(exloom_pr_note "$B" | grep -c 'Skipped by a person')" "0"
+git mv src/base.txt tests/base.test.js; commit move
+ok "code moved into a test's name still counts as removed code" "$(exloom_smoke_wanted "$CL" HEAD && echo yes)" "yes"
 code src/a.txt again; tests; bash "$X/scripts/record-smoke.sh" -- false >/dev/null 2>&1
 ok "a smoke run that failed on this code is reported, not run again, and holds nothing up" "$(next) $(exloom_render_report $B >/dev/null 2>&1; grep -c 'Smoke: .*exit 1' "$CL")" "review 1"
 repo sm2; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose quick-fix Yes; choose smoke "Waive it"; commit; code src/a.txt; tests

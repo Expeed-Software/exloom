@@ -770,7 +770,7 @@ _exloom_code_files() {   # <base> <tip> <changed files>: those that are neither 
 exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alone are normal; else the changed code, raised by the task
   local tip="$1" base files code cl spec t level=normal why=""
   base="${2:-$(exloom_fork_point "$tip" 2>/dev/null)}"; [[ -n "$base" ]] || return 1
-  files="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
+  files="$(git -c core.quotepath=false diff --no-renames --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   _exloom_settings_changed "$base" "$tip" || files="$(printf '%s\n' "$files" | grep -vxF '.exloom.yml')"
   code="$(_exloom_code_files "$base" "$tip" "$files")"
   _sec() { level="risky security"; why="${why:+$why; }$1"; }
@@ -935,7 +935,7 @@ _exloom_proof_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json"
 exloom_smoke_wanted() {   # <checklist> <tip>: unless the person chose to skip it, or the change has no app code to start
   local base
   [[ "$(_exloom_person_choice "$1" smoke "$2" 0)" != "Waive it" ]] && base="$(exloom_fork_point "$2" 2>/dev/null)" || return 1
-  [[ -z "$base" ]] || _exloom_code_files "$base" "$2" "$(git -c core.quotepath=false diff --no-ext-diff --name-only "$base" "$2" -- . ':(exclude).claude' 2>/dev/null)" >/dev/null
+  [[ -z "$base" ]] || _exloom_code_files "$base" "$2" "$(git -c core.quotepath=false diff --no-renames --no-ext-diff --no-textconv --name-only "$base" "$2" -- . ':(exclude).claude' 2>/dev/null)" >/dev/null
 }
 _exloom_smoke_done() {   # <checklist> <tip>: the last smoke run was of this code; a failed one is reported, not run again
   local line sha; line="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
@@ -1338,7 +1338,7 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
       [[ -z "$built" ]] || printf '\n### What was built\n\n%s\n' "$built"
       line="$(_exloom_show "$tip" "$v/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
       [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed -E 's/ *$//; s/(authorization[=: ]+)[^ ]+( +[^ "'"'"']+)?/\1***/Ig; s/(^| )-u[= ]*[^ ]+/\1-u ***/g; s/(^| )--user[= ]+[^ ]+/\1--user ***/g; s/(token|key|secret|passw[a-z]*|auth[a-z]*|bearer)([=: ]+)[^ ]+/\1\2***/Ig; s#://[^/@ ]*@#://***@#g')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
-      look="$( exloom_smoke_wanted "$cl" "$tip" || printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
+      look="$( [[ "$(_exloom_person_choice "$cl" smoke "$tip" 0)" != "Waive it" ]] || printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
         [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$( { _exloom_by "$log" "\"key\":\"unproved\",\"answer\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\""; _exloom_by "$log" '"key":"prove","answer":"Skip it"'; } | head -1 | sed 's/ on .*//')"
         for ag in $(exloom_required_reviewers "$tip"); do _exloom_standing_findings "$cl" "$tip" "$ag" | awk -F'\t' '$6==1'; done | while IFS=$'\t' read -r ag f fp _ why _; do
           printf -- '- **Accepted by a person:** `%s`: %s (%s). %s\n' "$f" "$why" "$ag" "$(printf '%s\n' "$log" | grep -F "\"finding\":\"$fp\"" | tail -1 | sed -n 's/.*"answer":"ticket".*"by":"\([^"]*\)".*/\1 chose to fix it later, with a ticket./p; s/.*"answer":"accept".*"by":"\([^"]*\)".*/\1 chose "not a real problem"./p')"
