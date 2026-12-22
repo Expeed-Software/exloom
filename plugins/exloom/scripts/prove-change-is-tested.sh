@@ -93,7 +93,7 @@ BASE="$(git rev-parse --verify --quiet "${BASE}^{commit}" 2>/dev/null || true)"
 
 # ---------- classify the diff ----------
 HEAD0="$(git rev-parse HEAD)"   # everything below reads this commit, never the folder
-CHANGED="$(git diff --no-ext-diff --no-textconv --name-only "$BASE" "$HEAD0" -- . 2>/dev/null)"
+CHANGED="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv --no-renames --name-only "$BASE" "$HEAD0" -- . 2>/dev/null)"
 CHANGED="$(printf '%s\n' "$CHANGED" | sed '/^$/d' | sort -u)"
 [[ -n "$CHANGED" ]] || { echo "no changes against ${BASE:0:12}" >&2; exit 2; }
 
