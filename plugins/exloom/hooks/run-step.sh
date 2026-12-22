@@ -76,7 +76,10 @@ exloom:step-next)
     done < <(exloom_open_findings "$CL" "$tip" 2>/dev/null)
   fi
   suite=false; [[ "$step" == review || "$step" == fix ]] && exloom_guarantees "$CL" "$tip" 2>/dev/null | grep -qE $'^G3\tnot met\t.*\ttests$' && suite=true
-  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds],\"suite\":$suite}"
+  proof=false; if [[ "$step" == review && "$(exloom_risk "$tip" 2>/dev/null)" == risky* ]]; then   # owed proof runs alongside the review
+    ps="$(_exloom_proof_line "$CL" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"; [[ -n "$ps" ]] && _exloom_same_code "$ps" "$tip" || proof=true
+  fi
+  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds],\"suite\":$suite,\"proof\":$proof}"
   ;;
 exloom:step-tests)
   from="$(git rev-parse --verify -q "$(_in from | tr -cd '0-9a-f')^{commit}" 2>/dev/null)"

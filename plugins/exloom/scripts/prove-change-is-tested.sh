@@ -339,7 +339,8 @@ TST="$(printf '%s' "$TST" | sed '/^$/d')"
 if [[ $CHECK -eq 1 ]]; then
   _s="$(_selected_tests head)"; [[ -n "$_s" ]] || _s="$(_tests_by_name)"; _c="$(_narrow_cmd "$(_adapter)" $_s)"
   [[ -n "$_c" ]] || { echo "check: not run; no changed test this stack can run alone, so the full suite after the last task is the check"; exit 0; }
-  _c="$(exloom_gradle_cached "$_c")"; echo "check: $_c"; timeout 3600 bash -c "$_c" 2>&1 | tail -40; exit "${PIPESTATUS[0]}"
+  _c="$(exloom_gradle_cached "$_c")"; echo "check: $_c"; timeout 3600 bash -c "$_c" 2>&1 | tail -40; _r="${PIPESTATUS[0]}"
+  git ls-files -o -z 2>/dev/null | grep -zE '(^|/)(\.exloom-junit\.xml|\.exloom-jest\.json|exloom\.trx)$' | xargs -0 rm -f -- 2>/dev/null; exit "$_r"   # the check's report is not the branch's
 fi
 
 _receipt_early() {   # _receipt_early <result> <method>
