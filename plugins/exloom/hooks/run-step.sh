@@ -66,7 +66,8 @@ exloom:step-next)
   fi
   if [[ "$step" == review ]]; then
     while IFS=$'\t' read -r a m f; do [[ -n "$a" ]] || continue
-      revs="${revs:+$revs,}{\"agent\":\"$a\",\"mode\":\"$m\",\"from\":\"$f\"}"
+      pj=""; [[ "$a|$m" == l1-reviewer\|full ]] && pj="$(exloom_review_parts "$base" "$tip" | while IFS= read -r p; do printf '"%s",' "$(_js "$p")"; done)"
+      revs="${revs:+$revs,}{\"agent\":\"$a\",\"mode\":\"$m\",\"from\":\"$f\",\"parts\":[${pj%,}]}"
     done < <(exloom_review_plan "$CL" "$tip" 2>/dev/null)
     docs="$(exloom_doc_warnings "$CL" HEAD 2>/dev/null | sed -e 's/^exloom: //' -e 's/ Update it (.*//' | cut -c1-300 | head -8)"
   fi
@@ -129,7 +130,7 @@ exloom:builder)
   ;;
 *)
   agent="${AT#exloom:}"; verdict="$(_in verdict)"; head="$(_in head)"; mode="$(_in mode)"; from="$(_in from)"
-  task="$(_in task | tr -cd '0-9A-Za-z.-')"; rn="$(_in round_needed)"; report="$(_in report | cut -c1-4000)"
+  task="$(_in task | tr -cd '0-9A-Za-z.-')"; part="$(_in part | tr -cd '0-9/')"; rn="$(_in round_needed)"; report="$(_in report | cut -c1-4000)"
   case "$verdict" in APPROVED|REJECTED) ;; *) _deny "verdict must be APPROVED or REJECTED" ;; esac
   [[ "$rn" == YES || "$rn" == NO ]] || rn="$([[ "$verdict" == REJECTED ]] && echo YES || echo NO)"
   fj="$(_findings | awk -F'\t' '{gsub(/[\\"]/,""); printf "%s{\"severity\":\"%s\",\"scope\":\"%s\",\"cite\":\"%s\",\"reason\":\"%s\"}", (NR>1?",":""), $1,$2,$3,$4}')"
@@ -161,6 +162,7 @@ exloom:builder)
   set -- --agent "$agent" --verdict "$verdict" --head "${head:-HEAD}" --round-needed "$rn"
   [[ -s "$tsv" ]] && set -- "$@" --findings "$tsv"
   [[ -n "$task" ]] && set -- "$@" --task "$task"
+  [[ -n "$part" ]] && set -- "$@" --part "$part"
   [[ "$mode" == verify && -n "$from" ]] && set -- "$@" --mode verify --from "$from"
   msg="$(bash "$ROOT/scripts/record-verdict.sh" "$@" 2>&1 >/dev/null)"; rc=$?
   rm -f "$tsv"

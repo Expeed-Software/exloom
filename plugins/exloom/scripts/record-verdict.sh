@@ -18,7 +18,7 @@ _DIR="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_DIR" == "${BASH_SOURCE[0]}" ]] && _DIR=.
 # lib.sh is sourced only where it is needed. It is large, this script runs
 # once per review - and the test suite runs it hundreds of times.
 
-AGENT=""; VERDICT=""; HEAD_SHA=""; ROUND=""; TASK=""; MODE="full"; FROM=""; FINDINGS_IN=""
+AGENT=""; VERDICT=""; HEAD_SHA=""; ROUND=""; TASK=""; MODE="full"; FROM=""; FINDINGS_IN=""; PART=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --agent)         AGENT="${2:-}"; shift 2 ;;
@@ -29,6 +29,7 @@ while [[ $# -gt 0 ]]; do
     --mode)          MODE="${2:-}"; shift 2 ;;
     --from)          FROM="${2:-}"; shift 2 ;;
     --findings)      FINDINGS_IN="${2:-}"; shift 2 ;;
+    --part)          PART="$(printf '%s' "${2:-}" | grep -xE '[0-9]+/[0-9]+')"; shift 2 ;;
     *) echo "record-verdict: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done
@@ -247,9 +248,10 @@ fi
 EXTRA=""
 [[ -n "$FROM" ]] && EXTRA=",\"range\":\"${FROM}..${HEAD_SHA}\""
 [[ -n "$TASK" ]] && EXTRA="${EXTRA},\"task\":\"${TASK}\""
+[[ -n "$PART" ]] && EXTRA="${EXTRA},\"part\":\"${PART}\""
 
 # The same conclusion twice for the same commit is one fact.
-if [[ -f "$RECEIPT" ]] && grep -F "\"head\":\"${HEAD_SHA}\"" "$RECEIPT" 2>/dev/null \
+if [[ -f "$RECEIPT" ]] && grep -F "\"head\":\"${HEAD_SHA}\"" "$RECEIPT" 2>/dev/null | grep -F "${PART:+\"part\":\"$PART\"}" \
      | grep -qF "\"verdict\":\"${VERDICT}\",\"round_needed\":\"${ROUND}\""; then
   echo "exloom: ${AGENT} verdict already recorded at ${HEAD_SHA:0:12}" >&2
 else

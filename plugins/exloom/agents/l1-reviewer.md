@@ -28,7 +28,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/shared/code-checks.md` and check the diff against ev
 - **Critical** — a crash, data loss, security issue, silent corruption, or a test that cannot fail.
 - **Important** — any other failed check: a latent bug, resource leak, missed edge case, dead path the author meant to be live, weak test, duplication, untrue comment, a file or folder that mixes jobs, a missing UI state, a design-system token not used, a criterion not delivered or a departure from the design. A different label from the mock is advisory (`LOW`).
 
-Every changed file appears in a finding or under "Nothing to flag in". If the diff is too large for one pass, say so; never fake coverage.
+Every file you review appears in a finding or under "Nothing to flag in". When the prompt names a part of the branch, review only its files and return that part; other reviews read the rest.
 
 # Finding discipline
 
@@ -57,7 +57,7 @@ exloom does not read your report: what you return is the review. Return the stru
 
 - `verdict`: `APPROVED` or `REJECTED`. `round_needed`: `YES` or `NO`.
 - `head`: the commit you reviewed, as the prompt gives it. `mode`: `full`, or `verify` on a verify pass, with `from` the first commit of the fix range.
-- `task`: the task id on a per-task review, else empty.
+- `task`: the task id on a per-task review, else empty. `part`: the part the prompt names, else empty.
 - `findings`: one entry per finding. `severity` is `HIGH` (Critical), `MED` (Important) or `LOW` (advisory; listed in the PR note, never fixed). `scope` is `IN-SCOPE`, `PRE-EXISTING`, or `ADDRESSED` for an earlier finding now fixed. `cite` is `path/file.ext:line`. `reason` is one sentence. On a verify pass list every earlier finding: `ADDRESSED`, or again with its original severity and scope.
 - `report`: your report as written above. It is kept with the review's records, so a person can see what you checked.
 

@@ -21,7 +21,7 @@ const LEFT = obj({ status: { type: 'string', enum: ['done', 'blocked'] }, note: 
 const DONE = obj({ status: { type: 'string', enum: ['done', 'blocked'] }, note: str }, ['status', 'note'])
 const VERDICT = obj({
   verdict: { type: 'string', enum: ['APPROVED', 'REJECTED'] }, round_needed: { type: 'string', enum: ['YES', 'NO'] },
-  head: str, mode: { type: 'string', enum: ['full', 'verify'] }, from: str, task: str,
+  head: str, mode: { type: 'string', enum: ['full', 'verify'] }, from: str, task: str, part: str,
   findings: { type: 'array', items: obj({
     severity: { type: 'string', enum: ['HIGH', 'MED', 'LOW'] }, scope: { type: 'string', enum: ['IN-SCOPE', 'PRE-EXISTING', 'ADDRESSED'] },
     cite: str, reason: str }, ['severity', 'scope', 'cite', 'reason']) },
@@ -53,7 +53,8 @@ function reviewPrompt(n, r, known) {
   let p = `Review branch ${n.branch} at ${n.head}. Diff: git diff ${n.base}...${n.head}\n`
   if (n.spec && n.spec !== 'none') p += `Spec: ${n.spec}\n`
   if (known.length) p += `\nL1 already reported and these are being handled, so do not re-report them:\n${lines(known)}\n`
-  return p + `\nReturn head ${n.head}, mode full.`
+  if (r.part) p += `\nReview only these files, part ${r.part} of the branch; other reviews read the rest:\n${r.files.split(' ').join('\n')}\n`
+  return p + `\nReturn head ${n.head}, mode full${r.part ? `, part "${r.part}"` : ''}.`
 }
 const review = (n, r, known) => work(reviewPrompt(n, r, known), { agentType: `exloom:${r.agent}`, schema: VERDICT, label: `${r.agent} (${r.mode})`, phase: 'Review' })
 
@@ -164,9 +165,11 @@ for (let i = 0; i < 120; i++) {
     const l1 = n.reviewers.find(r => r.agent === 'l1-reviewer')
     const rest = n.reviewers.filter(r => r.agent !== 'l1-reviewer')
     if (!l1 && !rest.length) return stop('stuck', n, `a review is needed but no reviewer has anything to read: ${n.reason}`)
-    const first = l1 ? await review(n, l1, []) : null
-    if (l1 && !(first && first.recorded)) return stop('stuck', n, `no verdict was recorded for l1-reviewer: ${first ? first.note || '' : 'it did not return one'}`)
-    const known = first ? blocking(first) : []
+    const parts = l1 && l1.parts && l1.parts.length ? l1.parts.map((files, i) => ({ ...l1, files, part: `${i + 1}/${l1.parts.length}` })) : (l1 ? [l1] : [])
+    const l1v = await parallel(parts.map(p => () => review(n, p, [])))
+    const miss = l1v.findIndex(v => !(v && v.recorded))
+    if (l1 && miss >= 0) return stop('stuck', n, `no verdict was recorded for l1-reviewer${parts[miss].part ? `, part ${parts[miss].part}` : ''}: ${l1v[miss] ? l1v[miss].note || '' : 'it did not return one'}`)
+    const known = l1v.flatMap(v => blocking(v))
     const lost = (await parallel(rest.map(r => () => review(n, r, r.mode === 'full' ? known : [])))).map((v, i) => v && v.recorded ? '' : rest[i].agent).filter(Boolean)
     if (lost.length) return stop('stuck', n, `no verdict was recorded for ${lost.join(', ')}`)
     continue
