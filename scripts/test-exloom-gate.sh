@@ -1949,13 +1949,14 @@ mkdir -p gradle/wrapper; printf 'distributionUrl=https\\://services.gradle.org/d
 IS="$(cd "$HOOKS_ABS/../scripts" && pwd)/tests-always-run.gradle"; command -v cygpath >/dev/null 2>&1 && IS="$(cygpath -m "$IS")"
 ok "a Gradle run gets the build cache and the script that keeps every test task running" "$(exloom_gradle_cached './gradlew test')" "./gradlew test --build-cache --init-script '$IS'"
 ok "...whatever its tasks" "$(exloom_gradle_cached "./gradlew :a:test --tests x.Y build")" "./gradlew :a:test --tests x.Y build --build-cache --init-script '$IS'"
-ok "--rerun-tasks with a task that is not a test task is left alone" "$(exloom_gradle_cached './gradlew build --rerun-tasks')" "./gradlew build --rerun-tasks"
+ok "--rerun-tasks with a task that is not test is left alone" "$(exloom_gradle_cached './gradlew build --rerun-tasks')$(exloom_gradle_cached './gradlew lintTest --rerun-tasks')" "./gradlew build --rerun-tasks./gradlew lintTest --rerun-tasks"
+ok "--rerun-tasks on a module's test is dropped" "$(exloom_gradle_cached './gradlew :apps:api:test --rerun-tasks')" "./gradlew :apps:api:test --build-cache --init-script '$IS'"
 ok "a quoted test filter is kept" "$(exloom_gradle_cached "./gradlew test --tests 'x.Y'")" "./gradlew test --tests 'x.Y' --build-cache --init-script '$IS'"
 ok "an unbalanced quote or a comment is left alone" "$(exloom_gradle_cached "./gradlew test --tests 'x.Y")$(exloom_gradle_cached './gradlew test #x')" "./gradlew test --tests 'x.Y./gradlew test #x"
 ok "--rerun-tasks is dropped: every test task still runs, compiling is reused" "$(exloom_gradle_cached './gradlew test --rerun-tasks')" "./gradlew test --build-cache --init-script '$IS'"
 ok "a compound command is left alone" "$(exloom_gradle_cached './gradlew test && echo x')" "./gradlew test && echo x"
 ok "a command that already sets the cache is left alone" "$(exloom_gradle_cached './gradlew test --build-cache')" "./gradlew test --build-cache"
-ok "the script marks every test task never up to date and never cached" "$(grep -c 'AbstractTestTask\|upToDateWhen { false }\|cacheIf { false }' "$HOOKS_ABS/../scripts/tests-always-run.gradle")" "3"
+ok "the script marks every test task never up to date and never cached" "$(grep -c 'AbstractTestTask\|requested.contains(t.path)\|upToDateWhen { false }\|cacheIf { false }' "$HOOKS_ABS/../scripts/tests-always-run.gradle")" "3"
 
 section "a change whose tests need its new code is proved by putting back one file"
 subrepo putback noorigin
