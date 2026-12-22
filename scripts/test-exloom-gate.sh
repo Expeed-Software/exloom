@@ -1549,6 +1549,7 @@ section "prove-change-is-tested (author-side, before review)"
 proofrepo good 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA"
 printf 'echo 5\n' > src/calc.sh
 printf 'v=$(bash src/calc.sh); [ "$v" = "5" ]\n' > tests/calc_test.sh
+git add -A >/dev/null 2>&1; git commit -qm change >/dev/null 2>&1
 ok "a test that notices the change -> PROVED" "$(prove "$B")" "0"
 ok "...and the PROVED receipt is actually written" "$(proofres)" "PROVED"
 
@@ -1557,8 +1558,12 @@ ok "...and the PROVED receipt is actually written" "$(proofres)" "PROVED"
 proofrepo weak 'v=$(bash src/calc.sh); [ -n "$v" ]' 'echo 4'; B="$BASESHA"
 printf 'echo 5\n' > src/calc.sh
 printf 'v=$(bash src/calc.sh); [ -n "$v" ]  # still only checks non-empty\n' > tests/calc_test.sh
+git add -A >/dev/null 2>&1; git commit -qm change >/dev/null 2>&1
 ok "a decorative assertion -> NOT PROVED" "$(prove "$B")" "1"
 ok "...and the receipt says NOT_PROVED, not nothing" "$(proofres)" "NOT_PROVED"
+printf '# edit\n' >> src/calc.sh; rm -f .claude/reviews/feat/proof.verdicts/proof.json
+prove "$B" >/dev/null 2>&1
+ok "a proof of uncommitted changes records nothing" "$(proofres)" ""
 
 # C. Source changed, no test touched at all.
 proofrepo notest 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA"

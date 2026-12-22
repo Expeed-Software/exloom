@@ -358,7 +358,10 @@ _receipt_early() {   # _receipt_early <result> <method>
 
 _snap() { git rev-parse HEAD; git diff --no-ext-diff --no-textconv HEAD -- . ':(exclude).claude' | git hash-object --stdin; git ls-files -z --others --exclude-standard -- . ':(exclude).claude' | xargs -0 -r git hash-object --; }
 SNAP0="$(_snap)"; HEAD0="$(git rev-parse HEAD)"
-_unchanged() { [[ "$(_snap)" == "$SNAP0" ]] || { echo "exloom: the code changed while the proof ran, so nothing is recorded" >&2; return 1; }; }
+_unchanged() {   # a receipt names a commit, so it is written only when the folder is exactly that commit
+  [[ "$(_snap)" == "$SNAP0" ]] || { echo "exloom: the code changed while the proof ran, so nothing is recorded" >&2; return 1; }
+  [[ -z "$(git status --porcelain --untracked-files=all -- . ':(exclude).claude' 2>/dev/null)" ]] || { echo "exloom: uncommitted changes are not a commit, so nothing is recorded" >&2; return 1; }
+}
 _not_run() {
   _receipt_early NOT_RUN not-narrowed
   echo "NOT RUN — the whole suite takes over two minutes and exloom could not run just the tests this change touches, so the proof is skipped; the full suite is the tests guarantee."
