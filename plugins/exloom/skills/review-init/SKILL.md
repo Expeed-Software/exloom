@@ -34,7 +34,7 @@ Show the risk, its reason and `git diff --stat <fork-point>...HEAD`. Nothing is 
 
 ## 3. Confirm the base branch
 
-With one candidate, a single main-line branch (`main`, `master`, `dev`, `develop`) local or remote, use it and do not ask. Record it as `origin/<name>` when the repository has a remote: with a remote, a local branch is never accepted as the base. Otherwise exloom guesses the base from a fixed list of names, often wrongly. Show the distance to the nearest remote branches:
+With one candidate, a single main-line branch (`main`, `master`, `dev`, `develop`) local or remote, use it and do not ask. With a remote, record it as `origin/<name>`. Otherwise exloom guesses the base from a fixed list of names, often wrongly. Show the distance to the nearest remote branches:
 
 ```bash
 for r in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin); do

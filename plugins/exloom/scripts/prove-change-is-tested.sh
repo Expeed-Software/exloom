@@ -97,23 +97,6 @@ CHANGED="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv --no-ren
 CHANGED="$(printf '%s\n' "$CHANGED" | sed '/^$/d' | sort -u)"
 [[ -n "$CHANGED" ]] || { echo "no changes against ${BASE:0:12}" >&2; exit 2; }
 
-is_test() {
-  # A production source root is never a test, whatever its subdirectories are
-  # called. A package such as `orchestration/spec/` under src/main is production
-  # code; matching */spec/* there would revert half of it, leave the tree
-  # uncompilable, and fail the proof for a reason unrelated to the tests.
-  case "$1" in
-    */src/main/*|*/main/java/*|*/main/kotlin/*|*/main/scala/*|*/main/resources/*|*/app/src/main/*) return 1 ;;
-  esac
-  case "$1" in
-    */test/*|*/tests/*|*/spec/*|*/__tests__/*|test/*|tests/*|spec/*|integration_test/*|*/integration_test/*) return 0 ;;
-    *Test.java|*Tests.java|*IT.java|*Spec.groovy|*_test.go|*_test.py|test_*.py) return 0 ;;
-    *.test.ts|*.test.js|*.test.tsx|*.spec.ts|*.spec.js|*.spec.tsx) return 0 ;;
-    test-*.sh|*/test-*.sh|*.bats|*_test.dart) return 0 ;;
-    *Test.cs|*Tests.cs|*.*Tests/*|*.Test/*) return 0 ;;
-  esac
-  return 1
-}
 
 # Only a machine-readable report may route a run-2 failure to PROOF_ERROR. Text
 # matching stays where it is, as the fallback: an assertion message that happens
@@ -204,11 +187,11 @@ _selected_tests() {   # _selected_tests <base|head>
   git diff --no-ext-diff --no-textconv --find-renames --name-status "$BASE" "$HEAD0" 2>/dev/null \
   | while IFS=$'\t' read -r status old new; do
       case "$status" in
-        R*) [[ "$side" == base ]] && { is_test "$old" && printf '%s\n' "$old"; } \
-                                  || { is_test "${new:-}" && printf '%s\n' "${new:-}"; } ;;
-        C*) [[ "$side" == head ]] && { is_test "${new:-}" && printf '%s\n' "${new:-}"; } ;;
-        A*) [[ "$side" == head ]] && { is_test "$old" && printf '%s\n' "$old"; } ;;
-        M*) is_test "$old" && printf '%s\n' "$old" ;;
+        R*) [[ "$side" == base ]] && { exloom_is_test_path "$old" && printf '%s\n' "$old"; } \
+                                  || { exloom_is_test_path "${new:-}" && printf '%s\n' "${new:-}"; } ;;
+        C*) [[ "$side" == head ]] && { exloom_is_test_path "${new:-}" && printf '%s\n' "${new:-}"; } ;;
+        A*) [[ "$side" == head ]] && { exloom_is_test_path "$old" && printf '%s\n' "$old"; } ;;
+        M*) exloom_is_test_path "$old" && printf '%s\n' "$old" ;;
         D*) ;;
       esac
     done | sort -u
@@ -225,7 +208,7 @@ _tests_by_name() {
     s="$(printf '%s' "$s" | sed 's/[^A-Za-z0-9_-]/./g')"
     printf '%s\n' "$all" \
       | grep -E "(^|/)(${s}(Test|Tests|IT|Spec)|${s}[._-](test|spec)|test[_-]${s})\.[A-Za-z0-9]+$"
-  done <<< "$SRC" | while IFS= read -r f; do is_test "$f" && printf '%s\n' "$f"; done | sort -u
+  done <<< "$SRC" | while IFS= read -r f; do exloom_is_test_path "$f" && printf '%s\n' "$f"; done | sort -u
 }
 
 # Which runner this repo uses, for selection only. A stack with no adapter runs
@@ -332,7 +315,7 @@ SRC=""; TST=""
 while IFS= read -r f; do
   [[ -z "$f" ]] && continue
   case "$f" in *.md|docs/*|.claude/*) continue ;; esac
-  if is_test "$f"; then TST+="$f"$'\n'; else SRC+="$f"$'\n'; fi
+  if exloom_is_test_path "$f"; then TST+="$f"$'\n'; else SRC+="$f"$'\n'; fi
 done <<< "$CHANGED"
 SRC="$(printf '%s' "$SRC" | sed '/^$/d')"
 TST="$(printf '%s' "$TST" | sed '/^$/d')"

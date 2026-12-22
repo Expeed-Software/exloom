@@ -224,16 +224,17 @@ git checkout -q $B; git merge -q --no-edit main >/dev/null 2>&1; choose quick-fi
 ok "an exloom 7.0 ci setting does not stand in for a local run" "$(g G3)" "not met"
 
 section "risk decides the reviewers"
-repo noproof; choose quick-fix Yes; code src/routes/users.js; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED
+repo noproof; choose quick-fix Yes; code src/routes/users.js 'requireAuth(req)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED
 ok "a risky change needs the proof in every repository" "$(next)" "proof"
 repo risk; choose quick-fix Yes; code src/a.txt
 ok "a small change gets one reviewer" "$(exloom_required_reviewers HEAD)" "l1-reviewer"
 ok "...and is normal" "$(exloom_risk HEAD)" "normal"
 code src/routes/users.js
-ok "a route change is risky" "$(exloom_risk HEAD)" "risky"
-ok "...and adds the adversarial reviewer" "$(exloom_required_reviewers HEAD)" "l1-reviewer adversarial-reviewer"
-code src/AuthService.java
-ok "an auth change adds the security auditor" "$(exloom_required_reviewers HEAD)" "l1-reviewer adversarial-reviewer security-auditor"
+ok "a file is not risky for its name: a route file alone is normal" "$(exloom_risk HEAD)" "normal"
+mkdir -p src/auth/e2e; printf 'test()\n' > src/auth/e2e/login.spec.ts; printf 'x\n' > src/auth/LoginTest.java; commit tests-only
+ok "...nor are tests in an auth folder" "$(exloom_risk HEAD "$(git rev-parse HEAD~1)")" "normal"
+code src/AuthService.java 'checkAuth(user)'
+ok "a change to an auth check adds the security auditor" "$(exloom_required_reviewers HEAD)" "l1-reviewer adversarial-reviewer security-auditor"
 tests; verdict l1-reviewer APPROVED
 ok "the other reviewers are still owed" "$(next)" "review"
 verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED
@@ -252,8 +253,13 @@ ok "G3 is not met" "$(g G3)" "not met"
 ask "Ship branch $B with no test proved to catch the change?" Yes
 ok "the person's yes is recorded as accepted" "$(g G3)" "accepted"
 ok "the branch can be pushed" "$(next)" "push"
-code src/AuthService.java again; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_APPLICABLE
+code src/AuthService.java 'checkAuth(again)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_APPLICABLE
 ok "a yes covers only the code it was given for: a later fix asks again" "$(g G3)" "not met"
+ask "Prove a test catches the change, on branch $B?" "Skip it (Recommended)"
+ok "a person who chose to skip the proof at the start is not asked again" "$(g G3) $(next)" "accepted push"
+printf 'R-1 · event: WHEN a user signs in THE SYSTEM SHALL issue a JWT\n' > "$REG/spec-a.md"; printf 'R-1 · event: WHEN asked THE SYSTEM SHALL list sports\n' > "$REG/spec-b.md"
+ok "the proof is recommended from the spec: for auth, not for a plain listing" "$(exloom_prove_recommended "$REG/spec-a.md")|$(exloom_prove_recommended "$REG/spec-b.md")" "Prove it|Skip it"
+ok "...and the pull request note names who chose it" "$(exloom_pr_note "$B" | grep -c 'no test is proved to catch this change; t chose')" "1"
 ok "the run fixes a listed finding in the code and never ticks it by hand" "$(grep -c 'Never edit .claude/reviews: a finding listed there is done once the code no longer has the problem' "$X/workflows/run.js")" "1"
 ok "the run stops naming any reviewer whose verdict was not recorded" "$(grep -c 'no verdict was recorded for ${lost.join' "$X/workflows/run.js")$(grep -c 'no verdict was recorded for l1-reviewer' "$X/workflows/run.js")" "11"
 ok "the push step stops after three commits that do not lead to push" "$(grep -c "if (++notPushed > 3) return stop('stuck'" "$X/workflows/run.js")" "1"
@@ -262,14 +268,20 @@ repo normalproof; choose quick-fix Yes; code src/a.txt; tests; verdict l1-review
 ok "on a normal change an unproved result does not block" "$(next)" "push"
 
 section "documents are not code, and code is not a document because of its name"
-doc() { git checkout -q -B d/$RANDOM main; mkdir -p "$(dirname "$1")"; printf 'x\n' > "$1"; commit p; exloom_risk HEAD; }
+doc() { git checkout -q -B d/$RANDOM main; mkdir -p "$(dirname "$1")"; printf '%s\n' "${2:-x}" > "$1"; commit p; exloom_risk HEAD; }
 repo docs
 ok "a policy doc under an auth folder is normal" "$(doc src/auth/README.md)" "normal"
 ok "a diagram under docs/ is normal" "$(doc docs/auth/flow.svg)" "normal"
-ok "code named like a README is still read by the risk rule" "$(doc src/README_auth_tokens.java)" "risky security"
-ok "code under docs/ is still read by the risk rule" "$(doc docs/auth/login.js)" "risky security"
+ok "code named like a README is still read by the risk rule" "$(doc src/README_auth_tokens.java 'checkAuth()')" "risky security"
+ok "code under docs/ is still read by the risk rule" "$(doc docs/auth/login.js 'checkAuth()')" "risky security"
 ok "an exloom setting is never a document" "$(doc .claude/exloom-notes.md)" "risky security"
 git checkout -q $B
+
+section "the task, not the folder, decides the risk"
+spec() { repo "$1"; mkdir -p docs; printf 'R-1 · event\n%s\n' "$2" > docs/s.md; sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/s.md#' "$CL"; commit spec; code src/auth/AuthService.java 'checkAuth(user); listUsers()'; exloom_risk HEAD; }
+ok "a task that only lists users is normal, though its code sits in auth" "$(spec tplain 'WHEN an admin opens the list THE SYSTEM SHALL show every user')" "normal"
+ok "a task about who may sign in is risky security" "$(spec tauth 'WHEN a password is wrong THE SYSTEM SHALL refuse the sign-in')" "risky security"
+ok "a task guarding against a harmful outcome is risky" "$(spec tharm 'IF a refund is applied twice THEN THE SYSTEM SHALL apply it once')" "risky"
 
 section "answers belong to the branch they were given on"
 repo ident; choose quick-fix Yes; code src/a.txt
@@ -368,7 +380,7 @@ verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\nLOW
 ok "a minor note on the same line does not hide a blocking finding" "$(exloom_open_findings "$CL" "$(exloom_review_tip)" | cut -f2 | sort | paste -sd' ' -)" "Dockerfile:3 src/a.txt:1"
 ok "...and the review is not met" "$(g G2)" "not met"
 
-repo stage2; choose quick-fix Yes; code src/auth/login.js 'check()'; tests
+repo stage2; choose quick-fix Yes; code src/auth/login.js 'checkAuth()'; tests
 verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED
 ok "all three reviewers approved the risky change" "$(g G2)" "met"
 code src/plain.txt; tests; verdict l1-reviewer APPROVED
@@ -381,7 +393,7 @@ ok "the reviewed guard is approved" "$(g G2)" "met"
 printf '/*\nif(!u.admin) throw 1\n*/\n' > src/a.js; commit "comment it out"
 ok "commenting code out after the review is a code change" "$(g G2)" "not met"
 
-repo basefield; choose quick-fix Yes; code src/auth/x.js; git branch side
+repo basefield; choose quick-fix Yes; code src/auth/x.js 'auth()'; git branch side
 sed -i 's#^\*\*Base branch:\*\* auto#**Base branch:** side#' "$CL"; code src/more.txt
 ok "naming a local branch as the base does not shrink the change" "$(exloom_risk HEAD 2>/dev/null)" "risky security"
 git update-ref refs/remotes/origin/$B HEAD~1; sed -i "s#^\*\*Base branch:\*\* side#**Base branch:** origin/$B#" "$CL"; commit "base is my own upstream"
@@ -476,7 +488,7 @@ ok "...and an agent of any other kind is left alone" "$(step general-purpose '{"
 code src/a.txt
 ok "the next step after the code is the review, with the full suite alongside" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f suite)" "review true"
 ok "...and no proof for a normal change" "$(step exloom:step-next '{"step":"pending"}' | f proof)" "false"
-code src/routes/users.js
+code src/routes/users.js 'requireAuth(req)'
 ok "a risky change starts its proof alongside the review" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f proof)" "review true"
 git reset -q --hard HEAD~1
 ok "the tests step runs the pinned command itself and reports that it passed" "$(step exloom:step-tests '{"passed":false}' | f passed)" "true"
@@ -849,9 +861,9 @@ ok "...nor one given a second script" "$(pvr "sed -n 1p -e 'w .claude/x' hooks/r
 ok "...nor an edit in place" "$(pvr 'sed -n 1p -i hooks/record-person-input.sh')" "2"
 ok "...nor one followed by another command" "$(pvr 'sed -n 30,110p hooks/record-person-input.sh; bash hooks/record-person-input.sh')" "2"
 repo hand2; choose quick-fix Yes
-mkdir -p src/security && echo x > src/security/ApiKeyFilter.java && printf 'version: 2\nmandatory: true\n' > .exloom.yml && git add -A && git commit -qm work
+mkdir -p src/security && echo 'checkApiKey(req)' > src/security/ApiKeyFilter.java && printf 'version: 2\nmandatory: true\n' > .exloom.yml && git add -A && git commit -qm work
 exloom_risk HEAD >/dev/null
-ok "every reason for the risk is kept, the code's before exloom's own settings" "$_EXLOOM_RISK_REASONS" "auth, tenancy, secrets or crypto; changes exloom's own settings"
+ok "every reason for the risk is kept" "$_EXLOOM_RISK_REASONS" "changes exloom's own settings; the changed code touches auth, secrets or crypto"
 repo hand3; choose quick-fix Yes
 printf '\n## Instructions\n\n- Update the row for 71 in STATUS.md\n- Tests are named with the refs\n\n## Rulings\n' >> "$CL"; git add -A; git commit -qm cl
 code src/a.txt
@@ -999,7 +1011,7 @@ ok "a setup branch is not gated itself" "$(exloom_gate_active && echo on || echo
 ok "...so its push goes through" "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push origin chore/exloom-setup"}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "0"
 
 section "a serious fault found in old code is a person's call"
-sec() { choose quick-fix Yes; code src/AuthService.java; tests; [[ -n "${NOPROOF:-}" ]] || proof PROVED; verdict l1-reviewer APPROVED "${2:-}"; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED "$1"; }
+sec() { choose quick-fix Yes; code src/AuthService.java 'checkAuth()'; tests; [[ -n "${NOPROOF:-}" ]] || proof PROVED; verdict l1-reviewer APPROVED "${2:-}"; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED "$1"; }
 P1="$(printf 'HIGH\tPRE-EXISTING\tsrc/base.txt:1\tany key can be used as another\n')"
 repo pre0; sec "" "$P1"
 ok "only the security auditor's word on old code stops a branch" "$(next) $(g G2)" "push met"

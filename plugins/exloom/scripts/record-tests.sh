@@ -7,11 +7,10 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not in a git repo
 cd "$ROOT" || exit 2
 export GIT_NO_REPLACE_OBJECTS=1
 . "${BASH_SOURCE[0]%[/\\]*}/../hooks/lib.sh"
-TESTCMD="$(exloom_test_command HEAD)"; RUNCMD="$(exloom_gradle_cached "$TESTCMD")"
+HEAD_SHA="$(git rev-parse HEAD)"; BRANCH="$(git rev-parse --abbrev-ref HEAD)"   # every field below is of this commit
+TESTCMD="$(exloom_test_command "$HEAD_SHA")"; RUNCMD="$(exloom_gradle_cached "$TESTCMD")"; CMDID="$(exloom_test_command_id "$HEAD_SHA")"
 [[ -n "$TESTCMD" ]] || { echo "record-tests.sh: no committed test_command in .exloom.yml; pin one with /exloom-setup" >&2; exit 2; }
 exloom_work_is_dirty && { echo "record-tests.sh: there are uncommitted changes; commit them first, so the run is of the commit it is recorded against" >&2; exit 2; }
-BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-HEAD_SHA="$(git rev-parse HEAD)"
 VDIR=".claude/reviews/${BRANCH}.verdicts"
 mkdir -p "$VDIR" || exit 2
 OUT="$(mktemp)"; WT="$(mktemp -d)"   # the suite runs in its own checkout of the commit, so nothing done in this folder meanwhile can touch it
@@ -30,7 +29,7 @@ fi
 { printf 'exloom ran: %s\n' "$RUNCMD"; tail -60 "$OUT" | tr -d '\r'; } > "$VDIR/tests.out"
 printf '{"check":"tests","head":"%s","cmd":"%s","cmd_hash":"%s","exit":%s,"secs":%s,"output":"tests.out","at":"%s","left":"%s"}\n' \
   "$HEAD_SHA" "$(printf '%s' "$TESTCMD" | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)" \
-  "$(exloom_test_command_id HEAD)" "$rc" "$(( SECONDS - T0 ))" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" "$LEFT" >> "$VDIR/tests.json"
+  "$CMDID" "$rc" "$(( SECONDS - T0 ))" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" "$LEFT" >> "$VDIR/tests.json"
 exloom_sync_receipts "$BRANCH"
 cat "$VDIR/tests.out"
 echo "exloom: recorded the test run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/tests.json" >&2
