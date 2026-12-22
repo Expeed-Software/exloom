@@ -1269,12 +1269,62 @@ exloom_merged_worktrees() {   # linked worktrees whose branch is merged: "<path>
     esac
   done < <(git worktree list --porcelain 2>/dev/null; echo)
 }
-exloom_pr_note() {   # <branch>: what a pull request body ends with; nothing if the gate is not met
-  local g ver
-  g="$(exloom_guarantees ".claude/reviews/$1.md" "$(exloom_review_tip)")"
-  [[ "$(printf '%s\n' "$g" | grep -cE '^G[123]'$'\t''(met|accepted)'$'\t')" -eq 3 ]] || return 0
+_exloom_by() {   # <person log> <grep pattern>: "<name> on <date>" from the last matching click
+  local l n; l="$(printf '%s\n' "$1" | grep -F -- "$2" | tail -1)"; [[ -n "$l" ]] || return 0
+  n="$(printf '%s' "$l" | sed -n 's/.*"by":"\([^"]*\)".*/\1/p')"
+  printf '%s on %s' "${n:-a person}" "$(printf '%s' "$l" | sed -n 's/.*"at":"\([0-9-]*\)T\([0-9:]\{5\}\).*/\1, \2 UTC/p')"
+}
+exloom_pr_note() {   # <branch>: what a pull request body ends with, for the person reviewing it
+  local cl=".claude/reviews/$1.md" tip g v log spec ver bad sha lvl why rows wait="" built="" look="" ch="" old="" ag f line r
+  tip="$(exloom_review_tip)"; g="$(exloom_guarantees "$cl" "$tip")"; v="$(exloom_verdict_dir "$cl")"
+  log="$(_exloom_person_log "$cl" "$tip" 0)"; sha="$(git rev-parse --short=7 "$tip" 2>/dev/null)"
+  spec="$(_exloom_show "$tip" "$cl" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
   ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$EXLOOM_LIB_DIR/../.claude-plugin/plugin.json" 2>/dev/null | head -1)"
-  printf 'Checked with exloom %s: %s.\nhttps://github.com/Expeed-Software/exloom\n' "$ver" "$(printf '%s\n' "$g" | awk -F'\t' '{printf "%s%s", (NR>1?"; ":""), $3}')"
+  bad="$(printf '%s\n' "$g" | grep -c $'^G[123]\tnot met')"
+  rows="$(printf '%s\n' "$g" | awk -F'\t' '{print ($2=="not met"?0:1) "\t" $0}' | sort -s -k1,1 | cut -f2- | while IFS=$'\t' read -r n st say _; do
+    case "$n|$st" in
+      G1\|met) [[ "$say" == "a person approved "* ]] && say="Approved by $(_exloom_by "$log" '"check":"person-input"'). Spec: \`$spec\`" ;;
+      G2\|met|G2\|accepted) say="$(exloom_required_reviewers "$tip" | sed 's/ /, /g') approved this code$(r=$(( $(exloom_round_count "$cl" "$tip") - 1 )); [[ $r -gt 0 ]] && printf ', after %s fix round%s' "$r" "$([[ $r -gt 1 ]] && echo s)")$( [[ "$st" == accepted ]] && printf '; a person accepted the findings left open')" ;;
+      G3\|met|G3\|accepted) line="$(_exloom_tests_line "$cl" "$tip")"; f="$(printf '%s' "$line" | sed -n 's/.*"secs":\([0-9]*\).*/\1/p')"
+        say="The full test suite passed${f:+ ($([[ $f -lt 60 ]] && echo "under a minute" || _exloom_minutes $(( (f + 30) / 60 ))))}$(_exloom_proved_count "$cl" "$tip" "$spec" | sed -n 's/^\([0-9]* of [0-9]*\) criteria proved$/. \1 acceptance criteria have a test that fails without the change/p')" ;;
+    esac
+    printf '| %s | %s | %s |\n' "$(printf '%s' "$_EXLOOM_G_NAMES" | awk -F'\t' -v n="$n" '$1==n {print $2}')" "$(case "$st" in met) echo Passed ;; accepted) echo Accepted ;; *) echo "Not passed" ;; esac)" "$say"
+  done)"
+  {
+    if [[ "$bad" -eq 0 ]]; then printf '## exloom: ready to merge\n\nAll three checks passed on commit `%s`.\n\n' "$sha"
+    else printf '## exloom: not ready\n\n%s of 3 checks have not passed on commit `%s`.\n\n' "$bad" "$sha"; fi
+    printf '| Check | Result | How it was checked |\n|---|---|---|\n%s\n' "$rows"
+    if [[ "$bad" -gt 0 ]]; then
+      wait="$(exloom_open_findings "$cl" "$tip" | awk -F'\t' '{printf "- `%s`: %s (%s)\n", $2, $5, $1}')"
+      [[ -z "$wait" ]] || printf '\n### Waiting on\n\n%s\n' "$wait"
+      printf '\nThe rest of the note appears once all three checks pass.\n'
+    else
+      exloom_risk "$tip" >/dev/null 2>&1; why="$_EXLOOM_RISK_REASONS"; lvl="$(exloom_risk "$tip" 2>/dev/null)"
+      case "$lvl" in
+        *security) printf '\n**Why these reviews:** %s, so a security review was required.\n' "$why" ;;
+        risky) printf '\n**Why these reviews:** %s, so an adversarial review was required.\n' "$why" ;;
+        *) printf '\n**Why these reviews:** a low-risk change, so code review alone.\n' ;;
+      esac
+      [[ -n "$spec" && "$spec" != none ]] && built="$(_exloom_show "$tip" "$spec" | tr -d '\r' | sed -n 's/^\(R-[0-9]*\)[[:space:]]*·[^:]*:[[:space:]]*/- \1: /p' | sed 's/[[:space:]]*\[[^]]*\][[:space:]]*$//')"
+      [[ -z "$built" ]] || printf '\n### What was built\n\n%s\n' "$built"
+      line="$(_exloom_show "$tip" "$v/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
+      [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed 's/ *$//')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
+      look="$( exloom_smoke_wanted "$cl" "$tip" || printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
+        [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$(_exloom_by "$log" '"key":"unproved"' | sed 's/ on .*//')"
+        for ag in $(exloom_required_reviewers "$tip"); do _exloom_standing_findings "$cl" "$tip" "$ag" | awk -F'\t' '$6==1'; done | while IFS=$'\t' read -r ag f fp _ why _; do
+          printf -- '- **Accepted by a person:** `%s`: %s (%s). %s\n' "$f" "$why" "$ag" "$(printf '%s\n' "$log" | grep -F "\"finding\":\"$fp\"" | tail -1 | sed -n 's/.*"answer":"ticket".*"by":"\([^"]*\)".*/\1 chose to fix it later, with a ticket./p; s/.*"answer":"accept".*"by":"\([^"]*\)".*/\1 chose "not a real problem"./p')"
+        done
+        [[ -n "$spec" && "$spec" != none ]] && _exloom_show "$tip" "$spec" | tr -d '\r' | grep -E '^R-[0-9]+.*\[assumed\][[:space:]]*$' \
+          | sed 's/^\(R-[0-9]*\)[[:space:]]*·[^:]*:[[:space:]]*/- **Not confirmed by a person:** \1: /; s/[[:space:]]*\[assumed\][[:space:]]*$/. Nobody was asked; this was the agent'"'"'s assumption./' )"
+      [[ -z "$look" ]] || printf '\n### Please look at\n\n%s\n' "$look"
+      ch="$(git log --format=%b "$(exloom_fork_point "$tip" 2>/dev/null)..$tip" 2>/dev/null | sed -n 's/^Choice: \(.*\)/- \1/p')"
+      [[ -z "$ch" ]] || printf '\n### Choices made while building\n\n%s\n' "$ch"
+      old="$(cat "$v/"*.findings.jsonl 2>/dev/null | grep -E '"severity":"LOW"|"scope":"(PRE-EXISTING|OUT-OF-SCOPE)"' \
+        | sed -n 's/.*"agent":"\([^"]*\)".*"cite":"\([^"]*\)".*"reason":"\(.*\)"}$/- `\2`: \3 (\1)/p' | awk -F'`' '!seen[$2]++')"
+      [[ -z "$old" ]] || printf '\n### Found, not changed here\n\n%s\n' "$old"
+    fi
+    printf '\nChecked by [exloom %s](https://github.com/Expeed-Software/exloom) · records in `%s/`\n' "$ver" "$v"
+  } | sed 's/l1-reviewer/code review/g; s/adversarial-reviewer/adversarial review/g; s/security-auditor/security review/g'
 }
 # A line added below the generated report, under no heading, is read as an instruction: it is not lost.
 exloom_stray() {   # <checklist>: lines below the generated report and under no heading

@@ -422,10 +422,22 @@ ok "a Claude settings file added after the review reopens it" "$(g G2)" "not met
 
 section "a pull request says what was checked"
 repo prnote; choose quick-fix Yes; code src/a.txt
-ok "nothing is claimed before the gate is met" "$(exloom_pr_note $B)" ""
+ok "before the checks pass the note says not ready" "$(exloom_pr_note $B | head -1)" "## exloom: not ready"
+ok "...with the failed check first" "$(exloom_pr_note $B | grep -m1 '^| [A-Z]' | sed -n 2p)" ""
+ok "...and says the rest comes later" "$(exloom_pr_note $B | grep -c 'The rest of the note appears once all three checks pass')" "1"
 tests; verdict l1-reviewer APPROVED; commit records
-ok "the note names exloom and the three checks" "$(exloom_pr_note $B | head -1 | grep -cE '^Checked with exloom [0-9.]+: quick fix: no spec is needed; the review approved this code; the pinned test command passed at [0-9a-f]{12}\.$')" "1"
-ok "...and links the project" "$(exloom_pr_note $B | tail -1)" "https://github.com/Expeed-Software/exloom"
+N="$(exloom_pr_note $B)"
+ok "once they pass it says ready to merge" "$(printf '%s\n' "$N" | head -1)" "## exloom: ready to merge"
+ok "...with one row per check, in plain words" "$(printf '%s\n' "$N" | grep -cE '^\| (A person approved the spec|The final code was reviewed|The tests pass) \| (Passed|Accepted) \|')" "3"
+ok "...naming the review in plain words" "$(printf '%s\n' "$N" | grep -c '| code review approved this code |')" "1"
+ok "...why it got these reviews" "$(printf '%s\n' "$N" | grep -c '^\*\*Why these reviews:\*\* a low-risk change, so code review alone.$')" "1"
+ok "...the smoke test a person skipped" "$(printf '%s\n' "$N" | grep -c '^- \*\*Skipped by a person:\*\* the app was not run before review; a person chose "Skip it".$')" "1"
+ok "...and links the project" "$(printf '%s\n' "$N" | tail -1 | grep -cE '^Checked by \[exloom [0-9.]+\]\(https://github.com/Expeed-Software/exloom\)')" "1"
+ok "no exloom words reach the reader" "$(printf '%s\n' "$N" | grep -cE 'l1-reviewer|G[123]|IN-SCOPE|LOW')" "0"
+printf '{"round":1,"agent":"l1-reviewer","severity":"MED","scope":"PRE-EXISTING","cite":"src/old.go:4","fingerprint":"x","head":"h","at":"t","reason":"an old unchecked return"}\n' >> "$V/l1-reviewer.findings.jsonl"
+ok "an old-code finding is listed" "$(exloom_pr_note $B | grep -A2 '^### Found, not changed here' | tail -1)" '- `src/old.go:4`: an old unchecked return (code review)'
+git commit -q --allow-empty -m "plan:p task-1: x" -m "Choice: kept the existing retry helper"
+ok "a choice the build made is listed" "$(exloom_pr_note $B | grep -A2 '^### Choices made while building' | tail -1)" "- kept the existing retry helper"
 
 section "the approval dialog says where the spec is"
 repo specpath; mkdir -p docs; printf 'R-1 a\n' > docs/s.md; sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/s.md#' "$CL"; commit spec
