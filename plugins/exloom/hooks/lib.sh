@@ -1050,6 +1050,8 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
   if ! printf '%s\n' "$g" | grep -q $'^G3\tnot met\t.*\ttests$' && exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then _EXLOOM_STEP=smoke; return 0; fi
   printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { _EXLOOM_STEP=push; return 0; }
   step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4=="tests"{print $4; exit}')"
+  [[ "$step" == tests ]] && printf '%s\n' "$g" | grep -qE $'^G2\tnot met\t.*\treview$' \
+    && [[ "$(_exloom_last_verdict "$cl" "$tip" l1-reviewer)" == REJECTED* ]] && step=review   # a fix is verified before the full suite runs again
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4 !~ /^(accept|leftover|test-command|spec-approval)/{print $4; exit}')"   # work before questions
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met"{print $4; exit}')"
   _EXLOOM_STEP="${step:-blocked}"

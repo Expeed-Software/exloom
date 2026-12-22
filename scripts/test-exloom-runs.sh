@@ -546,6 +546,13 @@ ok "...writing no proof record" "$([[ -f $V/proof.json ]] && echo yes || echo no
 ok "outside a run the full command runs instead" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" zz | grep -c 'check:')" "0"
 ok "the run tests each task after it is built" "$(grep -c 'taskTests(n)' "$X/workflows/run.js")" "2"
 
+repo fx1; choose quick-fix Yes; commit; code src/a.txt; tests; verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
+code src/a.txt fixed
+ok "after a fix the reviewer checks it before the full suite runs again" "$(next)" "review"
+verdict l1-reviewer APPROVED
+ok "...and the full suite runs once the fix is approved" "$(next)" "tests"
+ok "the run tests what a fix touched, and runs the proof while the reviewers read" "$(grep -c "taskTests(n, 'fix')" "$X/workflows/run.js")$(grep -c 'const proving = /no proof run/' "$X/workflows/run.js")" "11"
+
 section "the design, the smoke choice and three fix rounds"
 repo ds1; mkdir -p docs; printf -- '---\nstatus: draft\n---\n\nR-1 · event: WHEN a runs THE SYSTEM SHALL b\n\nAC-1 · unit: Given a, when b, then c\n' > docs/s.md
 printf '# c\n**Spec:** docs/s.md\n**Plan:** none\n\n## Spec review\n\nnone\n' > $CL; commit; choose work-type "New feature"; commit

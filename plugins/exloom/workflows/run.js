@@ -65,7 +65,7 @@ async function notDone(n) {
   return c && Array.isArray(c.items) ? c.items.filter(i => !i.done).map(i => `- ${i.instruction}${i.evidence ? ` (${i.evidence})` : ''}`).join('\n') : null
 }
 
-const taskTests = (n) => agent(`Return the structured output with passed false and from "${n.head}".`, { agentType: 'exloom:step-tests', schema: TESTS, label: `task ${n.task} tests`, phase: 'Build', effort: 'low' })
+const taskTests = (n, what) => agent(`Return the structured output with passed false and from "${n.head}".`, { agentType: 'exloom:step-tests', schema: TESTS, label: `${what || `task ${n.task}`} tests`, phase: what ? 'Fix' : 'Build', effort: 'low' })
 async function buildTask(n) {
   const what = n.task
     ? `Execute task ${n.task}${n.task_title ? ` (${n.task_title})` : ''} of the plan ${n.plan} on branch ${n.branch}. Spec: ${n.spec}.`
@@ -168,11 +168,14 @@ for (let i = 0; i < 120; i++) {
     const rest = n.reviewers.filter(r => r.agent !== 'l1-reviewer')
     if (!l1 && !rest.length) return stop('stuck', n, `a review is needed but no reviewer has anything to read: ${n.reason}`)
     const parts = l1 && l1.parts && l1.parts.length ? l1.parts.map((files, i) => ({ ...l1, files, part: `${i + 1}/${l1.parts.length}` })) : (l1 ? [l1] : [])
+    const proving = /no proof run/.test(n.reason) ? prove() : null
     const l1v = await parallel(parts.map(p => () => review(n, p, [])))
     const miss = l1v.findIndex(v => !(v && v.recorded))
+    if (l1 && miss >= 0) await proving
     if (l1 && miss >= 0) return stop('stuck', n, `no verdict was recorded for l1-reviewer${parts[miss].part ? `, part ${parts[miss].part}` : ''}: ${l1v[miss] ? l1v[miss].note || '' : 'it did not return one'}`)
     const known = l1v.flatMap(v => blocking(v))
     const lost = (await parallel(rest.map(r => () => review(n, r, r.mode === 'full' ? known : [])))).map((v, i) => v && v.recorded ? '' : rest[i].agent).filter(Boolean)
+    await proving
     if (lost.length) return stop('stuck', n, `no verdict was recorded for ${lost.join(', ')}`)
     continue
   }
@@ -186,6 +189,8 @@ for (let i = 0; i < 120; i++) {
     const fx = await work(`Fix these review findings on branch ${n.branch}, round ${n.round}. Findings, verbatim:\n${lines(n.findings)}\nRulings that allow more than a minimal fix:\nnone`,
       { agentType: 'exloom:fixer', schema: FIXED, label: `fix, round ${n.round}`, phase: 'Fix', ...(n.round >= 3 ? { model: 'opus' } : {}) })
     fixerSaid = String((fx && fx.note) || '').slice(0, 1500)
+    const c = await taskTests(n, 'fix')
+    if (c && !c.passed) await work(`The tests the fix on branch ${n.branch} touched fail. Their output ends:\n${c.output}\n\nFind the cause, fix it and commit. Do not weaken or delete a test to make it pass.\nReturn task "".`, { agentType: 'exloom:builder', schema: BUILT, label: `fix round ${n.round} tests`, phase: 'Fix' })
     if (fx && fx.status === 'needs-decision') return decide('the fixer says a finding needs a decision, not a fix:')
     last = ''
     continue
