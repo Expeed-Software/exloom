@@ -346,7 +346,8 @@ _receipt_early() {   # _receipt_early <result> <method>
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 0
   [[ -n "$branch" && "$branch" != "HEAD" ]] || return 0
   exloom_gate_active "$branch" || return 0
-  head="$(git rev-parse HEAD 2>/dev/null)" || return 0
+  _unchanged || return 0
+  head="$HEAD0"
   vdir=".claude/reviews/${branch}.verdicts"
   mkdir -p "$vdir" 2>/dev/null || return 0
   printf '{"check":"change-is-tested","result":"%s","method":"%s","base":"%s","head":"%s","cmd":"none","at":"%s"}\n' \
@@ -355,16 +356,20 @@ _receipt_early() {   # _receipt_early <result> <method>
   echo "exloom: recorded proof receipt (${1}, ${2}) at ${vdir}/proof.json — /exloom commits it at the push step" >&2
 }
 
+_snap() { git rev-parse HEAD; git diff --no-ext-diff --no-textconv HEAD -- . ':(exclude).claude' | git hash-object --stdin; git ls-files -z --others --exclude-standard -- . ':(exclude).claude' | xargs -0 -r git hash-object --; }
+SNAP0="$(_snap)"; HEAD0="$(git rev-parse HEAD)"
+_unchanged() { [[ "$(_snap)" == "$SNAP0" ]] || { echo "exloom: the code changed while the proof ran, so nothing is recorded" >&2; return 1; }; }
 _not_run() {
   _receipt_early NOT_RUN not-narrowed
   echo "NOT RUN — the whole suite takes over two minutes and exloom could not run just the tests this change touches, so the proof is skipped; the full suite is the tests guarantee."
   exit 0
 }
-_in_wt() {   # _in_wt <command> <output> [wide]: the whole suite gets two minutes, so a slow one is skipped rather than run three times
-  local lim=3600 r
-  [[ "${3:-}" == wide || "$SELECTION_SOURCE" == fallback ]] && lim=120
+_in_wt() {   # _in_wt <command> <output> [wide]: with no narrowed run, a whole suite gets two minutes, so a slow one is skipped rather than run three times
+  local lim=3600 r t0=$SECONDS
+  [[ -n "${WIDE_ONLY:-}" ]] || { [[ "$SELECTION_SOURCE" == fallback ]] && WIDE_ONLY=1 || WIDE_ONLY=0; }
+  [[ "$WIDE_ONLY" == 1 ]] && lim=120
   ( cd "$WT" && timeout "$lim" bash -c "$1" ) >"$2" 2>&1; r=$?
-  (( r == 124 && lim == 120 )) && _not_run
+  (( r == 124 && lim == 120 && SECONDS - t0 >= lim )) && _not_run
   return $r
 }
 
@@ -544,7 +549,8 @@ _receipt() {
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 0
   [[ -n "$branch" && "$branch" != "HEAD" ]] || return 0
   exloom_gate_active "$branch" || return 0
-  head="$(git rev-parse HEAD 2>/dev/null)" || return 0
+  _unchanged || return 0
+  head="$HEAD0"
   vdir=".claude/reviews/${branch}.verdicts"
   mkdir -p "$vdir" 2>/dev/null || return 0
   local cmdhash; cmdhash="$(exloom_test_command_id HEAD)"; cmdhash="${cmdhash:-none}"
@@ -596,7 +602,7 @@ fi
 #   - a broken runner, an OOM, a daemon crash, or a `--cmd` that always fails.
 # The control turns all of those into "the environment cannot run the suite".
 if [[ -z "$TST" ]]; then
-  git -C "$WT" checkout -q "$(git rev-parse HEAD)" >/dev/null 2>&1 || { echo "worktree failed" >&2; exit 2; }
+  git -C "$WT" checkout -q "$HEAD0" >/dev/null 2>&1 || { echo "worktree failed" >&2; exit 2; }
   _how="full-suite"
   if [[ "$SELECTION_SOURCE" == fallback ]]; then
     echo "no test changed: running the full suite at the tip…"

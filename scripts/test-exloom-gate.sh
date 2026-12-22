@@ -1253,6 +1253,9 @@ ran"
 nmrepo nm-slow; printf 'sleep 130\n' > tests/slow_test.sh; git add -A >/dev/null 2>&1; git commit -qm slow >/dev/null 2>&1
 bash "$PROVE" --base "$NMB" >/dev/null 2>&1
 ok "a whole suite that takes over two minutes is not run three times: the proof is skipped" "$(nmf result) $(nmf method)" "NOT_RUN not-narrowed"
+nmrepo nm-moved; printf 'echo "#x" >> "%s/src/calc.sh"\n' "$REG/nm-moved" > tests/zz_test.sh; git add -A >/dev/null 2>&1; git commit -qm moved >/dev/null 2>&1
+bash "$PROVE" --base "$NMB" >/dev/null 2>&1
+ok "a proof during which the code changed records nothing" "$([[ -f "$NMJ" ]] && echo recorded || echo none)" "none"
 
 
 section "the proof narrows on Maven, Go and Cargo"
