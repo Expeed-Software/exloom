@@ -29,3 +29,5 @@ venv/
 .claude/*
 !.claude/reviews/
 !.claude/exloom-*
+!.claude/settings.json
+!.claude/CLAUDE.md
