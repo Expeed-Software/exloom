@@ -11,22 +11,18 @@ The README's quick start is two commands. This page is what `/exloom` does under
 | **Is this a quick fix?** | Yes skips the spec and the plan. The review and the tests are the same |
 | **What kind of work is this?** | **New feature**: the full flow below. **Bug fix**: `exloom:fixing-bugs` — reproduce it, commit the failing test with the fix; no spec, no plan. **Change to existing code**: a short change note instead of a spec; a plan only when there is more than one task |
 | **Review after each task, or once at the end?** | Once at the end (recommended): one review of the whole branch. After each task: L1 also reviews each plan task as it lands |
-| **Run the app once before review?** | Run it: after the tests pass, the change is started and used once, and the result is recorded. Skip it: that step is skipped |
-| **Build in its own folder?** | Its own folder: the job gets a worktree beside the repository, and another feature can start here meanwhile. This folder: one job at a time. `jobs_in_place` in `.exloom.yml` sets which is recommended |
+| **Run the app once before review?** | Run it (recommended): after the tests pass, the change is started and used once, and the result is recorded. Skip it: that step is skipped, and the record says so |
+| **Build in its own folder?** | Its own folder: the job gets a worktree beside the repository, and another feature can start here meanwhile. This folder: one job at a time |
 
 How deep the review goes is not a question. The **risk** is derived from the diff: a normal change gets L1; an API, route or deployment surface, or five or more files, adds the adversarial reviewer; auth, tenancy, secrets, crypto, a migration, a dependency or exloom's own settings adds the security auditor.
 
 If a quick fix turns out to matter, `/harden` recovers the spec from the diff and the person approves it.
 
-## Optional, or mandatory
+## Which branches are checked
 
-A repository runs the gate one of two ways, and `/exloom-setup` asks which.
+The first `/exloom` on a branch counts as a yes once the repository is set up; before that it asks "Use exloom on this branch?" A yes commits the branch's checklist, and that committed checklist is what every hook reads, so the answer holds for every later session on the branch. A branch with no checklist is not checked; in a set-up repository the review records are still guarded on every branch.
 
-**Optional (per branch, the default).** No gate switch is committed. The first `/exloom` on a branch counts as a yes once the repository is set up; before that it asks "Use exloom on this branch?" A yes commits the branch's checklist, and that committed checklist is what every hook reads, so the answer holds for every later session on the branch. A branch that said no is never checked, and nor is a developer who never answered — which is the point: a committed switch would gate the whole team, including the people who chose not to use exloom. Deleting the checklist from the working tree does not revoke the yes; only a commit does.
-
-**Mandatory (repo-wide).** `mandatory: true` in the committed `.exloom.yml` checks every branch, for everyone, once it is on the main line; a branch cannot switch it on or off for itself. The other options behave the same in both modes; on an ungated branch they do nothing.
-
-Neither mode is enforcement. Both are hooks in the developer's own session, and `EXLOOM_REVIEW_SKIP=1` turns them off. What actually stops an unreviewed change from merging is CI and branch protection; the gate's job is to produce evidence those checks can read.
+This is not enforcement. It is hooks in the developer's own session, and `EXLOOM_REVIEW_SKIP=1` turns them off. What actually stops an unreviewed change from merging is CI and branch protection; the gate's job is to produce evidence those checks can read.
 
 With no test command committed, the first `/exloom` on a branch pins one and asks the person to confirm it, in the same dialog as the spec approval. A repository that wants one command for everyone has its lead commit it once through `/exloom-setup`.
 
@@ -50,19 +46,19 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `plan` | a multi-task change needs one | the run's `planner` follows `exloom:planning-for-handoff`; a hook records the plan's path |
 | `build` | tasks remain | the run's `builder`, one task and one commit at a time; a hook marks the task done |
 | `tests` | the pinned test command has not passed on this code | a hook runs `scripts/record-tests.sh`; on a failure the builder fixes the cause, three times at most |
-| `smoke` | the person chose the smoke test, and it has not run on this code | `/smoke-test`, once the tests pass and before the review. A failure is fixed and tried again, three times at most; after that it is reported, not a stop |
+| `smoke` | the person did not skip the smoke test, and it has not run on this code | `/smoke-test`, once the tests pass and before the review. A failure is fixed and tried again, three times at most; after that it is reported, not a stop |
 | `review` | a required reviewer has not covered this code | the run dispatches L1, then the others with L1's findings. Each returns its verdict and a hook records it |
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim, then the same reviewer in verify mode |
 | `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket |
-| `proof` | the proof is switched on, and a risky change has no proof run on this code | `scripts/prove-change-is-tested.sh` |
-| `accept-unproved` | the proof is switched on, the change is risky, and no test is proved to catch it | one click: ship it anyway, or add a test |
+| `proof` | a risky change has no proof run on this code | `scripts/prove-change-is-tested.sh` |
+| `accept-unproved` | the change is risky and no test is proved to catch it | one click: ship it anyway, or add a test |
 | `leftover` | the tests ran with an untracked file the builder called generated, and no person has left it out | one click per path, bound to its contents: leave it out of git, or commit or delete it |
 | `push` | the three guarantees hold | the gate lets it through |
 | `blocked` | a plan task could not be built (the rest is), or the gate cannot name a next step | read the reason it gives |
 
 Work comes before questions: `accept`, `accept-unproved` and `leftover` are reached only when no review, fix, proof or task is still owed, so a person is asked everything at once, at the end.
 
-Tests run **before** the review and commit no code, so nothing that happens after a review can reopen it. The same holds for the smoke test, which runs when the person chose it at the start, and for the proof, which is off unless the repository sets `proof.enabled`.
+Tests run **before** the review and commit no code, so nothing that happens after a review can reopen it. The same holds for the smoke test and the proof.
 
 ## What a push needs
 
@@ -70,21 +66,21 @@ Tests run **before** the review and commit no code, so nothing that happens afte
 |---|---|---|
 | G1 | A person approved the spec | their click, for the spec as it is now |
 | G2 | The final code was reviewed | each required reviewer's own verdict; an open finding needs a verify pass or the person's click |
-| G3 | The tests pass | `record-tests.sh` on the committed code, or CI |
+| G3 | The tests pass | `record-tests.sh` on the committed code |
 
 `exloom_guarantees` prints each as met, accepted or not met; `/exloom status` shows the same in one line. Nothing written in the checklist is read.
 
 ## The proof, and what it costs
 
-Off by default; `proof.enabled` in `.exloom.yml` switches it on.
+It runs on every risky change.
 
 `prove-change-is-tested.sh` runs your tests at the base commit, then at the base with your tests added, then with change and tests together. If your tests pass without your change, they do not test it.
 
-It runs **only the tests your diff touches**, which is why it takes seconds. When the diff touches no test, it runs the tests named after the changed files (`PaymentService.java` → `PaymentServiceTest.java`). The selection comes from the diff, or from the `proof.test_select` option that `/exloom-setup` derives and proves for the repository. If a narrowed command will not run — a layout the built-in adapters guessed wrong — the whole suite is retried before anything is concluded, and the record says `selection_source: fallback`.
+It runs **only the tests your diff touches**, which is why it takes seconds. When the diff touches no test, it runs the tests named after the changed files (`PaymentService.java` → `PaymentServiceTest.java`). The selection comes from the diff; on Gradle each test runs in its own module's and source set's task. If a narrowed command will not run — a layout the built-in adapters guessed wrong — the whole suite is retried before anything is concluded, and the record says `selection_source: fallback`.
 
 It is a report: `n of m criteria proved`, in the checklist and the summary. It holds a push only for a risky change with nothing proved, and then only until a person says to ship it.
 
-The **whole suite** is guarantee 3: `record-tests.sh` runs the pinned command on the committed code. A repository whose suite cannot run on a developer machine sets `ci` to `github` or `azure`, and branch protection carries it.
+The **whole suite** is guarantee 3: `record-tests.sh` runs the pinned command on the committed code. It runs here on every branch, with a time limit of twice its last passing run and at least an hour; a run cut off by the limit is recorded as out of time, not failed.
 
 ## What it relies on in Claude Code
 

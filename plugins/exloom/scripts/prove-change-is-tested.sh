@@ -17,13 +17,11 @@
 #           default branch, else HEAD~1)
 #   --cmd   the test command (default: auto-detected, see below)
 #
-# Repository options, in .exloom.yml: test_command, and under proof: test_report, test_select,
-# test_patterns, not_testable_patterns, mutation_command.
+# The one repository option it reads is test_command, in .exloom.yml.
 #
 # Three results, and they are not the same claim:
 #
 #   PROVED              removing the change makes the tests fail. Strongest.
-#   PROVED_BY_MUTATION  the tests kill the mutants the repo's threshold requires.
 #   NOT_APPLICABLE      the tests do not compile without the change, so the
 #                       question cannot be asked. Recorded, not waived - the
 #                       receipt carries method=not-applicable and the gate says
@@ -36,7 +34,7 @@
 # indistinguishable from a vacuous test, and left the author no exit but a bypass.
 #
 # Exit codes:
-#   0  proved, proved by mutation, or not applicable (all recorded on the receipt)
+#   0  proved or not applicable (all recorded on the receipt)
 #   1  NOT proved: tests still pass without the change  <-- the finding
 #   2  could not run (no test command, no changed sources, worktree failure)
 
@@ -112,12 +110,6 @@ is_test() {
     test-*.sh|*/test-*.sh|*.bats|*_test.dart) return 0 ;;
     *Test.cs|*Tests.cs|*.*Tests/*|*.Test/*) return 0 ;;
   esac
-  local pat
-  while IFS= read -r pat; do
-    [[ -z "$pat" ]] && continue
-    # shellcheck disable=SC2254
-    case "$1" in $pat) return 0 ;; esac
-  done < <(exloom_opt proof.test_patterns "${BASE:-HEAD}" 2>/dev/null)
   return 1
 }
 
@@ -264,10 +256,21 @@ _narrow_cmd() {   # _narrow_cmd <adapter> <paths…>
   local a="$1"; shift
   [[ $# -gt 0 ]] || { printf ''; return 0; }
   local p sel=""
+  for p in "$@"; do [[ "$p" =~ ^[A-Za-z0-9_./@+-]+$ ]] || { printf ''; return 0; }; done   # the result is eval'd
   case "$a" in
-    gradle)
-      for p in "$@"; do sel="$sel --tests '$(_fqn "$p")'"; done
-      printf './gradlew test --continue%s' "$sel" ;;
+    gradle)   # one task per module and source set, so a filter never meets a module without that test
+      local t task grp="" out=""   # task: the source set's own Test task, named after it
+      for p in "$@"; do
+        if [[ "$p" =~ ^(.*/)?src/([A-Za-z0-9_]+)/(java|kotlin|groovy|scala)/ ]]; then
+          t="${BASH_REMATCH[1]%/}"; t=":${t//\//:}"; [[ "$t" == ":" ]] && t=""
+          t="$t:${BASH_REMATCH[2]}"
+        else t=test; fi
+        grp="$grp$t $(_fqn "$p")"$'\n'
+      done
+      for t in $(printf '%s' "$grp" | cut -d' ' -f1 | sort -u); do
+        out="$out $t"; while read -r task p; do [[ "$task" == "$t" ]] && out="$out --tests '$p'"; done <<< "$grp"
+      done
+      printf './gradlew%s' "$out" ;;
     pytest)
       for p in "$@"; do sel="$sel '$p'"; done
       printf 'pytest -q --junitxml=.exloom-junit.xml%s' "$sel" ;;
@@ -299,13 +302,10 @@ _narrow_cmd() {   # _narrow_cmd <adapter> <paths…>
   esac
 }
 
-# Everything the runner wrote that a machine can read, in one file. The repository's own
-# proof.test_report wins: it knows where its runner puts reports.
+# Everything the runner wrote that a machine can read, in one file.
 _report_blob() {   # _report_blob <adapter> <stdout-file>
-  local a="$1" out="$2" blob="$WT/.exloom-report" declared=""
+  local a="$1" out="$2" blob="$WT/.exloom-report"
   : > "$blob" 2>/dev/null || { printf ''; return 0; }
-  declared="$(exloom_opt proof.test_report HEAD 2>/dev/null | head -1)"
-  [[ -n "$declared" ]] && cat "$WT/$declared" >> "$blob" 2>/dev/null
   case "$a" in
     gradle)  find "$WT" -path '*/test-results/*' -name '*.xml' -exec cat {} + >> "$blob" 2>/dev/null ;;
     maven)   find "$WT" -path '*/surefire-reports/*' -name '*.xml' -exec cat {} + >> "$blob" 2>/dev/null ;;
@@ -323,12 +323,6 @@ not_testable() {
     *.css|*.scss|*.sass|*.less|*.png|*.jpg|*.jpeg|*.gif|*.svg|*.ico|*.webp|*.bmp|*.woff|*.woff2|*.ttf|*.otf|*.eot) return 0 ;;
     package.json|package-lock.json|pnpm-lock.yaml|*.lock|go.sum|pom.xml|*.csproj|pubspec.yaml|*.yml|*.yaml|*.json) return 0 ;;
   esac
-  local pat
-  while IFS= read -r pat; do
-    [[ -z "$pat" ]] && continue
-    # shellcheck disable=SC2254
-    case "$1" in $pat) return 0 ;; esac
-  done < <(exloom_opt proof.not_testable_patterns "${BASE:-HEAD}" 2>/dev/null)
   return 1
 }
 
@@ -427,15 +421,7 @@ CMD_BASE="$TESTCMD"; CMD_HEAD="$TESTCMD"
     _sel_head="$(_tests_by_name)"; _sel_base="$_sel_head"
     [[ -n "$_sel_head" ]] && _named=1
   fi
-  _tmpl=""
-  _tmpl="$(exloom_opt proof.test_select HEAD 2>/dev/null | head -1)"
-  if [[ -n "$_tmpl" && "$_tmpl" == *"{tests}"* && -n "$_sel_head" ]]; then
-    CMD_HEAD="${_tmpl//\{tests\}/$(printf '%s' "$_sel_head" | tr '
-' ' ')}"
-    [[ -n "$_sel_base" ]] && CMD_BASE="${_tmpl//\{tests\}/$(printf '%s' "$_sel_base" | tr '
-' ' ')}"
-    SELECTION_SOURCE="proof.test_select"
-  elif [[ -n "$_sel_head" ]]; then
+  if [[ -n "$_sel_head" ]]; then
     _nh="$(_narrow_cmd "$ADAPTER" $_sel_head)"
     if [[ -n "$_nh" ]]; then
       CMD_HEAD="$_nh"
@@ -465,11 +451,7 @@ CMD_BASE="$TESTCMD"; CMD_HEAD="$TESTCMD"
 # `F012_R3_AC2` are read, since a method name cannot contain `/` or `-`.
 # Only passing cases count.
 _criteria_from_reports() {   # _criteria_from_reports <worktree>
-  local wt="$1" glob="" reports=""
-  glob="$(exloom_opt proof.test_report HEAD 2>/dev/null | head -1 | tr -d '[:space:]')"
-  if [[ -n "$glob" ]]; then
-    reports="$(cd "$wt" 2>/dev/null && find . -path "./$glob" -name '*.xml' 2>/dev/null)"
-  fi
+  local wt="$1" reports=""
   if [[ -z "$reports" ]]; then
     # The conventional locations, in the order they are worth trying. Bounded so
     # a huge tree does not turn a proof run into a filesystem walk.
@@ -533,7 +515,6 @@ else:
 # has a number without its units:
 #
 #   three-run       the tests ran without the change and failed. Strongest.
-#   mutation        the tests killed the mutants the repo's threshold requires.
 #   not-applicable  the tests cannot compile without the change, so the question
 #                   cannot be asked. Weakest: it shows the tests depend on the
 #                   change, not that they would notice it being wrong.
@@ -807,49 +788,12 @@ if [[ "$RUN2_VERDICT" == error ]]; then
   echo "  1. A fixture, config or plugin your tests load is missing at the base"
   echo "     commit. Commit it, or make the test provide it."
   echo "  2. The runner crashed. The last 25 lines below name what it could not do."
-  echo "  3. If the change is purely additive, pin proof.mutation_command in .exloom.yml;"
-  echo "     mutation asks the same question without needing the code to be absent."
   echo
   echo "command: $CMD_HEAD"
   echo "--- last 25 lines ---"; tail -25 "$WT/.exloom-out" 2>/dev/null
   exit 2
 fi
 if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && grep -qiE 'cannot find symbol|error: package .* does not exist|compilation failed|compileJava FAILED|ModuleNotFoundError|ImportError|NameError|AttributeError: module|cannot find module|unresolved reference|error TS[0-9]+|undefined reference|undefined: [A-Za-z_]|cannot find function|cannot find value|cannot find type|error CS[0-9]+|error\[E0[0-9]+\]|command not found' "$WT/.exloom-out" 2>/dev/null; then
-  # A purely additive change cannot satisfy the three-run proof: its tests do not
-  # compile at base. Mutation asks the same question without needing the code to
-  # be absent. The contract is the EXIT CODE — the repo owns the tool and the
-  # threshold, exloom does not parse reports.
-  MUTCMD="$(exloom_opt proof.mutation_command HEAD 2>/dev/null | head -1)"
-  if [[ -n "$MUTCMD" ]]; then
-    echo
-    echo "The base run failed to BUILD, so the three-run proof cannot apply here."
-    echo "Falling back to mutation, which does not need the code to be absent."
-    echo "run 3/3 (mutation): mutating the changed code…"
-    # $WT already holds your change and your tests, and the suite passed there —
-    # run 3 above put it in exactly that state before this branch was reached.
-    ( cd "$WT" && eval "$MUTCMD" ) >"$WT/.mut-out" 2>&1
-    mut_rc=$?
-    if [[ $mut_rc -eq 0 ]]; then
-      CRITERIA_RAN="$(_criteria_from_reports "$WT")"
-      _receipt PROVED_BY_MUTATION mutation
-      echo
-      echo "PROVED BY MUTATION — the tests kill the mutants your repo's threshold requires."
-      echo "The three-run proof does not apply to a purely additive change; this answers"
-      echo "the same question (would the tests notice this being wrong?) without needing"
-      echo "the code to be absent."
-      [[ -n "$CRITERIA_RAN" ]] && echo "criteria covered by passing tests: $CRITERIA_RAN"
-      exit 0
-    fi
-    _receipt NOT_PROVED
-    echo
-    echo "NOT PROVED — mutants survived (exit $mut_rc)."
-    echo "Tests exist and pass, but they do not notice the change being wrong."
-    echo
-    echo "command: $MUTCMD"
-    echo "--- last 25 lines ---"; tail -25 "$WT/.mut-out" 2>/dev/null
-    exit 1
-  fi
-
   # NOT the same finding as "the tests passed without the change", and it must not
   # produce the same result. That one says the tests are weak and is the author's
   # to fix. This one says the question cannot be asked here, which is a property
@@ -873,10 +817,7 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && grep -qiE 'cannot find symbol
   echo "     That earns the three-run proof, which is the strongest evidence here."
   echo "  2. If the change is PURELY ADDITIVE — a new API, a new control — then"
   echo "     no such interface exists and this proof cannot apply, however the"
-  echo "     test is written. Pin a mutation command in"
-  echo "     proof.mutation_command in .exloom.yml (committed) that exits 0 when your"
-  echo "     threshold is met, and re-run: PIT, Stryker, mutmut, go-mutesting."
-  echo "     Mutation is slow, so it is a repo's choice and not a requirement."
+  echo "     test is written. On a risky change a person is asked whether to ship it."
   echo
   echo "--- last 25 lines ---"; tail -25 "$WT/.exloom-out" 2>/dev/null
   exit 0
@@ -936,7 +877,6 @@ echo
 echo "What clears it:"
 echo "  1. strengthen the assertions until a test fails without the change;"
 echo "  2. make the runner actually run them (not cached, UP-TO-DATE or filtered out) — check the tail below;"
-echo "  3. for purely additive code, commit proof.mutation_command in .exloom.yml and re-run."
 echo
 echo "--- last 25 lines of the run ---"
 tail -25 "$WT/.exloom-out" 2>/dev/null

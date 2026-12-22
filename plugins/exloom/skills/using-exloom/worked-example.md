@@ -110,5 +110,5 @@ The report and the records are committed once, and `git push -u origin fix/1042-
 | The same finding keeps coming back | `fix` | It is being treated as a design brief. Fix what is cited; a fix needing new architecture is a ticket: accept it with one. |
 | `PROOF VOID` | `tests` | The suite did not pass at the base commit. Either the throwaway worktree lacks gitignored deps, or the pinned test command names test classes that do not exist at the base. |
 | Push blocked on a branch you thought was done | `push` | Run `/exloom`; it names the guarantee that is not met and the step that meets it. |
-| Nothing blocks at all | — | The gate is opt-in: on where the checklist is committed, else only with `mandatory: true` in `.exloom.yml`. |
+| Nothing blocks at all | — | The gate is on where the branch's checklist is committed: run `/exloom` on the branch. |
 | A reviewer that already ran is asked again | `review` | Its verdict covers older code. Only L1 must cover the code you push. |

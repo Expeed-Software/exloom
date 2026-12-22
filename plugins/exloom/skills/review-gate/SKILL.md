@@ -15,7 +15,7 @@ Matching is text-based and binds this session only. exloom judges a push before 
 |---|---|---|---|
 | G1 | A person approved the spec | their click on `Approve spec <path>?`, for the spec as it is now | no: a quick fix, bug fix or change to existing code needs none |
 | G2 | The final code was reviewed | every required reviewer's APPROVED, recorded by the run's hook; `l1-reviewer`'s must cover the pushed code, the others the risky code | yes: one click per open finding |
-| G3 | The tests pass | `record-tests.sh` running the pinned command on the pushed code, exit 0; or the repository hands tests to CI (`ci` in `.exloom.yml`) | only "no test is proved to catch this risky change", by click |
+| G3 | The tests pass | `record-tests.sh` running the pinned command on the pushed code, exit 0, within twice its last passing time or an hour | only "no test is proved to catch this risky change", by click |
 
 `exloom_guarantees <checklist> <tip>` prints each as `met`, `accepted` or `not met`, with the reason. The report in `.claude/reviews/<branch>.md` shows the same lines, so a reader of the pull request sees which were accepted and by which click.
 
@@ -29,11 +29,9 @@ Every one is read from a recorded event: a person's click, a reviewer's verdict 
 | risky: an API, route or deployment surface, or five or more files | L1 + adversarial |
 | risky security: auth, tenancy, secrets, crypto, a migration, a dependency manifest, a deserialization entry point, exloom's own settings | L1 + adversarial + security |
 
-A repository can teach the rule its own vocabulary in `.exloom.yml`: [repository-policy.md](repository-policy.md).
+## The proof and the smoke test
 
-## Optional checks, off by default
-
-The smoke test runs when the person chose it at the start of the branch, or `smoke_test` in `.exloom.yml` makes it the default. The proof is switched on by `proof.enabled`.
+Both run on every branch. The smoke test is skipped only when the person chose `Skip it` at the start, and the record says so.
 
 - **The proof**: `scripts/prove-change-is-tested.sh` runs the tests at the base (must pass), at the base with your tests (must fail), and with both (must pass), and reports `n of m criteria proved`. It blocks only a risky change with nothing proved, until a person accepts that.
 - **The smoke test**: the command run and what it printed, recorded by `record-smoke.sh`. Nothing is committed for it.

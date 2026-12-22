@@ -13,7 +13,6 @@ trap 'cd /; rm -rf "$REG"' EXIT
 . "$X/hooks/lib.sh"
 CFG="$X/scripts/config.sh"
 xset() { bash "$CFG" set "$@" >/dev/null 2>&1; }
-xlist() { bash "$CFG" list "$@" >/dev/null 2>&1; }
 _exloom_managed_settings_path() { printf '%s' "$REG/managed-settings.json"; }
 
 PASS=0; FAIL=0
@@ -24,13 +23,13 @@ B=feat/x; CL=.claude/reviews/$B.md; V=.claude/reviews/$B.verdicts
 repo() {   # repo <name> [nopin]: a gated repo on feat/x; the test command is pinned on the base unless nopin
   local d="$REG/$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/.claude"; cd "$d" || exit 1
   git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-  xset mandatory true; printf 'x\n' > src/base.txt; printf 'exit 0\n' > run-tests.sh
+  bash "$CFG" init >/dev/null 2>&1; printf 'x\n' > src/base.txt; printf 'exit 0\n' > run-tests.sh
   [[ "${2:-}" == nopin ]] || xset test_command 'bash run-tests.sh'
-  [[ -z "${PROOF_ON:-}" ]] || xset proof.enabled true
   git add -A >/dev/null 2>&1; git commit -qm base; git update-ref refs/remotes/origin/main HEAD
   git checkout -q -b $B; mkdir -p "$V"
   printf '# Review: %s\n\n**Base branch:** auto\n**Spec:** none\n**Plan:** none\n' "$B" > "$CL"
   git add -A >/dev/null 2>&1; git commit -qm "chore(review): start"
+  [[ -n "${ASKSMOKE:-}" ]] || { choose smoke "Waive it"; commit "the smoke test is skipped"; }
 }
 commit() { git add -A >/dev/null 2>&1; git commit -qm "${1:-work}" >/dev/null 2>&1; }
 choose() {   # choose <key> <answer>: a person's recorded choice
@@ -219,20 +218,15 @@ ok "a test command is no reason for a security review" "$(exloom_required_review
 xset test_command 'true'; commit "swap the command"
 ok "a changed command is unconfirmed again" "$(g G3)" "not met"
 
-section "tests owned by CI"
-repo ci nopin; git checkout -q main; xset ci 'github'; commit ci; git update-ref refs/remotes/origin/main HEAD
+section "tests always run here"
+repo ci; git checkout -q main; printf 'ci: github\n' >> .exloom.yml; commit ci; git update-ref refs/remotes/origin/main HEAD
 git checkout -q $B; git merge -q --no-edit main >/dev/null 2>&1; choose quick-fix Yes; code src/a.txt
-ok "G3 is met with no local run" "$(g G3)" "met"
+ok "an exloom 7.0 ci setting does not stand in for a local run" "$(g G3)" "not met"
 
 section "risk decides the reviewers"
 repo noproof; choose quick-fix Yes; code src/routes/users.js; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED
-ok "a risky change needs no proof where the repository has not asked for one" "$(next)" "push"
-ok "...and no smoke test either" "$(exloom_smoke_on && echo on || echo off)" "off"
-xset smoke_test true; commit smoke
-ok "the committed option switches the smoke test on" "$(exloom_smoke_on && echo on || echo off)" "on"
-PROOF_ON=1 repo keepproof; xset proof.enabled false; commit "proof off"
-ok "a branch cannot switch off a proof its base asks for" "$(exloom_proof_on && echo on || echo off)" "on"
-PROOF_ON=1 repo risk; choose quick-fix Yes; code src/a.txt
+ok "a risky change needs the proof in every repository" "$(next)" "proof"
+repo risk; choose quick-fix Yes; code src/a.txt
 ok "a small change gets one reviewer" "$(exloom_required_reviewers HEAD)" "l1-reviewer"
 ok "...and is normal" "$(exloom_risk HEAD)" "normal"
 code src/routes/users.js
@@ -361,16 +355,11 @@ ok "...but not with a tool swapped in front" "$(pv 'PATH=/x:$PATH bash /p/script
 ok "the recorder may be read" "$(pv 'cat scripts/record-verdict.sh')" "0"
 ok "...but not through git diff, which can run a configured program" "$(pv 'git diff -- scripts/record-verdict.sh')" "2"
 ok "...and searched for, piped to head" "$(pv 'grep -rn record-verdict scripts | head')" "0"
-xset ci 'github'; xlist skip_branches '*'; git add .exloom.yml >/dev/null 2>&1
-ok "a staged CI setting does not stand in for the tests" "$(exloom_repo_ci HEAD)" ""
-ok "a staged skip list does not skip the gate" "$(exloom_is_skip_branch $B 2>/dev/null && echo skipped || echo gated)" "gated"
-commit "settings on the branch"
-ok "nor do settings the branch commits for itself" "$(exloom_repo_ci HEAD)$(exloom_is_skip_branch $B 2>/dev/null && echo skipped || echo gated)" "gated"
 ok "the gate needs all three guarantees, each met or accepted" "$( exloom_guarantees() { printf 'G1\tmet\tx\t\n'; }; gate )" "2"
 
 repo cmdswap; choose quick-fix Yes; code src/a.txt; xset test_command 'true'; commit "swap the test command"; tests
 ok "a test command changed on the branch needs the person again" "$(g G3)" "not met"
-ok "...and a changed policy file gets the security review" "$(xset max_rounds 9; commit pol; exloom_risk HEAD)" "risky security"
+ok "...and a changed option gets the security review" "$(xset headless_approval true; commit pol; exloom_risk HEAD)" "risky security"
 
 repo samecite; choose quick-fix Yes; code src/a.txt; tests
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\nLOW\tIN-SCOPE\tsrc/a.txt:1\ta nit on the same line\nHIGH\tIN-SCOPE\tDockerfile:3\truns as root\n')"
@@ -437,8 +426,6 @@ ok "nothing is claimed before the gate is met" "$(exloom_pr_note $B)" ""
 tests; verdict l1-reviewer APPROVED; commit records
 ok "the note names exloom and the three checks" "$(exloom_pr_note $B | head -1 | grep -cE '^Checked with exloom [0-9.]+: quick fix: no spec is needed; the review approved this code; the pinned test command passed at [0-9a-f]{12}\.$')" "1"
 ok "...and links the project" "$(exloom_pr_note $B | tail -1)" "https://github.com/Expeed-Software/exloom"
-xset pr_note false; commit "no note"
-ok "a repository can switch it off" "$(exloom_pr_note $B)" ""
 
 section "the approval dialog says where the spec is"
 repo specpath; mkdir -p docs; printf 'R-1 a\n' > docs/s.md; sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/s.md#' "$CL"; commit spec
@@ -571,7 +558,7 @@ ok "after the third fix round a person is asked" "$(next)" "accept"
 section "questions a set-up repository does not ask again"
 rm -rf "$REG/qs1"; mkdir -p "$REG/qs1"; cd "$REG/qs1" || exit 1; git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t; printf 'x\n' > a.txt; git add a.txt; git commit -qm base
 ok "a repository with no options committed is not set up" "$(exloom_set_up && echo yes || echo no)" "no"
-xset max_rounds 3; ok "...nor while they are only on disk" "$(exloom_set_up && echo yes || echo no)" "no"
+bash "$CFG" init >/dev/null 2>&1; ok "...nor while they are only on disk" "$(exloom_set_up && echo yes || echo no)" "no"
 git add .exloom.yml; git commit -qm options; ok "...and is once they are committed" "$(exloom_set_up && echo yes || echo no)" "yes"
 ok "the start asks to use exloom only where the repository is not set up" "$(grep -c 'Unless `exloom_gate_active` or `exloom_set_up`' "$X/skills/exloom/SKILL.md")" "1"
 ok "the spec reviewer gives each item a recommended answer or says why a person must choose" "$(grep -c 'recommended: <the answer to take>' "$X/agents/spec-reviewer.md")$(grep -c 'no recommendation: <why a person must choose>' "$X/agents/spec-reviewer.md")" "31"
@@ -648,8 +635,6 @@ ok "an approval clicked on the main line is recorded in the job's folder" "$(gre
 printf '{"check":"change-is-tested","result":"NOT_PROVED","base":"x","head":"%s","matrix":""}\n' "$(git -C "$J5.worktrees/feat-x" rev-parse HEAD)" >> "$J5.worktrees/feat-x/$V/proof.json"
 ask "Ship branch $B with no test proved to catch the change?" Yes
 ok "...and so is a yes to shipping it unproved" "$(grep -c '"key":"unproved"' "$J5.worktrees/feat-x/$V/person-input.jsonl" 2>/dev/null)" "1"
-repo job2; xset jobs_in_place true; commit "in place"
-ok "a repository that asks for it runs the job in this folder" "$(exloom_job_start $B)$(git rev-parse --abbrev-ref HEAD)" "$B"
 repo job3; printf 'wip\n' > src/wip.txt
 ok "uncommitted work keeps the job in this folder" "$(exloom_job_start $B 2>/dev/null)$(git rev-parse --abbrev-ref HEAD)" "$B"
 
@@ -659,7 +644,7 @@ repo own0; git checkout -q -b feat/y main
 r="$(pre "Run the app once before review, on branch feat/y?")"
 ok "a start question before the branch has a commit of its own is refused" "$(printf '%s' "$r" | tail -1)" "rc=2"
 ok "...and says to commit the checklist first" "$(printf '%s' "$r" | grep -c 'Commit the checklist first')" "1"
-repo qx1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit
+ASKSMOKE=1 repo qx1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit
 r="$(pre "Run the app once before review, on branch $B? It boots the server and calls the new route.")"
 ok "the dialog is refused" "$(printf '%s' "$r" | tail -1)" "rc=2"
 ok "...and the refusal gives the exact wording" "$(printf '%s' "$r" | grep -c "exactly as written, with nothing after it: Run the app once before review, on branch $B?\$")" "1"
@@ -684,23 +669,16 @@ ok "a question about a job in another worktree is refused the same way" "$(pre "
 git worktree remove --force "$REG/qx1.far" 2>/dev/null
 
 section "a branch cannot drop the tests it is checked by"
-repo nt1 nopin; code src/a.txt; xset no_tests true; commit
-ok "no_tests set on the branch itself does not count" "$(g G3)" "not met"
 repo nt2; code src/a.txt; xset test_command ''; commit
 ok "the option file on this branch has no test command" "$(exloom_test_command HEAD)" ""
-ok "...and removing the one the main line pins is not accepted" "$(exloom_guarantees "$CL" "$(exloom_review_tip)" | awk -F'\t' '$1=="G3"{print $3}')" "this branch removes the test command the main line pins"
-d="$REG/nt3"; rm -rf "$d"; mkdir -p "$d/src"; cd "$d" || exit 1
-git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-xset mandatory true; xset no_tests true; printf 'x\n' > src/base.txt; git add -A >/dev/null 2>&1; git commit -qm base; git update-ref refs/remotes/origin/main HEAD
-git checkout -q -b $B; mkdir -p "$V"; printf '# c\n**Spec:** none\n**Plan:** none\n' > "$CL"; commit; code src/a.txt
-ok "no_tests on the main line does count" "$(g G3)" "met"
+ok "...and the tests cannot be met without one" "$(g G3)" "not met"
 d="$REG/nt4"; rm -rf "$d"; mkdir -p "$d/src"; cd "$d" || exit 1
 git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
 printf 'x\n' > src/base.txt; git add -A >/dev/null 2>&1; git commit -qm base; git update-ref refs/remotes/origin/main HEAD
 git checkout -q -b $B; xset test_command 'true'; commit; printf 'notes\n' > NOTES.md; commit
 ok "a first option file that only pins a test command does not raise the risk" "$(exloom_risk HEAD)" "normal"
-xlist proof.not_testable_patterns 'src/**'; commit
-ok "...and one that loosens a check does" "$(exloom_risk HEAD | cut -d' ' -f1)" "risky"
+xset headless_approval true; commit
+ok "...and one that lets a run stand in for a person does" "$(exloom_risk HEAD | cut -d' ' -f1)" "risky"
 
 section "a run's agents cannot be forged or talked to"
 repo fg1; code src/a.txt; run_started "$X/workflows/run.js" r1
@@ -934,18 +912,6 @@ ok "the run takes a fixer's word that a finding needs a decision to the person" 
 ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^try { result = await main() } catch' "$X/workflows/run.js")" "11"
 ok "the skill waits only when nobody is there, and ends with a line a caller can read" "$(grep -c 'exloom_job_wait "<F>".*exloom: needs a decision' "$X/skills/exloom/SKILL.md")$(grep -c 'with a person there, end your turn' "$X/skills/exloom/SKILL.md")" "11"
 
-section "mandatory cannot be dodged"
-repo md1; git checkout -q main; printf 'future_option: true\n' >> .exloom.yml; commit; git update-ref refs/remotes/origin/main HEAD
-git checkout -q -b feat/nochk
-ok "an option file on the main line that does not parse still gates the branch" "$(exloom_gate_active && echo on || echo off)" "on"
-ok "...so its push is stopped" "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push origin feat/nochk"}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
-d="$REG/md2"; rm -rf "$d"; mkdir -p "$d"; cd "$d" || exit 1; git init -q -b production . 2>/dev/null; git config user.email t@e.com; git config user.name t
-xset mandatory true; printf 'x\n' > a.txt; git add -A >/dev/null 2>&1; git commit -qm base
-git update-ref refs/remotes/origin/production HEAD; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/production
-git checkout -q -b feat/own; xset mandatory false; git add -A >/dev/null 2>&1; git commit -qm "switch it off"
-ok "with no main line found, a branch cannot switch mandatory off for itself" "$(exloom_gate_active && echo on || echo off)" "on"
-repo md3; git checkout -q --orphan lone; git rm -q --cached .exloom.yml >/dev/null 2>&1; rm -f .exloom.yml; git commit -qm lone >/dev/null 2>&1
-ok "...nor can a branch with no history in common" "$(exloom_gate_active && echo on || echo off)" "on"
 
 section "one click approves one spec"
 repo sp1; mkdir -p docs; printf -- '---\nstatus: draft\n---\nR-1 one\n' > docs/x.md; printf '# c\n**Spec:** docs/x.md\n**Plan:** none\n' > $CL; commit
@@ -982,14 +948,12 @@ section "the branch that first commits the options is not checked by them"
 d="$REG/su1"; rm -rf "$d"; mkdir -p "$d/src"; cd "$d" || exit 1
 git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
 printf 'x\n' > src/base.txt; git add -A >/dev/null 2>&1; git commit -qm base; git update-ref refs/remotes/origin/main HEAD
-git checkout -q -b chore/exloom-setup; xset mandatory true; xset test_command 'true'; git add -A >/dev/null 2>&1; git commit -qm "chore(exloom): set up exloom"
-ok "a setup branch that switches mandatory on is not gated itself" "$(exloom_gate_active && echo on || echo off)" "off"
+git checkout -q -b chore/exloom-setup; bash "$CFG" init >/dev/null 2>&1; xset test_command 'true'; git add -A >/dev/null 2>&1; git commit -qm "chore(exloom): set up exloom"
+ok "a setup branch is not gated itself" "$(exloom_gate_active && echo on || echo off)" "off"
 ok "...so its push goes through" "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push origin chore/exloom-setup"}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "0"
-git checkout -q main; git merge -q --ff-only chore/exloom-setup; git update-ref refs/remotes/origin/main HEAD; git checkout -q -b feat/after
-ok "once the options are on the main line every branch is gated" "$(exloom_gate_active && echo on || echo off)" "on"
 
 section "a serious fault found in old code is a person's call"
-sec() { choose quick-fix Yes; code src/AuthService.java; tests; verdict l1-reviewer APPROVED "${2:-}"; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED "$1"; }
+sec() { choose quick-fix Yes; code src/AuthService.java; tests; [[ -n "${NOPROOF:-}" ]] || proof PROVED; verdict l1-reviewer APPROVED "${2:-}"; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED "$1"; }
 P1="$(printf 'HIGH\tPRE-EXISTING\tsrc/base.txt:1\tany key can be used as another\n')"
 repo pre0; sec "" "$P1"
 ok "only the security auditor's word on old code stops a branch" "$(next) $(g G2)" "push met"
@@ -1005,7 +969,7 @@ ok "the checklist says a person accepted it" "$(grep -c '^| src/base.txt:1 | HIG
 repo pre2; sec "$P1"
 ask "Finding src/base.txt:1 on branch $B?" "Fix again"
 ok "asked to fix it, the fixer gets it" "$(next) $(exloom_open_findings "$CL" "$(exloom_review_tip)" | cut -f6)" "fix fix"
-R1="$(git rev-parse HEAD)"; code src/base.txt fixed; tests
+R1="$(git rev-parse HEAD)"; code src/base.txt fixed; tests; proof PROVED
 ok "the fix is verified" "$(next)" "review"
 verdict l1-reviewer APPROVED; verdict security-auditor APPROVED "$(printf 'HIGH\tADDRESSED\tsrc/base.txt:1\t\n')" --mode verify --from "$R1"
 ok "...and once addressed the branch is ready" "$(next) $(g G2)" "push met"
@@ -1014,7 +978,7 @@ ok "...and the checklist shows it fixed" "$(grep -c '^| src/base.txt:1 | HIGH | 
 repo pre3; sec "$(printf 'MED\tPRE-EXISTING\tsrc/base.txt:1\tan old wart\nLOW\tPRE-EXISTING\tsrc/base.txt:2\tanother\n')"
 ok "a lesser fault in old code is noted and stops nothing" "$(next) $(g G2)" "push met"
 repo pre4; sec "$(printf 'HIGH\tPRE-EXISTING\tsrc/base.txt:1\t\n')"
-PROOF_ON=1 repo pre5; sec "$P1"
+repo pre5; NOPROOF=1 sec "$P1"
 ok "work still owed is done before a person is asked" "$(next)" "proof"
 proof PROVED
 ok "...and then the question comes" "$(next)" "accept"
@@ -1059,7 +1023,7 @@ ok "...and so is an ordinary write from outside" "$(opv '{"tool_name":"Write","t
 ok "a run that stops answering says to reload" "$(grep -c 'run /reload-plugins, then /exloom' "$X/workflows/run.js")" "1"
 
 section "time away is not counted as work"
-repo tm1; code src/a.txt; T0="$(date -u +%s)"; ago() { date -u -d "@$(( T0 - $1 * 60 ))" +%Y-%m-%dT%H:%M:%SZ; }
+ASKSMOKE=1 repo tm1; code src/a.txt; T0="$(date -u +%s)"; ago() { date -u -d "@$(( T0 - $1 * 60 ))" +%Y-%m-%dT%H:%M:%SZ; }
 ok "work with no long gap shows no idle time" "$(exloom_branch_summary $B | grep -c idle)" "0"
 printf '{"agent":"l1-reviewer","key":"final","at":"%s"}\n' "$(ago 180)" >> "$V/dispatches.jsonl"
 ok "hours with nothing recorded are shown as idle, not as work" "$(exloom_branch_summary $B | grep -cE '^3 h [0-9]+ min \([0-9] min working, (2 h 59|3 h [0-9]+) min idle\)')" "1"
