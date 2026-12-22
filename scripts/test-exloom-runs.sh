@@ -532,6 +532,16 @@ ok "...nor a path outside the repository" "$(step exloom:planner '{"plan":"../p.
 ok "the planner's committed plan is recorded by the hook" "$(step exloom:planner '{"plan":"docs/p.md","status":"done","note":"n"}' r5 | f recorded)" "true"
 ok "...in the checklist's Plan line, committed" "$(git show HEAD:$CL | grep -c '^\*\*Plan:\*\* docs/p.md$')" "1"
 
+repo tc1; printf '{}\n' > package.json; mkdir -p node_modules/.bin; printf '#!/bin/sh\nexit 1\n' > node_modules/.bin/jest; chmod +x node_modules/.bin/jest
+printf 'node_modules/\n' > .gitignore; commit; TF="$(git rev-parse HEAD)"; code src/a.test.js; run_started "$X/workflows/run.js" t1
+ok "after a task, the tests it changed run alone, through the hook" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | f passed)" "false"
+ok "...with the narrowed command" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | grep -c 'check: ./node_modules/.bin/jest')" "1"
+printf '#!/bin/sh\nexit 0\n' > node_modules/.bin/jest
+ok "...and pass when they pass" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "true"
+ok "...writing no proof record" "$([[ -f $V/proof.json ]] && echo yes || echo no)" "no"
+ok "outside a run the full command runs instead" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" zz | grep -c 'check:')" "0"
+ok "the run tests each task after it is built" "$(grep -c 'taskTests(n)' "$X/workflows/run.js")" "2"
+
 section "the design, the smoke choice and three fix rounds"
 repo ds1; mkdir -p docs; printf -- '---\nstatus: draft\n---\n\nR-1 · event: WHEN a runs THE SYSTEM SHALL b\n\nAC-1 · unit: Given a, when b, then c\n' > docs/s.md
 printf '# c\n**Spec:** docs/s.md\n**Plan:** none\n\n## Spec review\n\nnone\n' > $CL; commit; choose work-type "New feature"; commit

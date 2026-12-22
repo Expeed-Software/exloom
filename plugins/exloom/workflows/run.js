@@ -13,7 +13,7 @@ const NEXT = obj({
   reviewers: { type: 'array', items: obj({ agent: str, mode: str, from: str }, ['agent', 'mode']) },
   findings: { type: 'array', items: obj({ agent: str, cite: str, severity: str, reason: str }, ['cite', 'reason']) },
 }, ['step'])
-const TESTS = obj({ passed: { type: 'boolean' }, exit_code: { type: 'integer' }, output: str }, ['passed'])
+const TESTS = obj({ passed: { type: 'boolean' }, exit_code: { type: 'integer' }, output: str, from: str }, ['passed'])
 const COMMIT = obj({ committed: { type: 'boolean' }, note: str, step: str, head: str, status: str, summary: str }, ['committed'])
 const BUILT = obj({ task: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, commit: str, recorded: { type: 'boolean' } }, ['status', 'note'])
 const PLANNED = obj({ plan: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, recorded: { type: 'boolean' } }, ['plan', 'status', 'note'])
@@ -65,6 +65,7 @@ async function notDone(n) {
   return c && Array.isArray(c.items) ? c.items.filter(i => !i.done).map(i => `- ${i.instruction}${i.evidence ? ` (${i.evidence})` : ''}`).join('\n') : null
 }
 
+const taskTests = (n) => agent(`Return the structured output with passed false and from "${n.head}".`, { agentType: 'exloom:step-tests', schema: TESTS, label: `task ${n.task} tests`, phase: 'Build', effort: 'low' })
 async function buildTask(n) {
   const what = n.task
     ? `Execute task ${n.task}${n.task_title ? ` (${n.task_title})` : ''} of the plan ${n.plan} on branch ${n.branch}. Spec: ${n.spec}.`
@@ -73,6 +74,15 @@ async function buildTask(n) {
   if (!b || b.status !== 'done') {
     if (!n.task) return stop('person', n, `the build is blocked: ${b ? b.note : 'the builder did not finish'}`)
     skipped.push({ task: n.task, note: b ? b.note : 'the builder did not finish' })
+  }
+  if (b && b.status === 'done' && n.task) {
+    let c = await taskTests(n)
+    if (c && !c.passed) {
+      const f = await work(`The tests task ${n.task} added or changed fail on branch ${n.branch}. Their output ends:\n${c.output}\n\nFind the cause, fix it and commit. Do not weaken or delete a test to make it pass.\nReturn task "".`, { agentType: 'exloom:builder', schema: BUILT, label: `task ${n.task} tests`, phase: 'Build' })
+      if (f && f.commit) b.commit = f.commit
+      c = await taskTests(n)
+    }
+    if (!c || !c.passed) { skipped.push({ task: n.task, note: `its tests fail:\n${c ? c.output : '(no result)'}` }); return null }
   }
   if (!b || b.status !== 'done' || !n.task || !n.task_review) return null
   let v = await work(`Review task ${n.task} of ${n.plan}. Diff: git diff ${n.head}..${b.commit}\n\nReturn head ${b.commit}, mode full, task "${n.task}".`,
