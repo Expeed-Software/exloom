@@ -762,14 +762,17 @@ _exloom_task_risk() {   # stdin: a spec or change note. Its requirements, else i
   else printf normal; fi
 }
 exloom_prove_recommended() { [[ "$(_exloom_task_risk < "$1" 2>/dev/null)" == risky* ]] && printf 'Prove it' || printf 'Skip it'; }   # <spec>
+_exloom_code_files() {   # <base> <tip> <changed files>: those that are neither a document nor named a test
+  { printf '%s\n' "$3" | grep '^\.claude/'
+    printf '%s\n' "$3" | grep -v '^\.claude/' | grep -viE '^$|\.md$|(^|/)README(\.(md|txt|rst|adoc))?$|^docs/.*\.(mmd|txt|adoc|rst|png|jpe?g|svg|pdf|drawio)$' \
+      | while IFS= read -r f; do _exloom_named_test "$f" || printf '%s\n' "$f"; done; } | grep .
+}
 exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alone are normal; else the changed code, raised by the task
   local tip="$1" base files code cl spec t level=normal why=""
   base="${2:-$(exloom_fork_point "$tip" 2>/dev/null)}"; [[ -n "$base" ]] || return 1
   files="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   _exloom_settings_changed "$base" "$tip" || files="$(printf '%s\n' "$files" | grep -vxF '.exloom.yml')"
-  code="$({ printf '%s\n' "$files" | grep '^\.claude/'
-    printf '%s\n' "$files" | grep -v '^\.claude/' | grep -viE '^$|\.md$|(^|/)README(\.(md|txt|rst|adoc))?$|^docs/.*\.(mmd|txt|adoc|rst|png|jpe?g|svg|pdf|drawio)$' \
-      | while IFS= read -r f; do _exloom_named_test "$f" || printf '%s\n' "$f"; done; } | grep .)"
+  code="$(_exloom_code_files "$base" "$tip" "$files")"
   _sec() { level="risky security"; why="${why:+$why; }$1"; }
   _risky() { [[ "$level" == normal ]] && level=risky; why="${why:+$why; }$1"; }
   exloom_security_surface "$base" "$tip" && _sec "a dependency manifest or a deserialization entry point"
@@ -929,8 +932,10 @@ _exloom_tests_line() {   # <checklist> <tip>: the last run of the command pinned
 }
 _exloom_proof_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -F '"result":' | tail -1; }
 
-exloom_smoke_wanted() {   # <checklist> <tip>: unless the person chose to skip it at the start
-  [[ "$(_exloom_person_choice "$1" smoke "$2" 0)" != "Waive it" ]]
+exloom_smoke_wanted() {   # <checklist> <tip>: unless the person chose to skip it, or the change has no app code to start
+  local base
+  [[ "$(_exloom_person_choice "$1" smoke "$2" 0)" != "Waive it" ]] && base="$(exloom_fork_point "$2" 2>/dev/null)" || return 1
+  [[ -z "$base" ]] || _exloom_code_files "$base" "$2" "$(git -c core.quotepath=false diff --no-ext-diff --name-only "$base" "$2" -- . ':(exclude).claude' 2>/dev/null)" >/dev/null
 }
 _exloom_smoke_done() {   # <checklist> <tip>: the last smoke run was of this code; a failed one is reported, not run again
   local line sha; line="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
