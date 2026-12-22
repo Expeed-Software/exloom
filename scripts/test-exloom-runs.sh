@@ -244,6 +244,8 @@ ok "with no proof run the step is the proof" "$(next)" "proof"
 proof NOT_APPLICABLE
 proof NOT_TESTABLE "$(git rev-parse HEAD~1)"
 ok "a proof measured from anywhere but the start of the branch does not count" "$(next)" "proof"
+proof NOT_RUN
+ok "a proof that did not run needs a person's yes" "$(next)" "accept-unproved"
 proof NOT_APPLICABLE
 ok "tests that do not load without the change prove nothing" "$(next)" "accept-unproved"
 ok "G3 is not met" "$(g G3)" "not met"
