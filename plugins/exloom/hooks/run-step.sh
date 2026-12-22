@@ -66,8 +66,9 @@ exloom:step-next)
   fi
   if [[ "$step" == review ]]; then
     while IFS=$'\t' read -r a m f; do [[ -n "$a" ]] || continue
-      pj=""; [[ "$a|$m" == l1-reviewer\|full ]] && pj="$(exloom_review_parts "$base" "$tip" | while IFS= read -r p; do printf '"%s",' "$(_js "$p")"; done)"
-      revs="${revs:+$revs,}{\"agent\":\"$a\",\"mode\":\"$m\",\"from\":\"$f\",\"parts\":[${pj%,}]}"
+      pj=""; [[ "$a|$m" == l1-reviewer\|full ]] && while IFS= read -r p; do IFS=$'\t' read -ra fs <<< "$p"; q=""
+        for x in "${fs[@]}"; do q="${q:+$q,}\"$(_js "$x")\""; done; pj="${pj:+$pj,}[$q]"; done < <(exloom_review_parts "$base" "$tip")
+      revs="${revs:+$revs,}{\"agent\":\"$a\",\"mode\":\"$m\",\"from\":\"$f\",\"parts\":[$pj]}"
     done < <(exloom_review_plan "$CL" "$tip" 2>/dev/null)
     docs="$(exloom_doc_warnings "$CL" HEAD 2>/dev/null | sed -e 's/^exloom: //' -e 's/ Update it (.*//' | cut -c1-300 | head -8)"
   fi
@@ -162,6 +163,11 @@ exloom:builder)
   set -- --agent "$agent" --verdict "$verdict" --head "${head:-HEAD}" --round-needed "$rn"
   [[ -s "$tsv" ]] && set -- "$@" --findings "$tsv"
   [[ -n "$task" ]] && set -- "$@" --task "$task"
+  if [[ "$agent" == l1-reviewer && -z "$task" && "$mode" != verify ]]; then
+    np="$(exloom_review_parts "$(exloom_fork_point "$head")" "$head" | grep -c .)"
+    [[ $np -eq 0 && -z "$part" ]] || [[ "$part" =~ ^([1-9][0-9]*)/$np$ && ${BASH_REMATCH[1]} -le $np ]] \
+      || _deny "This branch is reviewed in $np parts. Return the part the prompt named, as k/$np."
+  fi
   [[ -n "$part" ]] && set -- "$@" --part "$part"
   [[ "$mode" == verify && -n "$from" ]] && set -- "$@" --mode verify --from "$from"
   msg="$(bash "$ROOT/scripts/record-verdict.sh" "$@" 2>&1 >/dev/null)"; rc=$?

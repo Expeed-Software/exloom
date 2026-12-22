@@ -3517,13 +3517,16 @@ section "a large diff is reviewed in parts, and counts once every part has a ver
 subrepo parts
 RVF="$HOOKS_ABS/../scripts/record-verdict.sh"
 PC=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$PC")"; printf '# checklist\n' > "$PC"
-seq 1 1500 > src/big1.txt; seq 1 1500 > src/big2.txt; printf 'x\n' > src/small.txt
+seq 1 1500 > src/big1.txt; seq 1 1500 > src/big2.txt; printf 'x\n' > 'src/my small.txt'
 git add -A >/dev/null 2>&1; git commit -qm big >/dev/null 2>&1
 PB="$(exloom_fork_point HEAD)"; PH="$(git rev-parse HEAD)"
 ok "a diff past 2000 changed lines is split into parts" "$(exloom_review_parts "$PB" HEAD | grep -c .)" "2"
-ok "...and every changed file is in exactly one part" "$(exloom_review_parts "$PB" HEAD | tr ' ' '\n' | grep -c '^src/')" "3"
+ok "...and every changed file is in exactly one part" "$(exloom_review_parts "$PB" HEAD | tr '\t' '\n' | grep -c '^src/')" "3"
+ok "...a path with a space stays one path" "$(exloom_review_parts "$PB" HEAD | tr '\t' '\n' | grep -cx 'src/my small.txt')" "1"
 ok "a small diff is one part, so it is not split" "$(exloom_review_parts "$(git rev-parse HEAD~0)" HEAD | grep -c .)" "0"
 bash "$RVF" --agent l1-reviewer --verdict APPROVED --head "$PH" --round-needed NO --part 1/2 >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm v >/dev/null 2>&1
+bash "$RVF" --agent l1-reviewer --verdict APPROVED --head "$PH" --round-needed NO --part 1/1 >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm v >/dev/null 2>&1
+ok "a verdict that claims one part of one is not a review" "$(_exloom_last_verdict "$PC" HEAD l1-reviewer)" ""
 ok "one part approved is not a review" "$(_exloom_last_verdict "$PC" HEAD l1-reviewer)" ""
 bash "$RVF" --agent l1-reviewer --verdict APPROVED --head "$PH" --round-needed NO --part 2/2 >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm v >/dev/null 2>&1
 ok "every part approved is" "$(_exloom_last_verdict "$PC" HEAD l1-reviewer | cut -d' ' -f1-2)" "APPROVED $PH"
