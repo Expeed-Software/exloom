@@ -1936,6 +1936,26 @@ ok "...and the receipt names the method that produced it" \
 ok "...and the message names the additive case and the way out" \
    "$(printf '%s' "$out" | grep -c 'PURELY ADDITIVE' | head -1)" "1"
 
+section "a change whose tests need its new code is proved by putting back one file"
+subrepo putback noorigin
+cat > "$REG/putback/runner.sh" <<'MK'
+#!/usr/bin/env bash
+grep -q calls tests/t.txt 2>/dev/null || exit 0
+[[ -f src/newapi.txt ]] || { echo "error: cannot find symbol: newApi" >&2; exit 1; }
+grep -qx v2 src/core.txt || { echo "expected v2" >&2; exit 1; }
+MK
+xset test_command 'bash runner.sh'
+mkdir -p tests && printf 'placeholder\n' > tests/t.txt; printf 'v1\n' > src/core.txt
+git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
+printf 'brand new api\n' > src/newapi.txt; printf 'v2\n' > src/core.txt; printf 'calls the new api\n' > tests/t.txt
+git add -A >/dev/null 2>&1; git commit -qm add >/dev/null 2>&1
+printf 'opted in\n' >> .claude/reviews/feat/plan.md; git add -A >/dev/null 2>&1; git commit -qm optin >/dev/null 2>&1
+out="$(bash "$PROVE" 2>&1)"
+PJ=".claude/reviews/feat/plan.verdicts/proof.json"
+ok "the tests build with the old core put back, and fail: PROVED" "$(sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' "$PJ" | tail -1)" "PROVED"
+ok "...by putting back one file" "$(sed -n 's/.*"method":"\([a-z-]*\)".*/\1/p' "$PJ" | tail -1)" "put-back"
+ok "...and the message names the file" "$(printf '%s' "$out" | grep -c 'old src/core.txt put back')" "1"
+
 
 cd "$WORK" || exit 1
 

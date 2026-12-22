@@ -109,7 +109,7 @@ for (let i = 0; i < 120; i++) {
   repeats = key === last ? repeats + 1 : 0; last = key
   if (repeats >= 2) return stop('stuck', n, `the step "${n.step}" did not move the branch forward: ${n.reason}`)
   if (PERSON.includes(n.step)) return { ...stop('person', n), findings: n.findings || [] }
-  if (n.step === 'build' && !n.task && skipped.length) return stop('person', { ...n, step: 'blocked' }, `the rest of the plan is built, but not:\n${skipped.map(s => `- task ${s.task}: ${s.note}`).join('\n')}`)
+  if ((n.step === 'build' && !n.task || n.step === 'push') && skipped.length) return stop('person', { ...n, step: 'blocked' }, `the rest of the plan is built, but not:\n${skipped.map(s => `- task ${s.task}: ${s.note}`).join('\n')}`)
 
   if (n.step === 'commit') { await commit('Report'); continue }
   if (n.step === 'commit-work') {
