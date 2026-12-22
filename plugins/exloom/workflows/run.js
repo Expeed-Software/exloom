@@ -53,7 +53,7 @@ function reviewPrompt(n, r, known) {
   let p = `Review branch ${n.branch} at ${n.head}. Diff: git diff ${n.base}...${n.head}\n`
   if (n.spec && n.spec !== 'none') p += `Spec: ${n.spec}\n`
   if (known.length) p += `\nL1 already reported and these are being handled, so do not re-report them:\n${lines(known)}\n`
-  if (r.part) p += `\nReview only these files, part ${r.part} of the branch; other reviews read the rest:\n${r.files.split(' ').join('\n')}\n`
+  if (r.part) p += `\nReview only these files, part ${r.part} of the branch; other reviews read the rest:\n${r.files.join('\n')}\n`
   return p + `\nReturn head ${n.head}, mode full${r.part ? `, part "${r.part}"` : ''}.`
 }
 const review = (n, r, known) => work(reviewPrompt(n, r, known), { agentType: `exloom:${r.agent}`, schema: VERDICT, label: `${r.agent} (${r.mode})`, phase: 'Review' })

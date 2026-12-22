@@ -824,14 +824,22 @@ _exloom_last_verdict() {   # <checklist> <tip> <agent>
   sha="$(printf '%s' "$last" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
   kind=APPROVED; [[ "$last" == *'"verdict":"REJECTED"'* ]] && kind=REJECTED
   printf '%s\n' "$lines" | grep -F "\"head\":\"$sha\"" | grep -qF '"verdict":"REJECTED"' && kind=REJECTED
-  local np k; np="$(printf '%s' "$last" | sed -n 's/.*"part":"[0-9]*\/\([0-9]*\)".*/\1/p')"   # a review in parts counts once every part has a verdict
+  local np=0 k   # a full L1 review of a branch split in parts counts once every part has a verdict
+  [[ "$3" == l1-reviewer && "$last" != *'"mode":"verify"'* ]] && np="$(exloom_review_parts "$(exloom_fork_point "$sha")" "$sha" | grep -c .)"
   for (( k = 1; k <= ${np:-0}; k++ )); do printf '%s\n' "$lines" | grep -F "\"head\":\"$sha\"" | grep -qF "\"part\":\"$k/$np\"" || return 0; done
   printf '%s %s %s' "$kind" "$sha" "$(printf '%s' "$last" | sed -n 's/.*"at":"\([^"]*\)".*/\1/p')"
 }
 
-exloom_review_parts() {   # <base> <tip>: the changed files, one part per line, each under 2000 changed lines; nothing when one part holds them
-  git diff --numstat "$1" "$2" -- . ':(exclude).claude/reviews' 2>/dev/null \
-    | awk -F'\t' '{n=($1=="-"?0:$1)+($2=="-"?0:$2); if (s && s+n>2000) {print p; p=""; s=0; k++} p=p (p==""?"":" ") $3; s+=n} END{if (p!="") print p; if (!k) exit 1}' | { mapfile -t P; [[ ${#P[@]} -gt 1 ]] && printf '%s\n' "${P[@]}"; true; }
+exloom_review_parts() {   # <base> <tip>: one part per line, paths tab-separated, each under 2000 changed lines; nothing when one part holds them
+  local a d f s=0 p="" P=()
+  while IFS=$'\t' read -r -d '' a d f; do
+    [[ "$f" == *[$'\t\n']* ]] && return 0
+    [[ "$a" =~ ^[0-9]+$ ]] || a=0; [[ "$d" =~ ^[0-9]+$ ]] || d=0
+    if [[ -n "$p" ]] && (( s + a + d > 2000 )); then P+=("$p"); p=""; s=0; fi
+    p="${p:+$p$'\t'}$f"; s=$(( s + a + d ))
+  done < <(git -c core.quotepath=false diff --no-ext-diff --no-textconv --no-renames --numstat -z "$1" "$2" -- . ':(exclude).claude/reviews' 2>/dev/null)
+  [[ -n "$p" ]] && P+=("$p")
+  [[ ${#P[@]} -gt 1 ]] && printf '%s\n' "${P[@]}"; true
 }
 
 _exloom_finding_answer() {   # <checklist> <tip> <fingerprint>: prints "<answer> <at>"
@@ -1315,7 +1323,7 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
       [[ -n "$spec" && "$spec" != none ]] && built="$(_exloom_show "$tip" "$spec" | tr -d '\r' | sed -n 's/^\(R-[0-9]*\)[[:space:]]*·[^:]*:[[:space:]]*/- \1: /p' | sed 's/[[:space:]]*\[[^]]*\][[:space:]]*$//')"
       [[ -z "$built" ]] || printf '\n### What was built\n\n%s\n' "$built"
       line="$(_exloom_show "$tip" "$v/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
-      [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed -E 's/ *$//; s#://[^/@ ]*@#://***@#g; s/(token|key|secret|passw[a-z]*|auth[a-z]*|bearer)([=: ]+)[^ ]+/\1\2***/Ig')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
+      [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed -E 's/ *$//; s#://[^/@ ]*@#://***@#g; s/(authorization[=: ]+)((bearer|basic|token) +)?[^ ]+/\1***/Ig; s/(^| )(-u|--user)([= ]+)[^ ]+/\1\2\3***/g; s/(token|key|secret|passw[a-z]*|auth[a-z]*|bearer)([=: ]+)[^ *]+/\1\2***/Ig')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
       look="$( exloom_smoke_wanted "$cl" "$tip" || printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
         [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$(_exloom_by "$log" "\"key\":\"unproved\",\"answer\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\"" | sed 's/ on .*//')"
         for ag in $(exloom_required_reviewers "$tip"); do _exloom_standing_findings "$cl" "$tip" "$ag" | awk -F'\t' '$6==1'; done | while IFS=$'\t' read -r ag f fp _ why _; do
