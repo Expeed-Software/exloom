@@ -1,10 +1,16 @@
-import asyncio, json, os, subprocess, sys, time
+import asyncio, json, os, subprocess, sys, tempfile, time
 from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions
 from claude_agent_sdk.types import PermissionResultAllow
 
-cwd, plugin, prompt_file, log_path, cli = sys.argv[1:6]
-if not os.path.exists(os.path.join(cwd, ".git", "exloom-bench")):
-    sys.exit("person.py answers only in a clone bench/run.sh made")
+src, base, name, plugin, prompt_file, log_path, cli = sys.argv[1:8]
+def git(*a): return subprocess.run(["git", *a], check=True, capture_output=True, text=True).stdout.strip()
+# It answers only in a clone of its own making, so a scripted click can never land in a real repository.
+work = tempfile.mkdtemp(prefix="exloom-bench-"); bare, cwd = os.path.join(work, "base.git"), os.path.join(work, name)
+sha, branch = git("-C", src, "rev-parse", "--verify", base + "^{commit}"), base.split("/")[-1]
+git("clone", "-q", "--bare", src, bare); git("-C", bare, "branch", "-f", branch, sha); git("-C", bare, "symbolic-ref", "HEAD", "refs/heads/" + branch)
+git("clone", "-q", bare, cwd); git("-C", cwd, "checkout", "-q", "-b", "bench/" + name)
+git("-C", cwd, "config", "user.name", "exloom bench scripted"); git("-C", cwd, "config", "user.email", "bench@invalid")
+print(sha, cwd)
 prompt = open(prompt_file, encoding="utf-8").read()
 log = open(log_path, "w", encoding="utf-8")
 hook = plugin.replace("\\", "/") + "/hooks/record-person-input.sh"
