@@ -522,7 +522,7 @@ ok "a builder in the run marks its task done" "$(step exloom:builder '{"task":"1
 commit
 ok "...and the next task is the second" "$(step exloom:step-next '{"step":"pending"}' | f task)" "2"
 ok "a task the run could not build is passed over, so the rest is built" "$(step exloom:step-next '{"step":"pending","task":"2"}' | f step)$(step exloom:step-next '{"step":"pending","task":"2"}' | f task)" "build"
-ok "...and the run tells a person of it at the end, never in between" "$(grep -c "n.step === 'build' && !n.task && skipped.length) return stop('person', { ...n, step: 'blocked' }" "$X/workflows/run.js")$(grep -c "return stop('person', n, .task " "$X/workflows/run.js")" "10"
+ok "...and the run tells a person of it at the end, never in between" "$(grep -c "n.step === 'build' && !n.task || n.step === 'push') && skipped.length) return stop('person', { ...n, step: 'blocked' }" "$X/workflows/run.js")$(grep -c "return stop('person', n, .task " "$X/workflows/run.js")" "10"
 
 repo pl1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; mkdir -p docs; printf '# plan\n\n### Task 1: only thing\n' > docs/p.md; commit
 ok "a planner outside an exloom run records no plan" "$(step exloom:planner '{"plan":"docs/p.md","status":"done","note":"n"}' zz | f recorded)" "false"
