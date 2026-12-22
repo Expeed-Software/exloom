@@ -12,8 +12,8 @@ while IFS=$'\t' read -r name src base limit prompt; do
   [[ -z "$name" || "$name" == \#* ]] && continue
   printf '/exloom:exloom %s\n' "$prompt" > "$L/$name.prompt"
   t0=$(date +%s)
-  "$PY" "$R/bench/person.py" "$src" "$base" "$name" "$PLUGIN" "$L/$name.prompt" "$L/$name.log" "$CLI" > "$L/$name.err" 2>&1
+  "$PY" "$R/bench/person.py" "$src" "$base" "$name" "$PLUGIN" "$L/$name.prompt" "$L/$name.log" "$CLI" > "$L/$name.out" 2> "$L/$name.err"
   st="$(grep -o 'G1 [a-z]*, G2 [a-z]*, G3 [a-z]* · next: [a-z-]*' "$L/$name.log" 2>/dev/null | tail -1)"
-  printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$(head -1 "$L/$name.err" | cut -d' ' -f1)" "$(( $(date +%s) - t0 ))" "$limit" "${st:-no status}" | tee -a "$OUT.part"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$(head -1 "$L/$name.out" | cut -d' ' -f1)" "$(( $(date +%s) - t0 ))" "$limit" "${st:-no status}" | tee -a "$OUT.part"
 done < "$R/bench/tasks.tsv"
 mv "$OUT.part" "$OUT"; echo "bench: $OUT; logs in $L"
