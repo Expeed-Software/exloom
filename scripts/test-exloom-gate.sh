@@ -1304,7 +1304,7 @@ ok "...and not the rest of the suite"           "$([[ -f "$REG/sk-maven.other" ]
 
 skrepo sk-gradle gradle apps/api/src/test/java/x/CalcTest.java; skprove
 ok "gradle: the proof concludes PROVED"         "$(skf result)" "PROVED"
-ok "...running the test in its own module's task" "$(grep -cx -- 'gradlew :apps:api:test --tests CalcTest' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
+ok "...running the test in its own module's task" "$(grep -c -- '^gradlew :apps:api:test --tests CalcTest --build-cache --init-script ' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
 
 skrepo sk-go go calc/calc_test.go; skprove
 ok "go: the proof concludes PROVED"             "$(skf result)" "PROVED"
@@ -1946,14 +1946,13 @@ ok "...and the message names the additive case and the way out" \
 section "a Gradle test run reuses compiled classes and still runs every test"
 subrepo gcache noorigin
 mkdir -p gradle/wrapper; printf 'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-bin.zip\n' > gradle/wrapper/gradle-wrapper.properties
-ok "a test task gets the build cache and --rerun" "$(exloom_gradle_cached './gradlew test')" "./gradlew test --rerun --build-cache"
-ok "...each test task, with its filter kept" "$(exloom_gradle_cached "./gradlew :a:test --tests 'x.Y' :b:integrationTest")" "./gradlew :a:test --rerun --tests 'x.Y' :b:integrationTest --rerun --build-cache"
-ok "a task that runs tests only as a dependency is left alone" "$(exloom_gradle_cached './gradlew build')" "./gradlew build"
+IS="$(cd "$HOOKS_ABS/../scripts" && pwd)/tests-always-run.gradle"; command -v cygpath >/dev/null 2>&1 && IS="$(cygpath -m "$IS")"
+ok "a Gradle run gets the build cache and the script that keeps every test task running" "$(exloom_gradle_cached './gradlew test')" "./gradlew test --build-cache --init-script '$IS'"
+ok "...whatever its tasks" "$(exloom_gradle_cached "./gradlew :a:test --tests 'x.Y' build")" "./gradlew :a:test --tests 'x.Y' build --build-cache --init-script '$IS'"
+ok "--rerun-tasks is dropped: every test task still runs, compiling is reused" "$(exloom_gradle_cached './gradlew test --rerun-tasks')" "./gradlew test --build-cache --init-script '$IS'"
 ok "a compound command is left alone" "$(exloom_gradle_cached './gradlew test && echo x')" "./gradlew test && echo x"
-ok "a command that already chooses is left alone" "$(exloom_gradle_cached './gradlew test --rerun')" "./gradlew test --rerun"
-ok "--rerun-tasks still runs every test, without recompiling everything" "$(exloom_gradle_cached './gradlew test --rerun-tasks')" "./gradlew test --rerun --build-cache"
-printf 'distributionUrl=https\\://services.gradle.org/distributions/gradle-7.5-bin.zip\n' > gradle/wrapper/gradle-wrapper.properties
-ok "a wrapper older than 7.6 is left alone" "$(exloom_gradle_cached './gradlew test')" "./gradlew test"
+ok "a command that already sets the cache is left alone" "$(exloom_gradle_cached './gradlew test --build-cache')" "./gradlew test --build-cache"
+ok "the script marks every test task never up to date and never cached" "$(grep -c 'upToDateWhen { false }\|cacheIf { false }' "$HOOKS_ABS/../scripts/tests-always-run.gradle")" "2"
 
 section "a change whose tests need its new code is proved by putting back one file"
 subrepo putback noorigin

@@ -552,6 +552,10 @@ ok "the proof is run by the hook, not by an agent" "$([[ -f $V/proof.json ]] && 
 ok "outside a run the full command runs instead" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" zz | grep -c 'check:')" "0"
 ok "the run tests each task after it is built" "$(grep -c 'taskTests(n)' "$X/workflows/run.js")" "2"
 
+repo cw1; choose quick-fix Yes; commit; printf 'echo y >> src/base.txt\nexit 0\n' > run-tests.sh; commit "tests that edit the code"
+ok "a test run during which the code changed records nothing" "$(bash "$X/scripts/record-tests.sh" >/dev/null 2>&1; echo $?) $(g G3)" "2 not met"
+git checkout -q -- src/base.txt
+
 repo fx1; choose quick-fix Yes; commit; code src/a.txt; tests; verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 ok "a rejected review is fixed before the full suite runs" "$(next)" "fix"
 FR=$(git rev-parse HEAD); code src/a.txt fixed
