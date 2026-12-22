@@ -9,7 +9,7 @@ const str = { type: 'string' }
 const obj = (properties, required) => ({ type: 'object', properties, required })
 const NEXT = obj({
   step: str, branch: str, head: str, base: str, root: str, folder: str, spec: str, plan: str, task: str, task_title: str,
-  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, docs: str, instructions: str,
+  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, instructions: str,
   reviewers: { type: 'array', items: obj({ agent: str, mode: str, from: str }, ['agent', 'mode']) },
   findings: { type: 'array', items: obj({ agent: str, cite: str, severity: str, reason: str }, ['cite', 'reason']) },
 }, ['step'])
@@ -89,7 +89,7 @@ async function buildTask(n) {
 }
 
 async function main() {
-let docsTried = false, askedChecked = false, unconfirmed = ''
+let askedChecked = false, unconfirmed = ''
 let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = ''
 for (let i = 0; i < 120; i++) {
   const n = await next()
@@ -153,14 +153,6 @@ for (let i = 0; i < 120; i++) {
   const prove = () => work(`Run exactly: bash "${n.root}/scripts/prove-change-is-tested.sh"\nIt writes its own record. Change no file and commit nothing. Return status done with the result line it printed.`, { schema: DONE, label: 'proof', phase: 'Tests', effort: 'low' })
   if (n.step === 'proof') { phase('Tests'); await prove(); continue }
   if (n.step === 'review') {
-    if (n.docs && !docsTried) {
-      docsTried = true
-      phase('Build')
-      await work(`The code on branch ${n.branch} changed but these reference docs did not:\n${n.docs}\nLoad the skill exloom:maintaining-reference-docs with the Skill tool and update what the change made untrue in them, then commit as "docs: <what changed>". If nothing in them is untrue, change nothing and say why in note.\nReturn task "".`,
-        { agentType: 'exloom:builder', schema: BUILT, label: 'reference docs', phase: 'Build' })
-      last = ''
-      continue
-    }
     phase('Review')
     const l1 = n.reviewers.find(r => r.agent === 'l1-reviewer')
     const rest = n.reviewers.filter(r => r.agent !== 'l1-reviewer')

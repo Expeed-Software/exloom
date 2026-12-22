@@ -306,60 +306,13 @@ exloom_ignored_settings() {   # exloom_ignored_settings <branch>
     | git check-ignore --no-index --stdin 2>/dev/null
 }
 
-exloom_docs_map() {
-  cat <<'MAP'
-docs/db: *migrations/* *migration/* *Migrations/* *alembic/versions/* *changelog*.xml *changelog*.yaml *changelog*.yml *.sql
-docs/api: *openapi*.yaml *openapi*.yml *openapi*.json *swagger*.yaml *swagger*.yml *swagger*.json *controllers/* *Controllers/* *controller/* *routes/* *Controller.java *Controller.kt *Controller.cs *Resource.java *.controller.ts
-docs/data-model: *models/* *Models/* *model/* *entities/* *Entities/* *entity/* *Entity.java *Entity.kt *Entity.cs *.entity.ts *schema.prisma
-MAP
-}
-
-exloom_reference_doc_dirs() {   # exloom_reference_doc_dirs [commit]
-  { exloom_docs_map "${1:-}" | sed 's/:.*//'; echo docs/architecture; } | sed 's:/*$::' \
-    | grep -vE '^(\.?|/.*|.*\.\..*)$' | sort -u
-}
-
-_exloom_only_reference_docs() {   # _exloom_only_reference_docs <commit>
-  local f d dirs ok isdoc
-  dirs="$(exloom_reference_doc_dirs)"
+_exloom_only_reference_docs() {   # stdin: changed paths; true when every one is a document under docs/
+  local f
   while IFS= read -r f; do
-    [[ -n "$f" ]] || continue
-    isdoc=0
-    case "${f,,}" in
-      *.md|*.mmd|*.txt|*.adoc|*.rst|*.doc|*.docx|*.xls|*.xlsx|*.ppt|*.pptx|*.pdf|*.drawio|*.png|*.jpg|*.jpeg|*.svg) isdoc=1 ;;
-    esac
-    [[ $isdoc -eq 1 ]] || return 1
-    ok=0
-    while IFS= read -r d; do [[ -n "$d" && "$f" == "$d/"* ]] && { ok=1; break; }; done <<< "$dirs"
-    [[ $ok -eq 1 ]] || return 1
+    [[ -z "$f" ]] && continue
+    [[ "$f" == docs/* ]] || return 1
+    case "${f,,}" in *.md|*.mmd|*.txt|*.adoc|*.rst|*.doc|*.docx|*.xls|*.xlsx|*.ppt|*.pptx|*.pdf|*.drawio|*.png|*.jpg|*.jpeg|*.svg) ;; *) return 1 ;; esac
   done
-  return 0
-}
-
-exloom_doc_warnings() {   # exloom_doc_warnings <checklist> <tip>
-  local cl="$1" tip="$2" fork changed line dir globs g f hit
-  MSYS_NO_PATHCONV=1 git show "${tip}:${cl}" 2>/dev/null | tr -d '\r' \
-    | grep -qE '^-?[[:space:]]*Doc impact:[[:space:]]*none[[:space:]]*(—|–|-)[[:space:]]*[^[:space:]]' && return 0
-  fork="$(exloom_fork_point "$tip" 2>/dev/null)"; [[ -n "$fork" ]] || return 0
-  changed="$(git diff --no-ext-diff --no-textconv --name-only "$fork" "$tip" -- . ':(exclude).claude' 2>/dev/null)"
-  [[ -n "$changed" ]] || return 0
-  while IFS= read -r line; do
-    dir="${line%%:*}"; dir="${dir%/}"; globs="${line#*:}"
-    [[ -n "$(git ls-tree -r --name-only "$tip" -- "$dir/" 2>/dev/null | head -1)" ]] || continue
-    printf '%s\n' "$changed" | grep -qF -- "$dir/" && continue
-    hit=""
-    while IFS= read -r f; do
-      [[ -n "$f" && "$f" != docs/* && "$f" != "$dir/"* ]] || continue
-      set -f
-      for g in $globs; do
-        case "$f" in $g) hit="$f"; break ;; esac
-      done
-      set +f
-      [[ -n "$hit" ]] && break
-    done <<< "$changed"
-    [[ -n "$hit" ]] && echo "exloom: ${hit} changed but ${dir}/ did not. Update it (exloom:maintaining-reference-docs), or record '- Doc impact: none — <reason>' in ${cl}. A warning; it does not block."
-  done < <(exloom_docs_map)
-  return 0
 }
 
 exloom_bypass_receipt() {
@@ -1323,7 +1276,7 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
       [[ -n "$spec" && "$spec" != none ]] && built="$(_exloom_show "$tip" "$spec" | tr -d '\r' | sed -n 's/^\(R-[0-9]*\)[[:space:]]*·[^:]*:[[:space:]]*/- \1: /p' | sed 's/[[:space:]]*\[[^]]*\][[:space:]]*$//')"
       [[ -z "$built" ]] || printf '\n### What was built\n\n%s\n' "$built"
       line="$(_exloom_show "$tip" "$v/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
-      [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed -E 's/ *$//; s#://[^/@ ]*@#://***@#g; s/(authorization[=: ]+)((bearer|basic|token) +)?[^ ]+/\1***/Ig; s/(^| )(-u|--user)([= ]+)[^ ]+/\1\2\3***/g; s/(token|key|secret|passw[a-z]*|auth[a-z]*|bearer)([=: ]+)[^ *]+/\1\2***/Ig')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
+      [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed -E 's/ *$//; s/(authorization[=: ]+)[^ ]+( +[^ "'"'"']+)?/\1***/Ig; s/(^| )-u[= ]*[^ ]+/\1-u ***/g; s/(^| )--user[= ]+[^ ]+/\1--user ***/g; s/(token|key|secret|passw[a-z]*|auth[a-z]*|bearer)([=: ]+)[^ ]+/\1\2***/Ig; s#://[^/@ ]*@#://***@#g')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
       look="$( exloom_smoke_wanted "$cl" "$tip" || printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
         [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$(_exloom_by "$log" "\"key\":\"unproved\",\"answer\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\"" | sed 's/ on .*//')"
         for ag in $(exloom_required_reviewers "$tip"); do _exloom_standing_findings "$cl" "$tip" "$ag" | awk -F'\t' '$6==1'; done | while IFS=$'\t' read -r ag f fp _ why _; do

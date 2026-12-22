@@ -2872,40 +2872,9 @@ git checkout -q main; printf 'main\n' > src/base.txt; mmcommit main; git update-
 git checkout -q feat/plan; git merge -q --no-edit main >/dev/null 2>&1
 printf 'branch and main\n' > src/base.txt; git add -A >/dev/null 2>&1; git commit -q --no-edit >/dev/null 2>&1
 
-section "reference docs: a code change without its doc warns, never blocks"
+section "a document-only commit after the review keeps the approval"
 
 rdcommit() { git add -A >/dev/null 2>&1; git commit -qm "$1" >/dev/null 2>&1; }
-rdrepo() {   # rdrepo <name> <doc-file-on-main>... -> a fresh feat/plan off a main that has those docs
-  subrepo "$1"; shift
-  git checkout -q main
-  local f; for f in "$@"; do mkdir -p "$(dirname "$f")"; printf '# doc\n' > "$f"; done
-  rdcommit docs; git update-ref refs/remotes/origin/main HEAD
-  git checkout -q -B feat/plan main
-}
-dw() { exloom_doc_warnings .claude/reviews/feat/plan.md HEAD 2>/dev/null; }
-
-rdrepo refdocsnone
-mkdir -p db/migrations; printf 'create table t();\n' > db/migrations/V2.sql; rdcommit mig
-ok "with no docs, a migration change is silent" "$(dw | grep -c .)" "0"
-
-rdrepo refdocs docs/db/schema.md
-mkdir -p db/migrations src/controllers; printf 'create table t();\n' > db/migrations/V2.sql
-printf 'x\n' > src/controllers/orders.go; rdcommit code
-ok "a migration change without docs/db warns" "$(dw | grep -c 'docs/db')" "1"
-ok "...and an API change with no API docs stays silent" "$(dw | grep -c 'docs/api')" "0"
-ok "...and the warning never blocks the gate's checks" "$(exloom_doc_warnings .claude/reviews/feat/plan.md HEAD >/dev/null 2>&1; echo $?)" "0"
-printf '# doc\n\n## t\n' > docs/db/schema.md; rdcommit doc
-ok "updating docs/db in the branch clears it" "$(dw | grep -c .)" "0"
-
-rdrepo refdocsimpact docs/db/schema.md
-mkdir -p db/migrations; printf 'create index i;\n' > db/migrations/V2.sql; rdcommit mig
-mkdir -p .claude/reviews/feat; printf '# c\n\n## Rulings\n\n- Doc impact: none — an index only\n' > .claude/reviews/feat/plan.md
-ok "an uncommitted Doc impact line does not count" "$(dw | grep -c 'docs/db')" "1"
-rdcommit impact
-ok "a committed Doc impact: none line clears it" "$(dw | grep -c .)" "0"
-
-
-
 subrepo refdocsreview
 mkdir -p docs/db; printf '# doc\n' > docs/db/schema.md; printf 'a\n' > src/a.go; rdcommit a
 printf '# c\n\n## Rulings\n\n' > .claude/reviews/feat/plan.md

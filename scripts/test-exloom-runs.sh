@@ -485,6 +485,7 @@ ok "...so no receipt exists" "$([[ -f $V/l1-reviewer.json ]] && echo yes || echo
 printf 'export const meta = {name: "run"}\nreturn {status: "ready"}\n' > "$REG/forged.js"; run_started "$REG/forged.js" f1
 ok "a run of a script other than the shipped one records nothing either" "$(step exloom:l1-reviewer "$V1" f1 | f recorded)" "false"
 run_started "$X/workflows/run.js" r1
+ok "a verify verdict where the run asked for a full review is refused" "$(step exloom:l1-reviewer "{\"verdict\":\"APPROVED\",\"round_needed\":\"NO\",\"head\":\"HEAD\",\"mode\":\"verify\",\"from\":\"$(git rev-parse HEAD~1)\",\"findings\":[]}" r1 | grep -c 'dispatched as a full review')" "1"
 ok "a verdict from a run of the shipped script is recorded" "$(step exloom:l1-reviewer "$V1" r1 | f recorded)" "true"
 ok "...by the hook, as the reviewer's approval of this commit" "$(grep -c "\"head\":\"$(git rev-parse HEAD)\",\"verdict\":\"APPROVED\"" $V/l1-reviewer.json)" "1"
 ok "...and its report is kept beside the verdict" "$(grep -c 'full at [0-9a-f]\{0,12\}: APPROVED\|I tried the trailing slash' $V/l1-reviewer.report.md)" "2"
@@ -530,12 +531,6 @@ ok "a plan that is not committed is not recorded" "$(step exloom:planner '{"plan
 ok "...nor a path outside the repository" "$(step exloom:planner '{"plan":"../p.md","status":"done","note":"n"}' r5 | f recorded)" "false"
 ok "the planner's committed plan is recorded by the hook" "$(step exloom:planner '{"plan":"docs/p.md","status":"done","note":"n"}' r5 | f recorded)" "true"
 ok "...in the checklist's Plan line, committed" "$(git show HEAD:$CL | grep -c '^\*\*Plan:\*\* docs/p.md$')" "1"
-
-repo dc1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; git checkout -q main; mkdir -p docs/api; printf '# API\n' > docs/api/tasks.md; commit "api docs"; git update-ref refs/remotes/origin/main HEAD
-git checkout -q $B; git merge -q main >/dev/null 2>&1; choose quick-fix Yes; commit; code src/routes/tasks.js; tests
-ok "at review, a route that changed while the API docs did not is named for the run to update" "$(step exloom:step-next '{"step":"pending"}' | grep -c '"step":"review".*"docs":"src/routes/tasks.js changed but docs/api/ did not')" "1"
-printf 'GET /tasks\n' >> docs/api/tasks.md; commit "docs: tasks route"; tests
-ok "...and once the docs changed with it nothing is named" "$(step exloom:step-next '{"step":"pending"}' | grep -c '"step":"review".*"docs":""')" "1"
 
 section "the design, the smoke choice and three fix rounds"
 repo ds1; mkdir -p docs; printf -- '---\nstatus: draft\n---\n\nR-1 · event: WHEN a runs THE SYSTEM SHALL b\n\nAC-1 · unit: Given a, when b, then c\n' > docs/s.md
