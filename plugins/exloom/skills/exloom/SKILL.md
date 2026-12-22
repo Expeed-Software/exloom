@@ -52,7 +52,7 @@ Every question to the person is asked with AskUserQuestion, never as plain text,
 F="$(exloom_job_start "$B")"; echo "folder: ${F:-this folder}"
 ```
 
-That prints the job's folder, a worktree; this folder is back on the main line. Call the Workflow tool with `name: "exloom:run"` and `args: {"folder": "<F>"}`. With none printed, pass none: the job runs here, so start no other until it ends. Pass nothing else. What the person or the calling skill asked for beyond the spec (a file to update, rules for the plan, another review's findings) goes first, a line each, under `## Instructions` in the checklist, committed: the run does and reports each. Say the job has started; with a person there, end your turn; never wait.
+That prints the job's folder, a worktree; this folder is back on the main line. Call the Workflow tool with `name: "exloom:run"` and `args: {"folder": "<F>"}`. With none printed, pass none: the job runs here, so start no other until it ends. Pass nothing else. What was asked that no spec holds (the whole request of a quick fix, a file to update, rules for the plan, findings) goes first, a line each, under `## Instructions` in the checklist, committed: the run does and reports each. Say the job has started; with a person there, end your turn; never wait.
 
 The run returns `branch`, `folder` and `status`:
 
