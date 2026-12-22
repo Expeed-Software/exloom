@@ -743,6 +743,13 @@ exloom_is_test_path() {   # <path>: a test or its setup; a production source roo
   esac
   return 1
 }
+_exloom_named_test() {   # <path>: its own name marks it a test or a test runner's setup; a folder alone never does
+  case "${1##*/}" in
+    *Test.java|*Tests.java|*IT.java|*Spec.groovy|*_test.go|*_test.py|test_*.py|*_spec.rb|*Test.cs|*Tests.cs|*_test.dart|*.bats|test-*.sh) return 0 ;;
+    *.test.[jt]s|*.test.[jt]sx|*.spec.[jt]s|*.spec.[jt]sx|*.test.m[jt]s|*.spec.m[jt]s|playwright.config.*|jest.config.*|vitest.config.*) return 0 ;;
+  esac
+  return 1
+}
 _exloom_task_risk() {   # stdin: a spec or change note. Its requirements, else its whole text, decide
   local t req
   t="$(tr -d '\r')"; req="$(printf '%s\n' "$t" | awk '/^R-[0-9]+/ { h=1; print; next } /^[[:space:]]*$/ { h=0 } h')"
@@ -752,20 +759,20 @@ _exloom_task_risk() {   # stdin: a spec or change note. Its requirements, else i
   else printf normal; fi
 }
 exloom_prove_recommended() { [[ "$(_exloom_task_risk < "$1" 2>/dev/null)" == risky* ]] && printf 'Prove it' || printf 'Skip it'; }   # <spec>
-exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alone are normal; else its task decides, or with none its changed lines
+exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alone are normal; else the changed code, raised by the task
   local tip="$1" base files code cl spec t level=normal why=""
   base="${2:-$(exloom_fork_point "$tip" 2>/dev/null)}"; [[ -n "$base" ]] || return 1
   files="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   _exloom_settings_changed "$base" "$tip" || files="$(printf '%s\n' "$files" | grep -vxF '.exloom.yml')"
   code="$({ printf '%s\n' "$files" | grep '^\.claude/'
     printf '%s\n' "$files" | grep -v '^\.claude/' | grep -viE '^$|\.md$|(^|/)README(\.(md|txt|rst|adoc))?$|^docs/.*\.(mmd|txt|adoc|rst|png|jpe?g|svg|pdf|drawio)$' \
-      | while IFS= read -r f; do exloom_is_test_path "$f" || printf '%s\n' "$f"; done; } | grep .)"
-  [[ -n "$code" ]] || { _EXLOOM_RISK_REASONS=""; printf normal; return 0; }
+      | while IFS= read -r f; do _exloom_named_test "$f" || printf '%s\n' "$f"; done; } | grep .)"
   _sec() { level="risky security"; why="${why:+$why; }$1"; }
   _risky() { [[ "$level" == normal ]] && level=risky; why="${why:+$why; }$1"; }
+  exloom_security_surface "$base" "$tip" && _sec "a dependency manifest or a deserialization entry point"
+  [[ -n "$code" ]] || { _EXLOOM_RISK_REASONS="$why"; printf '%s' "$level"; return 0; }
   printf '%s\n' "$code" | grep -Eqi '(^|/)(migrations?|liquibase|flyway|changesets?)(/|$)|db/changelog' && _sec "data migration"
   printf '%s\n' "$code" | grep -Eq '(^|/)\.claude/exloom-|^\.exloom\.yml$' && _sec "changes exloom's own settings"
-  exloom_security_surface "$base" "$tip" && _sec "a dependency manifest or a deserialization entry point"
   cl="$(git diff --no-ext-diff --name-only --diff-filter=A "$(exloom_fork_point "$tip" 2>/dev/null)" "$tip" -- '.claude/reviews/*.md' 2>/dev/null | head -1)"
   spec="$([[ -n "$cl" ]] && _exloom_show "$tip" "$cl" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
   if [[ -n "$spec" && "$spec" != none ]] && t="$(_exloom_show "$tip" "$spec")" && [[ -n "$t" ]]; then
@@ -773,10 +780,9 @@ exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alon
       "risky security") _sec "the task is about auth, secrets, permissions or crypto" ;;
       risky) _risky "the task guards against a harmful outcome" ;;
     esac
-  else
-    printf '%s\n' "$code" | while IFS= read -r f; do git diff --no-ext-diff --no-textconv -U0 "$base" "$tip" -- "$f" 2>/dev/null; done | grep -E '^@@|^[+-][^+-]' \
-      | sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]' | grep -Eq "$_EXLOOM_SEC_RE" && _sec "the changed code touches auth, secrets or crypto"
   fi
+  printf '%s\n' "$code" | while IFS= read -r f; do git diff --no-ext-diff --no-textconv -U0 "$base" "$tip" -- "$f" 2>/dev/null; done | grep -E '^@@|^[+-][^+-]' \
+    | sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]' | grep -Eq "$_EXLOOM_SEC_RE" && _sec "the changed code touches auth, secrets or crypto"
   _EXLOOM_RISK_REASONS="$why"
   printf '%s' "$level"
 }
@@ -1070,7 +1076,7 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
   wtype="$(exloom_work_type "$cl" "$tip" 0)"
   if ! exloom_quick_fix "$cl" "$tip" && [[ "$wtype" != "bug fix" ]]; then
     [[ -n "$spec" && "$spec" != none && -f "$spec" ]] || { _EXLOOM_STEP=spec; return 0; }
-    if ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$' && _exloom_no_code_yet "$spec" "$plan"; then _EXLOOM_STEP=spec-review; return 0; fi
+    if [[ "$wtype" == "new feature" ]] && ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$' && _exloom_no_code_yet "$spec" "$plan"; then _EXLOOM_STEP=spec-review; return 0; fi
     if [[ "$wtype" == "new feature" ]] && ! tr -d '\r' < "$spec" | grep -qE '^## Design[[:space:]]*$' && ! _exloom_person_spoke_after "$cl" "$tip" 0 "$spec"; then
       _EXLOOM_STEP=design; return 0
     fi
