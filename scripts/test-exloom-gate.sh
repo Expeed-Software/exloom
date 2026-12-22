@@ -885,7 +885,7 @@ printf 'echo brand new\n' > tests/fresh.sh
 git rm -q tests/gone.sh >/dev/null 2>&1
 git mv tests/moved.sh tests/renamed.sh >/dev/null 2>&1
 git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
-export BASE="$SB"
+export BASE="$SB" HEAD0="$(git rev-parse HEAD)"
 ok "a modified test is selected at head"   "$(sel head | grep -c '^tests/old.sh$')"     "1"
 ok "a new test is selected at head"        "$(sel head | grep -c '^tests/fresh.sh$')"   "1"
 ok "a new test is NOT selected at base"    "$(sel base | grep -c '^tests/fresh.sh$')"   "0"
@@ -1565,6 +1565,9 @@ printf '# edit\n' >> src/calc.sh; rm -f .claude/reviews/feat/proof.verdicts/proo
 printf 'v=$(bash src/calc.sh); [ "$v" = "5" ]\n' > tests/calc_test.sh
 prove "$B" >/dev/null 2>&1
 ok "a proof runs the commit, not uncommitted changes" "$(proofres)" "NOT_PROVED"
+git checkout -q "$B" -- src/calc.sh; rm -f .claude/reviews/feat/proof.verdicts/proof.json
+prove "$B" >/dev/null 2>&1
+ok "a source change undone in the folder is still proved as committed, never TESTS_ONLY" "$(proofres)" "NOT_PROVED"
 
 # C. Source changed, no test touched at all.
 proofrepo notest 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA"
