@@ -666,7 +666,7 @@ if [[ $base_rc -ne 0 ]]; then
   fi
   echo
   echo "--- last 25 lines ---"; tail -25 "$WT/.base-out" 2>/dev/null
-  exit 2                      # deliberately NO receipt: not proved, not disproved
+  _receipt VOID control; exit 2   # not proved, not disproved: a person decides whether to ship without it
 fi
 
 # ---------- RUN 2: base source + NEW tests. MUST FAIL, and for the right reason.

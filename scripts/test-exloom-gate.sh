@@ -812,6 +812,14 @@ ok "genuine behavioural test -> PROVED" "$(prvrun "$PB")" "0"
 ok "--cmd false -> PROOF VOID" \
    "$(bash "$PRV" --base "$PB" --cmd false >/dev/null 2>&1; echo $?)" "2"
 
+prv voidrec
+printf 'g(){ return 0; }\n' > src/l.sh; printf '. ./missing/dep.sh\ng\n' > tests/t.sh
+git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1; PB="$(git rev-parse HEAD)"; git checkout -q -b feat/vr; optin
+printf 'g(){ return 1; }\n' > src/l.sh; printf '. ./missing/dep.sh\ng\n#\n' > tests/t.sh; git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
+prvrun "$PB" >/dev/null
+ok "a void proof is recorded, so a person decides instead of the run retrying it" \
+   "$(sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' .claude/reviews/feat/vr.verdicts/proof.json 2>/dev/null | tail -1)" "VOID"
+
 
 section "proof: run-2 classification comes from a structured report, never from text"
 
