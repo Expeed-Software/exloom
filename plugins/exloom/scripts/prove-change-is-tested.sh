@@ -256,6 +256,7 @@ _narrow_cmd() {   # _narrow_cmd <adapter> <paths…>
   local a="$1"; shift
   [[ $# -gt 0 ]] || { printf ''; return 0; }
   local p sel=""
+  for p in "$@"; do [[ "$p" =~ ^[A-Za-z0-9_./@+-]+$ ]] || { printf ''; return 0; }; done   # the result is eval'd
   case "$a" in
     gradle)   # one task per module and source set, so a filter never meets a module without that test
       local t task grp="" out=""   # task: the source set's own Test task, named after it
