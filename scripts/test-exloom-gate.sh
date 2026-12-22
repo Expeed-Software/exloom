@@ -1253,9 +1253,9 @@ ran"
 nmrepo nm-slow; printf 'sleep 130\n' > tests/slow_test.sh; git add -A >/dev/null 2>&1; git commit -qm slow >/dev/null 2>&1
 bash "$PROVE" --base "$NMB" >/dev/null 2>&1
 ok "a whole suite that takes over two minutes is not run three times: the proof is skipped" "$(nmf result) $(nmf method)" "NOT_RUN not-narrowed"
-nmrepo nm-moved; printf 'echo "#x" >> "%s/src/calc.sh"\n' "$REG/nm-moved" > tests/zz_test.sh; git add -A >/dev/null 2>&1; git commit -qm moved >/dev/null 2>&1
+nmrepo nm-moved; printf 'git -C "%s" commit -q --allow-empty -m moved >/dev/null 2>&1; true\n' "$REG/nm-moved" > tests/zz_test.sh; git add -A >/dev/null 2>&1; git commit -qm moved >/dev/null 2>&1
 bash "$PROVE" --base "$NMB" >/dev/null 2>&1
-ok "a proof during which the code changed records nothing" "$([[ -f "$NMJ" ]] && echo recorded || echo none)" "none"
+ok "a proof during which a commit landed records nothing" "$([[ -f "$NMJ" ]] && echo recorded || echo none)" "none"
 
 
 section "the proof narrows on Maven, Go and Cargo"
@@ -1562,8 +1562,9 @@ git add -A >/dev/null 2>&1; git commit -qm change >/dev/null 2>&1
 ok "a decorative assertion -> NOT PROVED" "$(prove "$B")" "1"
 ok "...and the receipt says NOT_PROVED, not nothing" "$(proofres)" "NOT_PROVED"
 printf '# edit\n' >> src/calc.sh; rm -f .claude/reviews/feat/proof.verdicts/proof.json
+printf 'v=$(bash src/calc.sh); [ "$v" = "5" ]\n' > tests/calc_test.sh
 prove "$B" >/dev/null 2>&1
-ok "a proof of uncommitted changes records nothing" "$(proofres)" ""
+ok "a proof runs the commit, not uncommitted changes" "$(proofres)" "NOT_PROVED"
 
 # C. Source changed, no test touched at all.
 proofrepo notest 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA"
