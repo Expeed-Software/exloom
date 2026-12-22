@@ -1030,7 +1030,9 @@ ok "...nor the spec reviewer" \
 
 ok "a reader may not install packages or run the build or the tests" "$(for c in 'npm ci' 'cd x && npm ci --no-audit' 'CI=true npx jest --ci' './gradlew test' 'yarn' 'pytest -q' 'dotnet test a.sln' 'go test ./...'; do wt exloom:l1-reviewer "$c"; done | tr -d '\n')$(wt exloom:planner 'npm install')" "222222222"
 ok "...but may read them, and run a scanner" "$(for c in 'cat jest.config.js' 'grep -n jest package.json' 'npm audit --json' 'git log --oneline'; do wt exloom:security-auditor "$c"; done | tr -d '\n')" "0000"
-ok "the builder may run the tests" "$(wt exloom:builder 'npx jest tests/a.test.ts')" "0"
+ok "the builder may install and run the tests it names" "$(for c in 'npm ci' 'npx jest tests/a.test.ts' 'cd x && npm --prefix frontend test -- src/Login.test.tsx' './gradlew test --tests com.a.LoginTest' 'pytest tests/test_login.py' 'go test ./a -run TestX'; do wt exloom:builder "$c"; done | tr -d '\n')" "000000"
+ok "...but never the whole suite" "$(for c in 'CI=true npx jest --ci' 'cd x && (npm ci && npm --prefix frontend test -- --watchAll=false)' './gradlew test' 'pytest -q' 'npm test'; do wt exloom:fixer "$c"; done | tr -d '\n')" "22222"
+ok "a reader is refused outside a gated folder too: a job works in its own folder" "$(cd "$(mktemp -d)" && wt exloom:planner 'npm ci')" "2"
 ok "...but not in the background" "$(python3 -c "import json; print(json.dumps({'hook_event_name':'PreToolUse','tool_name':'Bash','agent_type':'exloom:fixer','tool_input':{'command':'npx jest','run_in_background':True}}))" | bash "$GRS" >/dev/null 2>&1; echo $?)" "2"
 ok "the fixer may"            "$(wt exloom:fixer 'git worktree add /tmp/fix HEAD')" "0"
 ok "the session itself may"   "$(wt - 'git worktree add /tmp/mine HEAD')" "0"
@@ -3284,7 +3286,7 @@ section "every hook reads the one shared gate check"
 
 ok "every hook and script that gates calls it" \
    "$(grep -rlE 'exloom_gate_active' "$HOOKS_ABS"/*.sh "$HOOKS_ABS"/../scripts/*.sh \
-      | wc -l | tr -d ' ')" "8"
+      | wc -l | tr -d ' ')" "7"
 
 # An ungated branch is never blocked, by any hook.
 pbwt() {   # pbwt — a reviewer trying to add a worktree
@@ -3307,7 +3309,7 @@ mkdir -p .claude/reviews/feat/plan.verdicts
 printf '{"agent":"l1-reviewer","head":"x","verdict":"APPROVED"}\n' > .claude/reviews/feat/plan.verdicts/l1-reviewer.json
 printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 ok "ungated: a push is not blocked"               "$(pbpush)" "0"
-ok "ungated: a reviewer may add a worktree"       "$(pbwt)" "0"
+ok "a reviewer is refused a worktree wherever its job runs" "$(pbwt)" "2"
 ok "ungated: a receipt may be deleted"            "$(pbrm)" "0"
 ok "ungated: the session-start note stays quiet"  "$(pbss)" "0"
 
