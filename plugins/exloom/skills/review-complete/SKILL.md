@@ -19,8 +19,6 @@ The review is run by the `exloom:run` script, which `/exloom` starts. It dispatc
 
 `l1-reviewer` reads the whole branch first. The others follow with its findings, so they do not report them again. A reviewer is told the branch, the commit, the diff and the spec, and nothing about what to look for.
 
-If the repository has architecture, data-model, DB or API docs, follow `exloom:maintaining-reference-docs`, or note `- Doc impact: none — <reason>` in the checklist. The gate only warns here.
-
 ## 2. A rejected review
 
 The open findings go to `exloom:fixer`, verbatim. After its commit the tests run again, and the same reviewer verifies the fix range, answering every earlier finding by the reference it was given. A finding stays open until a verify pass marks it addressed or the person accepts it.

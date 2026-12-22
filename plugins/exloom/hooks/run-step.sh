@@ -46,7 +46,7 @@ exloom:step-next)
   tip="$(exloom_review_tip 2>/dev/null)"; head="$(git rev-parse HEAD)"; base="$(exloom_fork_point HEAD 2>/dev/null)"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
-  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; docs=""; asked=""; skip=",$(_in task | tr -cd '0-9A-Za-z.,-'),"
+  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; asked=""; skip=",$(_in task | tr -cd '0-9A-Za-z.,-'),"
   if [[ -f "$CL" ]]; then
     asked="$( { tr -d '\r' < "$CL" | awk '/^## Instructions[[:space:]]*$/{on=1; next} /^## |^<!-- exloom:report/{on=0} on && NF'; exloom_stray "$CL"; } | cut -c1-500 | head -20)"
     exloom_task_review "$CL" "$tip" 2>/dev/null && treview=true
@@ -70,7 +70,6 @@ exloom:step-next)
         for x in "${fs[@]}"; do q="${q:+$q,}\"$(_js "$x")\""; done; pj="${pj:+$pj,}[$q]"; done < <(exloom_review_parts "$base" "$tip")
       revs="${revs:+$revs,}{\"agent\":\"$a\",\"mode\":\"$m\",\"from\":\"$f\",\"parts\":[$pj]}"
     done < <(exloom_review_plan "$CL" "$tip" 2>/dev/null)
-    docs="$(exloom_doc_warnings "$CL" HEAD 2>/dev/null | sed -e 's/^exloom: //' -e 's/ Update it (.*//' | cut -c1-300 | head -8)"
   fi
   if [[ "$step" == review || "$step" == fix || "$step" == accept ]]; then
     while IFS=$'\t' read -r a c fp sev why k; do [[ -n "$c" ]] || continue
@@ -78,7 +77,7 @@ exloom:step-next)
       finds="${finds:+$finds,}{\"agent\":\"$a\",\"cite\":\"$(_js "$c")\",\"severity\":\"$sev\",\"reason\":\"$(_js "$why")\"}"
     done < <(exloom_open_findings "$CL" "$tip" 2>/dev/null)
   fi
-  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"docs\":\"$(_js "$docs")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds]}"
+  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds]}"
   ;;
 exloom:step-tests)
   out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?
@@ -146,6 +145,8 @@ exloom:builder)
     commit-work) git diff --quiet HEAD 2>/dev/null || _back "$verdict" false "not recorded: the whole branch is reviewed after it is built and tested" ;;   # only untracked files: the code reviewed is HEAD
     *) _back "$verdict" false "not recorded: the whole branch is reviewed after it is built and tested" ;; esac
   fi
+  [[ "$mode" != verify || -n "$task" ]] || exloom_review_plan "$CL" "$(exloom_review_tip)" 2>/dev/null | grep -qxF "$agent"$'\t'verify$'\t'"$from" \
+    || _deny "This review was dispatched as a full review. Return mode full."
   if [[ "$mode" == verify && -n "$from" && -z "$task" ]]; then
     gd="$(git rev-parse --absolute-git-dir 2>/dev/null)"; full="$(git rev-parse --verify -q "${from}^{commit}" 2>/dev/null)"
     missing="$(grep -F "\"head\":\"${full:-none}\"" "$V/$agent.findings.jsonl" 2>/dev/null | grep -F '"scope":"IN-SCOPE"' | grep -vF '"severity":"LOW"' \
