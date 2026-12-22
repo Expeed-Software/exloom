@@ -226,7 +226,7 @@ exloom_fork_point() {   # exloom_fork_point <tip>
     printf '%s' "${_EXLOOM_FP_MSG[$i]:-}" >&2; printf '%s' "${_EXLOOM_FP[$i]}"; return 0
   done
 
-  local cand mb dist best="" best_dist="" existing recorded=""
+  local cand mb dist best="" best_dist="" best_cand="" existing recorded=""
 
   recorded="$(exloom_recorded_base "$tip")"
   existing="$(git for-each-ref --format='%(refname:short)'                 refs/remotes/origin refs/heads 2>/dev/null)"
@@ -272,7 +272,7 @@ ${cand}
       dist="$(git rev-list --count "${mb}..${tip}" 2>/dev/null)" || continue
       [[ "$dist" =~ ^[0-9]+$ ]] || continue
       if [[ -z "$best_dist" || "$dist" -lt "$best_dist" ]]; then
-        best="$mb"; best_dist="$dist"
+        best="$mb"; best_dist="$dist"; best_cand="$cand"
         [[ "$dist" -eq 0 ]] && break
       fi
     done
@@ -280,6 +280,7 @@ ${cand}
   done
   [[ -n "$best" ]] || { printf '%s' "$msg" >&2; return 1; }
   [[ "$pass" == "local" ]] && msg+="exloom: no origin/ base branch here; deriving from a local branch, which may be nearer HEAD than the real base"$'\n'
+  [[ -n "$msg" ]] && msg+="exloom: using the fork point with ${best_cand} ($(git rev-parse --short "$best" 2>/dev/null)) as the base"$'\n'
   if [[ -n "$sha" ]]; then i=$(( ${_EXLOOM_FP_NEXT:-0} % 6 )); _EXLOOM_FP_NEXT=$(( i + 1 )); _EXLOOM_FP_TIP[$i]="$key"; _EXLOOM_FP[$i]="$best"; _EXLOOM_FP_MSG[$i]="$msg"; fi
   printf '%s' "$msg" >&2; printf '%s' "$best"
 }

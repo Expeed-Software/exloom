@@ -1775,6 +1775,13 @@ ok "an unresolvable recorded base falls back" "$(exloom_fork_point HEAD)" "$FR_F
 unset _EXLOOM_FP _EXLOOM_FP_TIP
 ok "...and says so rather than failing silently" \
    "$(exloom_fork_point HEAD 2>&1 >/dev/null | grep -c 'not a ref here')" "1"
+unset _EXLOOM_FP _EXLOOM_FP_TIP
+ok "...and names the branch it used instead" \
+   "$(exloom_fork_point HEAD 2>&1 >/dev/null | grep -c "using the fork point with origin/main ($(git rev-parse --short "$FR_FORK")) as the base")" "1"
+printf '**Tier:** 1\n**Base branch:** main\n' > .claude/reviews/feat/rec.md
+git add -A >/dev/null 2>&1; git commit -qm localbase >/dev/null 2>&1
+unset _EXLOOM_FP _EXLOOM_FP_TIP
+ok "with a remote, a recorded local main is not the base" "$(exloom_fork_point HEAD 2>&1 >/dev/null | grep -c 'only an origin/ branch can be a base')" "1"
 
 # The template ships `auto`, meaning "derive it". It is deliberately not a
 # <placeholder>: leaving the base unstated is a valid end state, not a gap
