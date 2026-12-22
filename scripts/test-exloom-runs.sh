@@ -78,7 +78,7 @@ mkdir -p docs/plans; printf '# plan\n\n### Task 1\ndo it\n' > docs/plans/p.md
 sed -i 's#^\*\*Plan:\*\* none#**Plan:** docs/plans/p.md#' "$CL"; commit plan
 ok "a plan with an open task is built" "$(next)" "build"
 code src/feature.txt; printf '1\n' > .claude/reviews/$B.tasks; commit "task 1 done"
-ok "built code is tested before it is reviewed" "$(next)" "tests"
+ok "built code is reviewed while the full suite runs" "$(next)" "review"
 tests; ok "after the tests the review is next" "$(next)" "review"
 ok "G3 is met by the recorded run" "$(g G3)" "met"
 ok "the push hook blocks an unreviewed branch" "$(commit records; push_hook)" "2"
@@ -204,7 +204,7 @@ ok "an answer the agent pre-filled does not turn it on" "$(exloom_task_review "$
 section "failing tests block"
 repo failing; choose quick-fix Yes; printf 'exit 1\n' > run-tests.sh; code src/a.txt; tests
 ok "G3 is not met" "$(g G3)" "not met"
-ok "the step is the tests" "$(next)" "tests"
+ok "the step is the review, the tests alongside it" "$(next)" "review"
 verdict l1-reviewer APPROVED; commit records
 ok "an approved review does not make up for failing tests" "$(gate)" "2"
 
@@ -472,7 +472,7 @@ repo rs1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose q
 ok "a placeholder's own answer is replaced by the real next step" "$(step exloom:step-next '{"step":"pending"}' | f step)" "build"
 ok "...and an agent of any other kind is left alone" "$(step general-purpose '{"step":"pending"}')" ""
 code src/a.txt
-ok "the next step after the code is the tests" "$(step exloom:step-next '{"step":"pending"}' | f step)" "tests"
+ok "the next step after the code is the review, with the full suite alongside" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f suite)" "review true"
 ok "the tests step runs the pinned command itself and reports that it passed" "$(step exloom:step-tests '{"passed":false}' | f passed)" "true"
 ok "...and the run is recorded against this commit" "$(grep -c "\"head\":\"$(git rev-parse HEAD)\"" $V/tests.json)" "1"
 printf 'exit 3\n' > run-tests.sh; commit
@@ -493,6 +493,10 @@ ok "...and the branch is ready to push" "$(next)" "push"
 exloom_render_report $B >/dev/null 2>&1
 ok "the checklist shows what the reviewer checked, quoted so none of it reads as a heading" "$(grep -c '^### Review$\|^> ## full at [0-9a-f]* APPROVED\|^> ## full at [0-9a-f]*: APPROVED\|^> Tools run: none. I tried the trailing slash.$\|^No findings recorded.$' "$CL")" "4"
 ok "the commit step commits the review records" "$(step exloom:step-commit '{"committed":false}' | f note)" "committed .claude/reviews"
+code src/q.txt; printf '{"q":1}\n' > "$V/person-input.t9.pending"; printf 'x\n' >> "$V/note.txt"; step exloom:step-commit '{"committed":false}' >/dev/null
+ok "an open question's pending file is never committed" "$(git ls-files -- "$V" | grep -c 'pending')" "0"
+git add -f "$V/person-input.t9.pending"; git commit -qm "an older exloom committed it"; rm -f "$V/person-input.t9.pending"; git add -A; git commit -qm "and removed it"
+ok "...and one an older exloom committed and removed does not block the push" "$(_exloom_receipts_rewound "$CL" HEAD)" ""
 ok "...leaving nothing uncommitted under them" "$(git status --porcelain -- .claude/reviews | wc -l | tr -d ' ')" "0"
 
 repo rs2; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose quick-fix Yes; commit; code src/a.txt; tests; run_started "$X/workflows/run.js" r2
@@ -543,13 +547,16 @@ ok "...with the narrowed command" "$(step exloom:step-tests "{\"passed\":true,\"
 printf '#!/bin/sh\nexit 0\n' > node_modules/.bin/jest
 ok "...and pass when they pass" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "true"
 ok "...writing no proof record" "$([[ -f $V/proof.json ]] && echo yes || echo no)" "no"
+step exloom:step-tests '{"passed":false,"proof":"yes"}' t1 >/dev/null
+ok "the proof is run by the hook, not by an agent" "$([[ -f $V/proof.json ]] && echo yes || echo no)" "yes"
 ok "outside a run the full command runs instead" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" zz | grep -c 'check:')" "0"
 ok "the run tests each task after it is built" "$(grep -c 'taskTests(n)' "$X/workflows/run.js")" "2"
 
 repo fx1; choose quick-fix Yes; commit; code src/a.txt; tests; verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
-code src/a.txt fixed
-ok "after a fix the reviewer checks it before the full suite runs again" "$(next)" "review"
-verdict l1-reviewer APPROVED
+ok "a rejected review is fixed before the full suite runs" "$(next)" "fix"
+FR=$(git rev-parse HEAD); code src/a.txt fixed
+ok "after a fix the reviewer checks it before the full suite runs again" "$(next) $(step exloom:step-next '{"step":"pending"}' | f suite)" "review true"
+verdict l1-reviewer APPROVED "$(printf 'HIGH\tADDRESSED\tsrc/a.txt:1\tbroken\n')" --mode verify --from "$FR"
 ok "...and the full suite runs once the fix is approved" "$(next)" "tests"
 ok "the run tests what a fix touched, and runs the proof while the reviewers read" "$(grep -c "taskTests(n, 'fix')" "$X/workflows/run.js")$(grep -c 'const proving = /no proof run/' "$X/workflows/run.js")" "11"
 
@@ -875,7 +882,7 @@ ok "an answer that is not one of the two is not recorded" "$(grep -c '"key":"job
 section "what a build leaves behind: known folders are ignored, a person decides the rest"
 repo gen1; choose quick-fix Yes; code src/a.txt; run_started "$X/workflows/run.js" g1
 mkdir -p app.egg-info src/pkg.egg-info .venv htmlcov; echo x > app.egg-info/PKG-INFO; echo x > src/pkg.egg-info/PKG-INFO; echo x > .venv/pyvenv.cfg; echo x > htmlcov/index.html
-ok "well-known generated folders are not uncommitted work, at any depth for package metadata" "$(next)" "tests"
+ok "well-known generated folders are not uncommitted work, at any depth for package metadata" "$(next)" "review"
 mkdir -p out; echo y > out/a.class; echo z > notes.txt
 ok "anything else left behind counts as uncommitted work" "$(next)" "commit-work"
 ok "a job can start with it there, in this folder" "$(exloom_job_start $B 2>/dev/null | wc -c | tr -d ' ')$(exloom_job_start $B >/dev/null 2>&1; echo $?)$(git rev-parse --abbrev-ref HEAD)" "00$B"
@@ -888,7 +895,7 @@ ok "...and an answer with nothing to propose still carries the field" "$(step ex
 ok "every field the commit-work answer must have is one the hook returns" "$(grep -c "^const LEFT = .*\['status', 'note', 'generated'\])" "$X/workflows/run.js")" "1"
 ok "a proposal changes nothing by itself: git's exclude file is untouched and the work still counts" "$(grep -c '^/' .git/info/exclude)$(next)" "0commit-work"
 git add notes.txt; git commit -qm notes
-ok "with only proposed paths left the run carries on, and they stay uncommitted" "$(next) $(exloom_leftover $B | tr '\n' ' ')" "tests out "
+ok "with only proposed paths left the run carries on, and they stay uncommitted" "$(next) $(exloom_leftover $B | tr '\n' ' ')" "review out "
 tests
 ok "the tests ran with it there, so the push waits for a person" "$(g G3) $(gate) $(tail -1 $V/tests.json | grep -c '"left":"out:[0-9a-f]\{40\} "')" "not met 2 1"
 ok "...but the review is not held up" "$(next)" "review"
@@ -920,9 +927,9 @@ ok "the choice does not carry to another branch" "$(mkdir -p out; echo y > out/b
 repo gen2; choose quick-fix Yes; code src/a.txt; run_started "$X/workflows/run.js" g2; mkdir -p out; echo y > out/a.class
 step exloom:builder '{"status":"done","note":"n","generated":"out"}' g2 >/dev/null; tests; echo other > out/a.class
 ask "Leave out out of git, on branch $B?" "Leave it out"
-ok "a click on content the tests did not run with leaves the tests owed" "$(grep -c '"key":"leave-out"' $V/person-input.jsonl) $(next)" "1 tests"
+ok "a click on content the tests did not run with leaves the tests owed" "$(grep -c '"key":"leave-out"' $V/person-input.jsonl) $(g G3)" "1 not met"
 rm -rf out
-ok "deleted instead of left out, the tests are owed again without it" "$(next)" "tests"
+ok "deleted instead of left out, the tests are owed again without it" "$(g G3)" "not met"
 tests
 ok "...and then they count" "$(g G3)" "met"
 section "a fix in a document is verified, and a fixer can hand a finding to a person"
@@ -1017,7 +1024,7 @@ section "what a person asks along the way reaches the run"
 repo ins1; choose quick-fix Yes; code src/a.txt; printf '\n## Instructions\n\n- Fix the first thing\n' >> "$CL"; exloom_render_report $B >/dev/null 2>&1; commit report
 run_started "$X/workflows/run.js" i1
 printf -- '- typed at the end\n' >> "$CL"; commit stray
-ok "a line typed below the report is still given to the run, and stops nothing" "$(next) $(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- typed at the end')" "tests 1"
+ok "a line typed below the report is still given to the run, and stops nothing" "$(next) $(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- typed at the end')" "review 1"
 exloom_render_report $B >/dev/null 2>&1; commit rendered
 ok "...and writing the report again keeps it an instruction" "$(exloom_stray "$CL" | grep -c .) $(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- typed at the end')" "0 1"
 printf '\n## Rulings\n\n- a note\n' >> "$CL"; commit note
@@ -1036,7 +1043,7 @@ ok "the job has its own folder" "$([[ -n "$J" && -d "$J" ]] && echo yes || echo 
 rm -rf "$REG/sess"; RD="$REG/sess/subagents/workflows/wf_1"
 ( cd / && job_at "$RD" f1 "$J" | bash "$X/hooks/run-registry.sh" )
 ok "a run started from outside the repository is noted in the job's repository" "$(grep -c "wf_1	$J" "$DESK/.git/exloom/runs")" "1"
-ok "...and its step is answered for the job's folder" "$(far f1 | f folder) $(far f1 | f step)" "$J tests"
+ok "...and its step is answered for the job's folder" "$(far f1 | f folder) $(far f1 | f step)" "$J review"
 W2="$REG/sess/subagents/workflows/wf_2"; mkdir -p "$W2"; : > "$W2/agent-f2.jsonl"; printf '%s\n' "$DESK/.git" > "$W2/exloom-job"
 ok "a run folder the repository never noted earns nothing" "$(far f2 | grep -c .)" "0"
 mkdir -p "$REG/fake/exloom"; printf '%s\t%s\n' "$W2" "$J" > "$REG/fake/exloom/runs"; printf '%s\n' "$REG/fake" > "$W2/exloom-job"

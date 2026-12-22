@@ -167,7 +167,7 @@ Pin `test_command` in every repo. Auto-detection guesses, and for some stacks th
 | Strapi | `npm test`, once the repo defines a test script; Strapi scaffolds none |
 | .NET | `dotnet test <App>.sln` |
 | Flutter | `flutter test` |
-| Java | `./gradlew test --rerun-tasks` or `./mvnw -q test` |
+| Java | `./gradlew test` (exloom adds `--rerun` to each test task and the build cache) or `./mvnw -q test` |
 
 The proof records one of these results, all shown in the report:
 

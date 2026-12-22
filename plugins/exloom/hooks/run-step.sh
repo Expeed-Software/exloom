@@ -75,11 +75,13 @@ exloom:step-next)
       finds="${finds:+$finds,}{\"agent\":\"$a\",\"cite\":\"$(_js "$c")\",\"severity\":\"$sev\",\"reason\":\"$(_js "$why")\"}"
     done < <(exloom_open_findings "$CL" "$tip" 2>/dev/null)
   fi
-  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds]}"
+  suite=false; [[ "$step" == review ]] && exloom_guarantees "$CL" "$tip" 2>/dev/null | grep -qE $'^G3\tnot met\t.*\ttests$' && suite=true
+  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds],\"suite\":$suite}"
   ;;
 exloom:step-tests)
   from="$(git rev-parse --verify -q "$(_in from | tr -cd '0-9a-f')^{commit}" 2>/dev/null)"
-  if [[ -n "$from" ]] && _trusted && git merge-base --is-ancestor "$from" HEAD 2>/dev/null; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" --check --base "$from" 2>&1)"; rc=$?
+  if [[ "$(_in proof)" == yes ]] && _trusted; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" 2>&1)"; rc=$?
+  elif [[ -n "$from" ]] && _trusted && git merge-base --is-ancestor "$from" HEAD 2>/dev/null; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" --check --base "$from" 2>&1)"; rc=$?
   else out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?; fi
   _fill "{\"passed\":$([[ $rc -eq 0 ]] && echo true || echo false),\"exit_code\":$rc,\"output\":\"$(_js "$(printf '%s\n' "$out" | tail -40 | cut -c1-400)")\"}"
   ;;
@@ -90,7 +92,7 @@ exloom:step-end)   # how the run ended, where a session that waits for it reads 
     printf '%s\t%s\t%s\n' "$st" "$(_in step | tr -cd 'a-z-')" "$(_in reason | tr '\t\r\n' '   ' | sed 's/ *$//' | cut -c1-400)" > "$gd/exloom/run-end"
     if [[ "$st" != ready && -f "$CL" ]]; then   # a ready branch was reported and committed already; the others say where they stand
       exloom_render_report "$B" >/dev/null 2>&1
-      git add -- ':/.claude/reviews' 2>/dev/null && git commit -q -m "chore(review): record where $B stands" -- ':/.claude/reviews' >/dev/null 2>&1
+      git add -- ':/.claude/reviews' ':(top,exclude,glob).claude/reviews/**/*.pending' 2>/dev/null && git commit -q -m "chore(review): record where $B stands" -- ':/.claude/reviews' >/dev/null 2>&1
     fi
   fi
   _fill "{\"status\":\"$st\"}"
@@ -100,7 +102,7 @@ exloom:step-commit)
   [[ "$(exloom_next_step "$B" 2>/dev/null)" == push ]] && exloom_render_report "$B" >/dev/null 2>&1
   note="nothing to commit"
   if [[ -n "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]]; then
-    git add -- ':/.claude/reviews' 2>/dev/null \
+    git add -- ':/.claude/reviews' ':(top,exclude,glob).claude/reviews/**/*.pending' 2>/dev/null \
       && git commit -q -m "chore(review): record the review of $B" -- ':/.claude/reviews' >/dev/null 2>&1 \
       && note="committed .claude/reviews" || note="could not commit .claude/reviews"
   fi

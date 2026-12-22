@@ -9,11 +9,11 @@ const str = { type: 'string' }
 const obj = (properties, required) => ({ type: 'object', properties, required })
 const NEXT = obj({
   step: str, branch: str, head: str, base: str, root: str, folder: str, spec: str, plan: str, task: str, task_title: str,
-  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, instructions: str,
+  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, instructions: str, suite: { type: 'boolean' },
   reviewers: { type: 'array', items: obj({ agent: str, mode: str, from: str }, ['agent', 'mode']) },
   findings: { type: 'array', items: obj({ agent: str, cite: str, severity: str, reason: str }, ['cite', 'reason']) },
 }, ['step'])
-const TESTS = obj({ passed: { type: 'boolean' }, exit_code: { type: 'integer' }, output: str, from: str }, ['passed'])
+const TESTS = obj({ passed: { type: 'boolean' }, exit_code: { type: 'integer' }, output: str, from: str, proof: str }, ['passed'])
 const COMMIT = obj({ committed: { type: 'boolean' }, note: str, step: str, head: str, status: str, summary: str }, ['committed'])
 const BUILT = obj({ task: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, commit: str, recorded: { type: 'boolean' } }, ['status', 'note'])
 const PLANNED = obj({ plan: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, recorded: { type: 'boolean' } }, ['plan', 'status', 'note'])
@@ -100,7 +100,7 @@ async function buildTask(n) {
 
 async function main() {
 let askedChecked = false, unconfirmed = ''
-let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = ''
+let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = '', suiteFailed = null
 for (let i = 0; i < 120; i++) {
   const n = await next()
   if (n && folder && n.folder !== folder) return stop('stuck', n, n.folder ? `this run was started for the folder ${folder} but its steps are read from ${n.folder}; run /exloom again` : RELOAD)
@@ -144,7 +144,7 @@ for (let i = 0; i < 120; i++) {
   }
   if (n.step === 'tests') {
     phase('Tests')
-    const t = await tests()
+    const t = suiteFailed && suiteFailed.head === n.head ? suiteFailed : await tests()
     if (t && t.passed) { failedTests = 0; continue }
     if (++failedTests > 3) return stop('person', n, `the pinned tests still fail after three attempts:\n${t ? t.output : ''}`)
     const b = await work(`The pinned test command failed on branch ${n.branch}. Its output ends:\n${t ? t.output : '(none)'}\n\nFind the cause, fix it and commit. If there are uncommitted changes, commit them first. Do not weaken or delete a test to make it pass.\nReturn task "".`,
@@ -160,7 +160,7 @@ for (let i = 0; i < 120; i++) {
     last = ''
     continue
   }
-  const prove = () => work(`Run exactly: bash "${n.root}/scripts/prove-change-is-tested.sh"\nIt writes its own record. Change no file and commit nothing. Return status done with the result line it printed.`, { schema: DONE, label: 'proof', phase: 'Tests', effort: 'low' })
+  const prove = () => agent('Return the structured output with passed false and proof "yes".', { agentType: 'exloom:step-tests', schema: TESTS, label: 'proof', phase: 'Tests', effort: 'low' })
   if (n.step === 'proof') { phase('Tests'); await prove(); continue }
   if (n.step === 'review') {
     phase('Review')
@@ -169,13 +169,14 @@ for (let i = 0; i < 120; i++) {
     if (!l1 && !rest.length) return stop('stuck', n, `a review is needed but no reviewer has anything to read: ${n.reason}`)
     const parts = l1 && l1.parts && l1.parts.length ? l1.parts.map((files, i) => ({ ...l1, files, part: `${i + 1}/${l1.parts.length}` })) : (l1 ? [l1] : [])
     const proving = /no proof run/.test(n.reason) ? prove() : null
+    const suite = n.suite && n.reviewers.every(r => r.mode === 'full') ? tests().then(t => { suiteFailed = t && !t.passed ? { ...t, head: n.head } : null }) : null
     const l1v = await parallel(parts.map(p => () => review(n, p, [])))
     const miss = l1v.findIndex(v => !(v && v.recorded))
-    if (l1 && miss >= 0) await proving
+    if (l1 && miss >= 0) await Promise.all([proving, suite])
     if (l1 && miss >= 0) return stop('stuck', n, `no verdict was recorded for l1-reviewer${parts[miss].part ? `, part ${parts[miss].part}` : ''}: ${l1v[miss] ? l1v[miss].note || '' : 'it did not return one'}`)
     const known = l1v.flatMap(v => blocking(v))
     const lost = (await parallel(rest.map(r => () => review(n, r, r.mode === 'full' ? known : [])))).map((v, i) => v && v.recorded ? '' : rest[i].agent).filter(Boolean)
-    await proving
+    await Promise.all([proving, suite])
     if (lost.length) return stop('stuck', n, `no verdict was recorded for ${lost.join(', ')}`)
     continue
   }

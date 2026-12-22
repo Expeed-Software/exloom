@@ -1950,7 +1950,8 @@ ok "a test task gets the build cache and --rerun" "$(exloom_gradle_cached './gra
 ok "...each test task, with its filter kept" "$(exloom_gradle_cached "./gradlew :a:test --tests 'x.Y' :b:integrationTest")" "./gradlew :a:test --rerun --tests 'x.Y' :b:integrationTest --rerun --build-cache"
 ok "a task that runs tests only as a dependency is left alone" "$(exloom_gradle_cached './gradlew build')" "./gradlew build"
 ok "a compound command is left alone" "$(exloom_gradle_cached './gradlew test && echo x')" "./gradlew test && echo x"
-ok "a command that already chooses is left alone" "$(exloom_gradle_cached './gradlew test --rerun-tasks')" "./gradlew test --rerun-tasks"
+ok "a command that already chooses is left alone" "$(exloom_gradle_cached './gradlew test --rerun')" "./gradlew test --rerun"
+ok "--rerun-tasks still runs every test, without recompiling everything" "$(exloom_gradle_cached './gradlew test --rerun-tasks')" "./gradlew test --rerun --build-cache"
 printf 'distributionUrl=https\\://services.gradle.org/distributions/gradle-7.5-bin.zip\n' > gradle/wrapper/gradle-wrapper.properties
 ok "a wrapper older than 7.6 is left alone" "$(exloom_gradle_cached './gradlew test')" "./gradlew test"
 
