@@ -55,12 +55,12 @@ _writes_remote_refs() {   # the command names remote-tracking refs and some part
   local c seg
   c="$(printf '%s' "$1" | sed -E 's/[0-9]?>[[:space:]]*\/dev\/null//g; s/2>&1//g')"
   printf '%s' "$c" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?update-ref[[:space:]]+([^;&|]*[[:space:]])?--stdin' && return 0
-  printf '%s' "$c" | grep -Eq 'refs[/\\]+remotes|packed-refs' || return 1
+  printf '%s' "$c" | grep -Eq 'refs[/\\]+remotes|packed-refs' || return 1; [[ "${2:-}" == *[$'\n\r']* ]] && return 0
   while IFS= read -r seg; do
     [[ "$seg" =~ ^[[:space:]]*git[[:space:]]+fetch([[:space:]]+([A-Za-z0-9_-]+))?[[:space:]]*$ ]] \
       && { [[ -z "${BASH_REMATCH[2]}" ]] || git remote 2>/dev/null | grep -qxF "${BASH_REMATCH[2]}"; } && continue
     printf '%s' "$seg" | grep -Eq '^[[:space:]]*$|^[[:space:]]*(git[[:space:]]+(-C[[:space:]]+[^[:space:]$`]+[[:space:]]+)?(for-each-ref|rev-parse|log|diff|show-ref|merge-base|rev-list|show|status|cat-file|symbolic-ref[[:space:]]+((-q|--short)[[:space:]]+)*[^[:space:]-][^[:space:]]*[[:space:]]*$|remote([[:space:]]+(-v|--verbose))?[[:space:]]*$)|cat|head|tail|grep|wc|cut|echo|printf)([[:space:]][^$`<>&]*)?$' \
-      && ! printf '%s' "$seg" | grep -q -- '--output' && continue
+      && ! printf '%s' "$seg" | tr -d "'\"\\\\" | grep -Eq -- '--output|[$`<>&]' && continue
     return 0
   done < <(printf '%s\n' "$c" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
   return 1
@@ -126,7 +126,7 @@ case "$TOOL" in
          && ! printf '%s' "$RAW_CMD" | grep -Eq '^[[:space:]]*(cd[[:space:]]+"?[A-Za-z0-9_./:\\ ~-]+"?[[:space:]]*&&[[:space:]]*)?(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:\\-]*record-tests[.]sh"?([[:space:]]+2>&1)?([[:space:]]*\|[[:space:]]*(tail|head)([[:space:]]+-n)?[[:space:]]+-?[0-9]+)?[[:space:]]*$'; then
       # The test run is evidence only as the bare command: a prefix can swap the tools it runs.
       TARGET="$CMD"
-    elif _writes_remote_refs "$SCAN_CMD"; then
+    elif _writes_remote_refs "$SCAN_CMD" "$RAW_CMD"; then
       # A remote branch made by hand would move where exloom thinks this branch started.
       # Only Claude Code runs this hook, with the person's own answer; run by hand it would forge one.
       TARGET="$CMD"
