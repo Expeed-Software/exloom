@@ -102,15 +102,15 @@ exloom:step-end)   # how the run ended, where a session that waits for it reads 
   ;;
 exloom:step-commit)
   [[ -f "$CL" ]] || _fill '{"committed":false,"note":"no checklist on this branch"}'
-  [[ "$(exloom_next_step "$B" 2>/dev/null)" == push ]] && exloom_render_report "$B" >/dev/null 2>&1
+  _exloom_next_step_core "$B" 2>/dev/null; [[ "$_EXLOOM_STEP" == push ]] && exloom_render_report "$B" >/dev/null 2>&1
   note="nothing to commit"
   if [[ -n "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]]; then
     git add -- ':/.claude/reviews' ':(top,exclude,glob).claude/reviews/**/*.pending' 2>/dev/null \
       && git commit -q -m "chore(review): record the review of $B" -- ':/.claude/reviews' >/dev/null 2>&1 \
       && note="committed .claude/reviews" || note="could not commit .claude/reviews"
   fi
-  next="$(exloom_next_step "$B" 2>/dev/null)"
-  _fill "{\"committed\":true,\"note\":\"$note\",\"step\":\"$next\",\"head\":\"$(git rev-parse HEAD)\",\"status\":\"$(_js "$(exloom_status_line "$B" 2>/dev/null)")\",\"summary\":\"$(_js "$(exloom_branch_summary "$B" 2>/dev/null)")\"}"
+  unset _EXLOOM_TIPC _EXLOOM_G_KEY _EXLOOM_RISK_KEY; _exloom_next_step_core "$B" 2>/dev/null; next="$_EXLOOM_STEP"   # computed here once, so what follows reuses it
+  _fill "{\"committed\":true,\"note\":\"$note\",\"step\":\"$next\",\"head\":\"$(git rev-parse HEAD)\",\"status\":\"$(_js "$(exloom_status_line "$B" "$next" 2>/dev/null)")\",\"summary\":\"$(_js "$(exloom_branch_summary "$B" 2>/dev/null)")\"}"
   ;;
 exloom:planner)
   plan="$(_in plan | tr -d '\r' | tr '\\' '/')"; plan="${plan#./}"; status="$(_in status)"; rec=false

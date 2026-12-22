@@ -768,15 +768,17 @@ _exloom_code_files() {   # <base> <tip> <changed files>: those that are neither 
       | while IFS= read -r f; do _exloom_named_test "$f" || printf '%s\n' "$f"; done; } | grep .
 }
 exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alone are normal; else the changed code, raised by the task
-  local tip="$1" base files code cl spec t level=normal why=""
+  local tip="$1" base files code cl spec t level=normal why="" key
   base="${2:-$(exloom_fork_point "$tip" 2>/dev/null)}"; [[ -n "$base" ]] || return 1
+  key="$(git rev-parse -q --verify "$tip^{commit}" 2>/dev/null)|$base"   # a primed answer for the same commits is reused
+  [[ "${_EXLOOM_RISK_KEY:-}" == "$key" ]] && { _EXLOOM_RISK_REASONS="$_EXLOOM_RISK_WHY"; printf '%s' "$_EXLOOM_RISK_VAL"; return 0; }
   files="$(git -c core.quotepath=false diff --no-renames --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   _exloom_settings_changed "$base" "$tip" || files="$(printf '%s\n' "$files" | grep -vxF '.exloom.yml')"
   code="$(_exloom_code_files "$base" "$tip" "$files")"
   _sec() { level="risky security"; why="${why:+$why; }$1"; }
   _risky() { [[ "$level" == normal ]] && level=risky; why="${why:+$why; }$1"; }
   exloom_security_surface "$base" "$tip" && _sec "a dependency manifest or a deserialization entry point"
-  [[ -n "$code" ]] || { _EXLOOM_RISK_REASONS="$why"; printf '%s' "$level"; return 0; }
+  [[ -n "$code" ]] || { _EXLOOM_RISK_REASONS="$why"; _EXLOOM_RISK_KEY="$key"; _EXLOOM_RISK_WHY="$why"; _EXLOOM_RISK_VAL="$level"; printf '%s' "$level"; return 0; }
   printf '%s\n' "$code" | grep -Eqi '(^|/)(migrations?|liquibase|flyway|changesets?)(/|$)|db/changelog' && _sec "data migration"
   printf '%s\n' "$code" | grep -Eq '(^|/)\.claude/exloom-|^\.exloom\.yml$' && _sec "changes exloom's own settings"
   printf '%s\n' "$code" | grep -Eq '(^|/)\.gitattributes$' && _sec "changes how git shows files"
@@ -790,7 +792,7 @@ exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alon
   fi
   printf '%s\n' "$code" | while IFS= read -r f; do git diff --text --no-ext-diff --no-textconv -U0 "$base" "$tip" -- "$f" 2>/dev/null; done | LC_ALL=C awk '/^diff --git /{h=0} /^@@/{h=1} h && /^(@@|[+-])/' \
     | LC_ALL=C sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C grep -Eq "$_EXLOOM_SEC_RE" && _sec "the changed code touches auth, secrets or crypto"
-  _EXLOOM_RISK_REASONS="$why"
+  _EXLOOM_RISK_REASONS="$why"; _EXLOOM_RISK_KEY="$key"; _EXLOOM_RISK_WHY="$why"; _EXLOOM_RISK_VAL="$level"
   printf '%s' "$level"
 }
 
@@ -1002,7 +1004,7 @@ _exloom_prime() {   # [tip]
   local w t
   exloom_fork_point HEAD >/dev/null 2>&1; exloom_branch_identity HEAD >/dev/null 2>&1
   [[ -z "${1:-}" ]] || { exloom_fork_point "$1" >/dev/null 2>&1; exloom_branch_identity "$1" >/dev/null 2>&1; }
-  _exloom_head_fast
+  _exloom_head_fast; exloom_risk "${1:-HEAD}" >/dev/null 2>&1
   for w in "$(exloom_fork_point "${1:-HEAD}" 2>/dev/null)" "$_EXLOOM_HEAD" "${1:-}"; do
     [[ "$w" =~ ^[0-9a-f]{40}$ ]] || continue
     _exloom_cfg_load "$w"; [[ -z "$_EXLOOM_CFGT_VAL" ]] || _exloom_cfg_parse "$_EXLOOM_CFGT_VAL" >/dev/null 2>&1
@@ -1157,7 +1159,7 @@ _exloom_elsewhere() {   # <branch>
   w="$(_exloom_worktree_of "$1")"; [[ -n "$w" && -d "$w" ]] && printf '%s' "$w"
 }
 _exloom_there() {   # <folder> <function> [args]: run it in that folder
-  ( cd "$1" 2>/dev/null || exit 1; unset _EXLOOM_POL_LOADED _EXLOOM_FP _EXLOOM_FP_TIP _EXLOOM_BI_KEY _EXLOOM_TIPC _EXLOOM_G_KEY; shift; "$@" )
+  ( cd "$1" 2>/dev/null || exit 1; unset _EXLOOM_POL_LOADED _EXLOOM_FP _EXLOOM_FP_TIP _EXLOOM_BI_KEY _EXLOOM_TIPC _EXLOOM_G_KEY _EXLOOM_RISK_KEY; shift; "$@" )
 }
 _exloom_worktree_of() { _exloom_worktrees | awk -F'\t' -v b="$1" '$2==b {print $1; exit}'; }   # <branch>
 
@@ -1394,13 +1396,13 @@ exloom_branch_summary() {   # <branch> [end-time]
     "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "$(_exloom_proved_count "$cl" "$tip" "$spec")"
 }
 
-exloom_status_line() {   # <branch>
+exloom_status_line() {   # <branch> [next step, when the caller already knows it]
   local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_status_line "$@"; return; }
   local cl=".claude/reviews/$1.md" tip tasks
   tip="$(exloom_review_tip 2>/dev/null)"; tasks="$(exloom_task_progress "$1")"
   printf '%s%s · review %s/%s · %s · next: %s\n' "$(exloom_risk HEAD 2>/dev/null || echo 'base unknown')" "${tasks:+ · task $tasks}" \
     "$(exloom_round_count "$cl" "$tip")" 3 \
-    "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "$(exloom_next_step "$1")"
+    "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "${2:-$(exloom_next_step "$1")}"
 }
 
 # Writes .claude/reviews/<branch>.md. The part above the report marker is the person's; the block below it is rebuilt from the records.
