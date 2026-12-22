@@ -283,7 +283,7 @@ commit "6.x checklist"; approve_spec docs/F-002-y.md
 ok "an approval recorded by 6.x counts" "$(g G1)" "met"
 code src/a.txt; tests; verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
-printf '{"agent":"l1-reviewer","key":"final","kind":"review","at":"a"}\n{"agent":"l1-reviewer","key":"final","kind":"verify","at":"b"}\n{"agent":"l1-reviewer","key":"final","kind":"verify","at":"c"}\n{"agent":"l1-reviewer","key":"final","kind":"verify","at":"d"}\n' > "$V/dispatches.jsonl"
+for h in a1 b2 c3 d4; do printf '{"agent":"l1-reviewer","key":"final","kind":"verify","dispatch_head":"%s","at":"t"}\n' $h; done > "$V/dispatches.jsonl"
 ok "a 6.x ruling line without a click is asked once" "$(next)" "accept"
 git checkout -q main; printf '2\n' > .claude/exloom-min-tier; printf 'sprint\n' > .claude/exloom-lane; commit "6.x settings"; git update-ref refs/remotes/origin/main HEAD
 git checkout -q -b feat/y; mkdir -p .claude/reviews/feat; printf '# Review\n\n**Spec:** none\n**Plan:** none\n' > .claude/reviews/feat/y.md; commit start
@@ -300,7 +300,7 @@ ok "with the managed setting the run carries on" "$(next)" "plan"
 ok "G1 reads accepted, not met" "$(g G1)" "accepted"
 ok "the stand-in is recorded" "$(grep -c '"what":"spec"' "$V/headless.jsonl")" "1"
 sed -i 's#^\*\*Plan:\*\* none#**Plan:** docs/F-003-z.md#' "$CL"; code src/a.txt; tests
-for i in 1 2 3 4; do printf '{"agent":"l1-reviewer","key":"final","kind":"review","at":"%s"}\n' $i >> "$V/dispatches.jsonl"; done
+for i in 1 2 3 4; do printf '{"agent":"l1-reviewer","key":"final","kind":"review","dispatch_head":"%s","at":"t"}\n' $i >> "$V/dispatches.jsonl"; done
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 ok "an open finding still waits for a person" "$(next)" "accept"
 rm -f "$REG/managed-settings.json"

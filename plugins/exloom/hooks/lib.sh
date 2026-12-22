@@ -480,7 +480,7 @@ exloom_round_count() {   # exloom_round_count <checklist> <tip>
   local vdir committed working d
   vdir="$(exloom_verdict_dir "$1")"
   d="$( { MSYS_NO_PATHCONV=1 git show "${2}:${vdir}/dispatches.jsonl" 2>/dev/null; cat "${vdir}/dispatches.jsonl" 2>/dev/null; } \
-    | grep -F '"agent":"l1-reviewer","key":"final"' | sort -u | awk 'END{print NR}')"
+    | grep -F '"agent":"l1-reviewer","key":"final"' | sed -n 's/.*"dispatch_head":"\([0-9a-f]*\)".*/\1/p' | sort -u | awk 'END{print NR}')"
   if [[ "$d" -gt 0 ]]; then printf '%s\n' "$d"; return 0; fi
   committed="$(MSYS_NO_PATHCONV=1 git show "${2}:${vdir}/l1-reviewer.json" 2>/dev/null || true)"
   working="$(cat "${vdir}/l1-reviewer.json" 2>/dev/null || true)"
@@ -824,7 +824,14 @@ _exloom_last_verdict() {   # <checklist> <tip> <agent>
   sha="$(printf '%s' "$last" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
   kind=APPROVED; [[ "$last" == *'"verdict":"REJECTED"'* ]] && kind=REJECTED
   printf '%s\n' "$lines" | grep -F "\"head\":\"$sha\"" | grep -qF '"verdict":"REJECTED"' && kind=REJECTED
+  local np k; np="$(printf '%s' "$last" | sed -n 's/.*"part":"[0-9]*\/\([0-9]*\)".*/\1/p')"   # a review in parts counts once every part has a verdict
+  for (( k = 1; k <= ${np:-0}; k++ )); do printf '%s\n' "$lines" | grep -F "\"head\":\"$sha\"" | grep -qF "\"part\":\"$k/$np\"" || return 0; done
   printf '%s %s %s' "$kind" "$sha" "$(printf '%s' "$last" | sed -n 's/.*"at":"\([^"]*\)".*/\1/p')"
+}
+
+exloom_review_parts() {   # <base> <tip>: the changed files, one part per line, each under 2000 changed lines; nothing when one part holds them
+  git diff --numstat "$1" "$2" -- . ':(exclude).claude/reviews' 2>/dev/null \
+    | awk -F'\t' '{n=($1=="-"?0:$1)+($2=="-"?0:$2); if (s && s+n>2000) {print p; p=""; s=0; k++} p=p (p==""?"":" ") $3; s+=n} END{if (p!="") print p; if (!k) exit 1}' | { mapfile -t P; [[ ${#P[@]} -gt 1 ]] && printf '%s\n' "${P[@]}"; true; }
 }
 
 _exloom_finding_answer() {   # <checklist> <tip> <fingerprint>: prints "<answer> <at>"
@@ -1280,10 +1287,10 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
   log="$(_exloom_person_log "$cl" "$tip" 0)"; sha="$(git rev-parse --short=7 "$tip" 2>/dev/null)"
   spec="$(_exloom_show "$tip" "$cl" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
   ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$EXLOOM_LIB_DIR/../.claude-plugin/plugin.json" 2>/dev/null | head -1)"
-  bad="$(printf '%s\n' "$g" | grep -c $'^G[123]\tnot met')"
+  bad=$(( 3 - $(printf '%s\n' "$g" | grep -cE $'^G[123]\t(met|accepted)\t') ))
   rows="$(printf '%s\n' "$g" | awk -F'\t' '{print ($2=="not met"?0:1) "\t" $0}' | sort -s -k1,1 | cut -f2- | while IFS=$'\t' read -r n st say _; do
     case "$n|$st" in
-      G1\|met) [[ "$say" == "a person approved "* ]] && say="Approved by $(_exloom_by "$log" '"check":"person-input"'). Spec: \`$spec\`" ;;
+      G1\|met) [[ "$say" == "a person approved "* ]] && say="Approved by $(_exloom_by "$log" "\"spec\":\"$(_exloom_show "$tip" "$spec" | exloom_spec_fingerprint)\""). Spec: \`$spec\`" ;;
       G2\|met|G2\|accepted) say="$(exloom_required_reviewers "$tip" | sed 's/ /, /g') approved this code$(r=$(( $(exloom_round_count "$cl" "$tip") - 1 )); [[ $r -gt 0 ]] && printf ', after %s fix round%s' "$r" "$([[ $r -gt 1 ]] && echo s)")$( [[ "$st" == accepted ]] && printf '; a person accepted the findings left open')" ;;
       G3\|met|G3\|accepted) line="$(_exloom_tests_line "$cl" "$tip")"; f="$(printf '%s' "$line" | sed -n 's/.*"secs":\([0-9]*\).*/\1/p')"
         say="The full test suite passed${f:+ ($([[ $f -lt 60 ]] && echo "under a minute" || _exloom_minutes $(( (f + 30) / 60 ))))}$(_exloom_proved_count "$cl" "$tip" "$spec" | sed -n 's/^\([0-9]* of [0-9]*\) criteria proved$/. \1 acceptance criteria have a test that fails without the change/p')" ;;
@@ -1308,9 +1315,9 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
       [[ -n "$spec" && "$spec" != none ]] && built="$(_exloom_show "$tip" "$spec" | tr -d '\r' | sed -n 's/^\(R-[0-9]*\)[[:space:]]*·[^:]*:[[:space:]]*/- \1: /p' | sed 's/[[:space:]]*\[[^]]*\][[:space:]]*$//')"
       [[ -z "$built" ]] || printf '\n### What was built\n\n%s\n' "$built"
       line="$(_exloom_show "$tip" "$v/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
-      [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed 's/ *$//')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
+      [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed -E 's/ *$//; s#://[^/@ ]*@#://***@#g; s/(token|key|secret|passw[a-z]*|auth[a-z]*|bearer)([=: ]+)[^ ]+/\1\2***/Ig')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
       look="$( exloom_smoke_wanted "$cl" "$tip" || printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
-        [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$(_exloom_by "$log" '"key":"unproved"' | sed 's/ on .*//')"
+        [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$(_exloom_by "$log" "\"key\":\"unproved\",\"answer\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\"" | sed 's/ on .*//')"
         for ag in $(exloom_required_reviewers "$tip"); do _exloom_standing_findings "$cl" "$tip" "$ag" | awk -F'\t' '$6==1'; done | while IFS=$'\t' read -r ag f fp _ why _; do
           printf -- '- **Accepted by a person:** `%s`: %s (%s). %s\n' "$f" "$why" "$ag" "$(printf '%s\n' "$log" | grep -F "\"finding\":\"$fp\"" | tail -1 | sed -n 's/.*"answer":"ticket".*"by":"\([^"]*\)".*/\1 chose to fix it later, with a ticket./p; s/.*"answer":"accept".*"by":"\([^"]*\)".*/\1 chose "not a real problem"./p')"
         done

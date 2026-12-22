@@ -3513,6 +3513,22 @@ bash "$RVF" --agent adversarial-reviewer --verdict APPROVED --head "$FRR" --roun
 ok "a finding without a cite is dropped" \
    "$(cat "$FRD/adversarial-reviewer.findings.jsonl" 2>/dev/null | grep -c '"cite":')" "0"
 
+section "a large diff is reviewed in parts, and counts once every part has a verdict"
+subrepo parts
+RVF="$HOOKS_ABS/../scripts/record-verdict.sh"
+PC=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$PC")"; printf '# checklist\n' > "$PC"
+seq 1 1500 > src/big1.txt; seq 1 1500 > src/big2.txt; printf 'x\n' > src/small.txt
+git add -A >/dev/null 2>&1; git commit -qm big >/dev/null 2>&1
+PB="$(exloom_fork_point HEAD)"; PH="$(git rev-parse HEAD)"
+ok "a diff past 2000 changed lines is split into parts" "$(exloom_review_parts "$PB" HEAD | grep -c .)" "2"
+ok "...and every changed file is in exactly one part" "$(exloom_review_parts "$PB" HEAD | tr ' ' '\n' | grep -c '^src/')" "3"
+ok "a small diff is one part, so it is not split" "$(exloom_review_parts "$(git rev-parse HEAD~0)" HEAD | grep -c .)" "0"
+bash "$RVF" --agent l1-reviewer --verdict APPROVED --head "$PH" --round-needed NO --part 1/2 >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm v >/dev/null 2>&1
+ok "one part approved is not a review" "$(_exloom_last_verdict "$PC" HEAD l1-reviewer)" ""
+bash "$RVF" --agent l1-reviewer --verdict APPROVED --head "$PH" --round-needed NO --part 2/2 >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm v >/dev/null 2>&1
+ok "every part approved is" "$(_exloom_last_verdict "$PC" HEAD l1-reviewer | cut -d' ' -f1-2)" "APPROVED $PH"
+ok "the run reviews each part with its files" "$(grep -c 'Review only these files, part' "$HOOKS_ABS/../workflows/run.js")" "1"
+
 section "a reviewer cannot state its way past its own findings"
 
 # Everything the reviewer states is checked. The three ways a stated fact could
