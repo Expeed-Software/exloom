@@ -51,16 +51,17 @@ _runs_record_verdict() {   # the raw command: any mention that is not one plain 
   [[ "$c" == *$'\n'* || "$c" == *$'\r'* ]] && return 0
   ! _only_reads "$c"
 }
-_writes_remote_refs() {   # the command names remote-tracking refs and some part of it writes
+_writes_remote_refs() {   # the command names remote-tracking refs and some part of it is not a plain read
   local c seg
   c="$(printf '%s' "$1" | sed -E 's/[0-9]?>[[:space:]]*\/dev\/null//g; s/2>&1//g')"
   printf '%s' "$c" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?update-ref[[:space:]]+([^;&|]*[[:space:]])?--stdin' && return 0
   printf '%s' "$c" | grep -Eq 'refs[/\\]+remotes|packed-refs' || return 1
   while IFS= read -r seg; do
-    printf '%s' "$seg" | grep -Eq '^[[:space:]]*git[[:space:]]+(symbolic-ref[[:space:]]+((-q|--short)[[:space:]]+)*[^[:space:]-][^[:space:]]*|remote([[:space:]]+(-v|--verbose))?)[[:space:]]*$' && continue
     [[ "$seg" =~ ^[[:space:]]*git[[:space:]]+fetch([[:space:]]+([A-Za-z0-9_-]+))?[[:space:]]*$ ]] \
       && { [[ -z "${BASH_REMATCH[2]}" ]] || git remote 2>/dev/null | grep -qxF "${BASH_REMATCH[2]}"; } && continue
-    printf '%s' "$seg" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?(update-ref|symbolic-ref|push|fetch|pull|remote|pack-refs|config)([[:space:]]|$)|>>?[[:space:]]*[^[:space:]&]|(^|[^[:alnum:]_])(rm|mv|cp|ln|tee|truncate|touch|install|dd|cd|pushd)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*(refs[/\\]+remotes|packed-refs)|^[[:space:]]*(export[[:space:]]+)?GIT_[A-Z_]*=|^[[:space:]]*"?[$`]|git[[:space:]]+([^;&|]*[[:space:]])?"?[$`]|(^|[^[:alnum:]_])eval([^[:alnum:]_]|$)' && return 0
+    printf '%s' "$seg" | grep -Eq '^[[:space:]]*$|^[[:space:]]*(git[[:space:]]+(-C[[:space:]]+[^[:space:]$`]+[[:space:]]+)?(for-each-ref|rev-parse|log|diff|show-ref|merge-base|rev-list|show|status|cat-file|symbolic-ref[[:space:]]+((-q|--short)[[:space:]]+)*[^[:space:]-][^[:space:]]*[[:space:]]*$|remote([[:space:]]+(-v|--verbose))?[[:space:]]*$)|cat|head|tail|grep|wc|cut|echo|printf)([[:space:]][^$`<>&]*)?$' \
+      && ! printf '%s' "$seg" | grep -q -- '--output' && continue
+    return 0
   done < <(printf '%s\n' "$c" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
   return 1
 }
