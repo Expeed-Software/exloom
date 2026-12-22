@@ -783,6 +783,24 @@ _exloom_last_verdict() {   # <checklist> <tip> <agent>
   printf '%s %s %s' "$kind" "$sha" "$(printf '%s' "$last" | sed -n 's/.*"at":"\([^"]*\)".*/\1/p')"
 }
 
+exloom_gradle_cached() {   # <command>: a plain Gradle 7.6+ run of test tasks reuses compiled classes; --rerun makes every test task still run
+  local c="$1" a t skip=0 out maj min tasks=0
+  [[ "$c" =~ ^(\./)?gradlew[[:space:]] && "$c" != *[\;\&\|\`\$\<\>\(\)]* && "$c" != *rerun* && "$c" != *build-cache* ]] || { printf '%s' "$c"; return 0; }
+  read -r maj min <<< "$(sed -n 's/.*gradle-\([0-9]*\)\.\([0-9]*\).*/\1 \2/p' gradle/wrapper/gradle-wrapper.properties 2>/dev/null | head -1)"
+  [[ "$maj" =~ ^[0-9]+$ && "$min" =~ ^[0-9]+$ ]] && (( maj > 7 || (maj == 7 && min >= 6) )) || { printf '%s' "$c"; return 0; }
+  read -ra a <<< "$c"; out="${a[0]}"
+  for t in "${a[@]:1}"; do
+    out="$out $t"
+    if (( skip )); then skip=0; continue; fi
+    case "$t" in
+      --tests|-x|--exclude-task|-p|--project-dir) skip=1 ;;
+      -*) ;;
+      *) [[ "$t" =~ (^|:)[A-Za-z]*[tT]est$ ]] || { printf '%s' "$c"; return 0; }; out="$out --rerun"; tasks=1 ;;
+    esac
+  done
+  if (( tasks )); then printf '%s --build-cache' "$out"; else printf '%s' "$c"; fi
+}
+
 exloom_review_parts() {   # <base> <tip>: one part per line, paths tab-separated, each under 2000 changed lines; nothing when one part holds them
   local a d f s=0 p="" P=()
   while IFS=$'\t' read -r -d '' a d f; do
