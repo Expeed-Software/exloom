@@ -1,0 +1,50 @@
+import asyncio, json, os, subprocess, sys, time
+from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions
+from claude_agent_sdk.types import PermissionResultAllow
+
+cwd, plugin, prompt_file, log_path, cli = sys.argv[1:6]
+prompt = open(prompt_file, encoding="utf-8").read()
+log = open(log_path, "w", encoding="utf-8")
+hook = plugin.replace("\\", "/") + "/hooks/record-person-input.sh"
+n = 0
+def out(kind, text):
+    log.write(json.dumps({"t": round(time.time()), "kind": kind, "text": text}, ensure_ascii=False) + "\n"); log.flush()
+
+def relay(event, questions, answers, tid):
+    # The recorder ignores SDK sessions, so the scripted person's click is replayed to it as a terminal session reports one.
+    d = {"hook_event_name": event, "tool_name": "AskUserQuestion", "tool_use_id": tid, "tool_input": {"questions": questions}}
+    if event == "PostToolUse": d["tool_response"] = {"answers": answers}
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_ENTRYPOINT"}
+    subprocess.run([r"C:/Program Files/Git/usr/bin/bash.exe", hook], input=json.dumps(d).encode("utf-8"), cwd=cwd, env=env, timeout=120)
+
+async def can_use_tool(name, tool_input, ctx):
+    global n
+    if name == "AskUserQuestion":
+        answers = {}
+        qs = tool_input.get("questions", [])
+        for q in qs:
+            opts = [o.get("label", "") for o in q.get("options", [])]
+            answers[q["question"]] = opts[0] if opts else "Yes"
+            out("ask", {"question": q["question"], "options": opts, "answered": answers[q["question"]]})
+        n += 1; tid = "person%d" % n
+        if not tool_input.get("answers"):
+            relay("PreToolUse", qs, None, tid); relay("PostToolUse", qs, answers, tid)
+        return PermissionResultAllow(updated_input={**tool_input, "answers": answers})
+    return PermissionResultAllow(updated_input=tool_input)
+
+async def main():
+    opts = ClaudeAgentOptions(cwd=cwd, cli_path=cli, plugins=[{"type": "local", "path": plugin}],
+        setting_sources=["user", "project", "local"], permission_mode="bypassPermissions", settings=json.dumps({"enabledPlugins": {"exloom@exloom": False}, "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo export CLAUDE_CODE_ENTRYPOINT=cli >> \"$CLAUDE_ENV_FILE\""}]}]}}), can_use_tool=can_use_tool,
+        wait_for_background_agents=True)
+    async with ClaudeSDKClient(options=opts) as c:
+        await c.query(prompt)
+        async for m in c.receive_response():
+            k = type(m).__name__
+            if k == "AssistantMessage":
+                for b in m.content:
+                    bn = type(b).__name__
+                    if bn == "TextBlock" and b.text.strip(): out("text", b.text[:1500])
+                    elif bn == "ToolUseBlock": out("tool", {"name": b.name, "input": json.dumps(b.input)[:400]})
+            elif k == "ResultMessage":
+                out("result", {"cost": m.total_cost_usd, "turns": m.num_turns, "is_error": m.is_error, "result": (m.result or "")[:3000]})
+asyncio.run(main())
