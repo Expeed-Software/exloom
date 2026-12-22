@@ -92,7 +92,8 @@ BASE="$(git rev-parse --verify --quiet "${BASE}^{commit}" 2>/dev/null || true)"
 [[ -n "$BASE" ]] || { echo "--base does not resolve to a commit in this repo" >&2; exit 2; }
 
 # ---------- classify the diff ----------
-CHANGED="$(git diff --no-ext-diff --no-textconv --name-only "$BASE" -- . 2>/dev/null; git diff --no-ext-diff --no-textconv --name-only --cached "$BASE" -- . 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null)"
+HEAD0="$(git rev-parse HEAD)"   # everything below reads this commit, never the folder
+CHANGED="$(git diff --no-ext-diff --no-textconv --name-only "$BASE" "$HEAD0" -- . 2>/dev/null)"
 CHANGED="$(printf '%s\n' "$CHANGED" | sed '/^$/d' | sort -u)"
 [[ -n "$CHANGED" ]] || { echo "no changes against ${BASE:0:12}" >&2; exit 2; }
 
@@ -200,7 +201,7 @@ out("unknown")
 # the change, so it is selected nowhere.
 _selected_tests() {   # _selected_tests <base|head>
   local side="${1:-head}" status old new
-  git diff --no-ext-diff --no-textconv --find-renames --name-status "$BASE" HEAD 2>/dev/null \
+  git diff --no-ext-diff --no-textconv --find-renames --name-status "$BASE" "$HEAD0" 2>/dev/null \
   | while IFS=$'\t' read -r status old new; do
       case "$status" in
         R*) [[ "$side" == base ]] && { is_test "$old" && printf '%s\n' "$old"; } \
@@ -356,7 +357,6 @@ _receipt_early() {   # _receipt_early <result> <method>
   echo "exloom: recorded proof receipt (${1}, ${2}) at ${vdir}/proof.json — /exloom commits it at the push step" >&2
 }
 
-HEAD0="$(git rev-parse HEAD)"
 _unchanged() { [[ "$(git rev-parse HEAD)" == "$HEAD0" ]] || { echo "exloom: a commit landed while the proof ran, so nothing is recorded" >&2; return 1; }; }   # files are staged from HEAD0, never the folder
 _not_run() {
   _receipt_early NOT_RUN not-narrowed
@@ -421,7 +421,7 @@ if [[ -z "$TST" ]]; then
     echo "no test changed: commit the change first, then re-run, so the suite runs on what ships." >&2
     exit 2
   fi
-  exloom_diff_adds_behaviour "$BASE" HEAD || NNB=1
+  exloom_diff_adds_behaviour "$BASE" "$HEAD0" || NNB=1
 fi
 
 # ---------- build the counterfactual in a throwaway worktree ----------
@@ -834,7 +834,7 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
       echo "The tests notice that file's change."
       exit 0
     fi
-  done < <(printf '%s\n' "$SRC" | while IFS= read -r sf; do [[ -n "$sf" ]] && printf '%s\t%s\n' "$(git diff --numstat "$BASE" HEAD -- "$sf" | awk '{print $1+$2}')" "$sf"; done | sort -rn | head -5 | cut -f2-)
+  done < <(printf '%s\n' "$SRC" | while IFS= read -r sf; do [[ -n "$sf" ]] && printf '%s\t%s\n' "$(git diff --numstat "$BASE" "$HEAD0" -- "$sf" | awk '{print $1+$2}')" "$sf"; done | sort -rn | head -5 | cut -f2-)
   # NOT the same finding as "the tests passed without the change", and it must not
   # produce the same result. That one says the tests are weak and is the author's
   # to fix. This one says the question cannot be asked here, which is a property
