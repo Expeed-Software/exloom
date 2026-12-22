@@ -720,7 +720,7 @@ _exloom_needs_spec() {   # <checklist> <tip>
   ! exloom_quick_fix "$1" "$2" && [[ "$(exloom_work_type "$1" "$2" 0)" == "new feature" ]]
 }
 
-_EXLOOM_SEC_RE='(^|[^a-z])auth([^a-z]|$|entic|oriz|z|n)|oauth|tenant|secret|crypto|jwt|api[-_]?key|(^|[^a-z])(security|password|credential|encrypt|cipher)|(^|[^a-z])(rbac|acl|sso|saml|oidc|iam)([^a-z]|$)'
+_EXLOOM_SEC_RE='(^|[^a-z])auth([^a-z]|$|entic|oriz|z|n)|oauth|tenant|secret|crypto|jwt|api[-_]?key|(^|[^a-z])(security|password|credential|encrypt|cipher|permission|lockout|brute)|(^|[^a-z])(log[-_ ]?ins?|sign[-_ ]?(in|on)s?|rbac|acl|sso|saml|oidc|iam)([^a-z]|$)'
 # Prints "normal", "risky" or "risky security"; every reason, joined by "; ", in _EXLOOM_RISK_REASONS. 1 = no base found.
 _exloom_settings_changed() {   # <base> <tip>: an option differs; a first test command is not a change
   local a b
@@ -784,7 +784,9 @@ exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alon
   printf '%s\n' "$code" | grep -Eq '(^|/)\.gitattributes$' && _sec "changes how git shows files"
   cl="$(git diff --no-ext-diff --name-only --diff-filter=A "$(exloom_fork_point "$tip" 2>/dev/null)" "$tip" -- '.claude/reviews/*.md' 2>/dev/null | head -1)"
   spec="$([[ -n "$cl" ]] && _exloom_show "$tip" "$cl" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
-  if [[ -n "$spec" && "$spec" != none ]] && t="$(_exloom_show "$tip" "$spec")" && [[ -n "$t" ]]; then
+  t="$([[ -n "$spec" && "$spec" != none ]] && _exloom_show "$tip" "$spec")"   # a quick fix has no spec: its request is the checklist's Instructions
+  [[ -n "$t" || -z "$cl" ]] || t="$(_exloom_show "$tip" "$cl" | tr -d '\r' | awk '/^## /{h=($0 ~ /^## Instructions/); next} h')"
+  if [[ -n "$t" ]]; then
     case "$(printf '%s\n' "$t" | _exloom_task_risk)" in
       "risky security") _sec "the task is about auth, secrets, permissions or crypto" ;;
       risky) _risky "the task guards against a harmful outcome" ;;
