@@ -9,7 +9,7 @@ const str = { type: 'string' }
 const obj = (properties, required) => ({ type: 'object', properties, required })
 const NEXT = obj({
   step: str, branch: str, head: str, base: str, root: str, folder: str, spec: str, plan: str, task: str, task_title: str,
-  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, instructions: str, suite: { type: 'boolean' },
+  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, instructions: str, suite: { type: 'boolean' }, proof: { type: 'boolean' },
   reviewers: { type: 'array', items: obj({ agent: str, mode: str, from: str }, ['agent', 'mode']) },
   findings: { type: 'array', items: obj({ agent: str, cite: str, severity: str, reason: str }, ['cite', 'reason']) },
 }, ['step'])
@@ -169,7 +169,7 @@ for (let i = 0; i < 120; i++) {
     const rest = n.reviewers.filter(r => r.agent !== 'l1-reviewer')
     if (!l1 && !rest.length) return stop('stuck', n, `a review is needed but no reviewer has anything to read: ${n.reason}`)
     const parts = l1 && l1.parts && l1.parts.length ? l1.parts.map((files, i) => ({ ...l1, files, part: `${i + 1}/${l1.parts.length}` })) : (l1 ? [l1] : [])
-    if (!proving && /no proof run/.test(n.reason)) proving = prove().finally(() => { proving = null })
+    if (!proving && (n.proof || /no proof run/.test(n.reason))) proving = prove().finally(() => { proving = null })
     const suite = n.suite && n.reviewers.every(r => r.mode === 'full') ? tests().then(t => { suiteFailed = t && !t.passed ? { ...t, head: n.head } : null }) : null
     const l1v = await parallel(parts.map(p => () => review(n, p, [])))
     const miss = l1v.findIndex(v => !(v && v.recorded))
@@ -186,7 +186,7 @@ for (let i = 0; i < 120; i++) {
     if (!n.findings.length) return stop('stuck', n, `a fix is needed but no open finding is recorded: ${n.reason}`)
     const decide = async (why) => {   // the rest of the work is done first, so the person is asked everything once
       if (n.suite) await tests()
-      if (proving) await proving; else if (/no proof run/.test(n.reason)) await prove()
+      if (proving) await proving; else if (n.proof || /no proof run/.test(n.reason)) await prove()
       return { ...stop('person', { ...n, step: 'accept' }, `${why}\n${fixerSaid}`), findings: n.findings }
     }
     if (fixedAt === n.head) return decide('the fixer changed nothing for a finding the reviewer still holds open. The fixer said:')
