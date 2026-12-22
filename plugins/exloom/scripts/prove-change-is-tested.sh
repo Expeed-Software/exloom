@@ -356,12 +356,8 @@ _receipt_early() {   # _receipt_early <result> <method>
   echo "exloom: recorded proof receipt (${1}, ${2}) at ${vdir}/proof.json — /exloom commits it at the push step" >&2
 }
 
-_snap() { git rev-parse HEAD; git diff --no-ext-diff --no-textconv HEAD -- . ':(exclude).claude' | git hash-object --stdin; git ls-files -z --others --exclude-standard -- . ':(exclude).claude' | xargs -0 -r git hash-object --; }
-SNAP0="$(_snap)"; HEAD0="$(git rev-parse HEAD)"
-_unchanged() {   # a receipt names a commit, so it is written only when the folder is exactly that commit
-  [[ "$(_snap)" == "$SNAP0" ]] || { echo "exloom: the code changed while the proof ran, so nothing is recorded" >&2; return 1; }
-  [[ -z "$(git status --porcelain --untracked-files=all -- . ':(exclude).claude' 2>/dev/null)" ]] || { echo "exloom: uncommitted changes are not a commit, so nothing is recorded" >&2; return 1; }
-}
+HEAD0="$(git rev-parse HEAD)"
+_unchanged() { [[ "$(git rev-parse HEAD)" == "$HEAD0" ]] || { echo "exloom: a commit landed while the proof ran, so nothing is recorded" >&2; return 1; }; }   # files are staged from HEAD0, never the folder
 _not_run() {
   _receipt_early NOT_RUN not-narrowed
   echo "NOT RUN — the whole suite takes over two minutes and exloom could not run just the tests this change touches, so the proof is skipped; the full suite is the tests guarantee."
@@ -695,17 +691,15 @@ _stage_tests() {
   while IFS= read -r t; do
     [[ -z "$t" ]] && continue
     # A test the branch deleted must not run against the change it was replaced for.
-    [[ -f "$t" ]] || { rm -f "$WT/$t"; copied=$((copied+1)); continue; }
-    mkdir -p "$WT/$(dirname "$t")" 2>/dev/null
-    cp "$t" "$WT/$t" 2>/dev/null && copied=$((copied+1))
+    git cat-file -e "$HEAD0:$t" 2>/dev/null || { rm -f "$WT/$t"; copied=$((copied+1)); continue; }
+    git -C "$WT" checkout -q "$HEAD0" -- "$t" 2>/dev/null && copied=$((copied+1))
   done <<< "$TST"
 }
 _stage_sources() {
   while IFS= read -r sf; do
     [[ -n "$sf" ]] || continue
-    [[ -f "$sf" ]] || { rm -f "$WT/$sf"; continue; }
-    mkdir -p "$WT/$(dirname "$sf")" 2>/dev/null
-    cp "$sf" "$WT/$sf" 2>/dev/null
+    git cat-file -e "$HEAD0:$sf" 2>/dev/null || { rm -f "$WT/$sf"; continue; }
+    git -C "$WT" checkout -q "$HEAD0" -- "$sf" 2>/dev/null
   done <<< "$SRC"
 }
 _stage_tests
@@ -828,11 +822,11 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
   # The worktree holds the change and the tests. Put back one changed file at a time, largest first:
   # if the tests then build and fail, they notice that file's change.
   while IFS= read -r sf; do
-    git cat-file -e "$BASE:$sf" 2>/dev/null && [[ -f "$sf" ]] || continue
+    git cat-file -e "$BASE:$sf" 2>/dev/null && git cat-file -e "$HEAD0:$sf" 2>/dev/null || continue
     git -C "$WT" checkout -q "$BASE" -- "$sf" 2>/dev/null || continue
     git -C "$WT" ls-files -o -z 2>/dev/null | grep -zE '(^|/)(test-results|surefire-reports)/|(^|/)(\.exloom-junit\.xml|\.exloom-jest\.json|exloom\.trx)$' | (cd "$WT" && xargs -0 rm -f -- 2>/dev/null)
     _in_wt "$CMD_HEAD" "$WT/.pb-out"; _prc=$?
-    cp "$sf" "$WT/$sf"
+    git -C "$WT" checkout -q "$HEAD0" -- "$sf" 2>/dev/null
     if [[ $_prc -ne 0 && $_prc -ne 126 && $_prc -ne 127 ]] && ! _build_failed "$WT/.pb-out" \
        && [[ "$(_classify_run2 "$(_report_blob "$ADAPTER" "$WT/.pb-out")" "$_prc")" == proved ]]; then
       CRITERIA_RAN=""; _receipt PROVED put-back
