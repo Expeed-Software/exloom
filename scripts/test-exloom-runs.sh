@@ -286,6 +286,8 @@ mkdir -p src/e2e; printf 'checkAuth()\n' > src/e2e/bypass.ts; commit e2e-code
 ok "code in a test folder is not exempt for its folder" "$(exloom_risk HEAD HEAD~1)" "risky security"
 mkdir -p src/main/java/a; printf 'checkAuth();\n' > src/main/java/a/AccessTest.java; commit main-test-name
 ok "nor production code named like a test" "$(exloom_risk HEAD HEAD~1)" "risky security"
+mkdir -p src/svc; printf 'checkAuth();\n' > src/svc/AccessTests.cs; commit cs-test-name
+ok "...in any language, unless it sits in a test folder" "$(exloom_risk HEAD HEAD~1)" "risky security"
 printf -- '- jwt_secret: x\n' > src/cfg.yaml; commit yaml-list
 ok "nor a changed line that starts with a dash" "$(exloom_risk HEAD HEAD~1)" "risky security"
 printf 'src/cfg.yaml binary\n' > .gitattributes; printf -- '- api_key: y\n' >> src/cfg.yaml; commit hide
