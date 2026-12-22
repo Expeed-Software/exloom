@@ -746,8 +746,9 @@ exloom_is_test_path() {   # <path>: a test or its setup; a production source roo
 _exloom_named_test() {   # <path>: its own name marks it a test or a test runner's setup; a folder alone never does, a production root never is
   case "/$1" in */src/main/*|*/main/java/*|*/main/kotlin/*|*/main/scala/*|*/main/resources/*) return 1 ;; esac
   case "${1##*/}" in
-    *Test.java|*Tests.java|*Spec.groovy|*_test.go|*_test.py|*_spec.rb|*Test.cs|*Tests.cs|*_test.dart|*.bats) return 0 ;;
-    test_*.py|*IT.java|test-*.sh) case "/$1" in */test/*|*/tests/*) return 0 ;; esac ;;
+    *_test.go|*.bats) return 0 ;;
+    *Test.java|*Tests.java|*IT.java|*Spec.groovy|*_test.py|test_*.py|*_spec.rb|*Test.cs|*Tests.cs|*_test.dart|test-*.sh)
+      case "/$1" in */test/*|*/tests/*|*/spec/*|*/__tests__/*|*/integration_test/*|*.Tests/*|*.Test/*) return 0 ;; esac ;;
     *.test.[jt]s|*.test.[jt]sx|*.spec.[jt]s|*.spec.[jt]sx|*.test.m[jt]s|*.spec.m[jt]s|playwright.config.*|jest.config.*|vitest.config.*) return 0 ;;
   esac
   return 1
@@ -784,8 +785,8 @@ exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alon
       risky) _risky "the task guards against a harmful outcome" ;;
     esac
   fi
-  printf '%s\n' "$code" | while IFS= read -r f; do git diff --text --no-ext-diff --no-textconv -U0 "$base" "$tip" -- "$f" 2>/dev/null; done | awk '/^diff --git /{h=0} /^@@/{h=1} h && /^(@@|[+-])/' \
-    | sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]' | grep -Eq "$_EXLOOM_SEC_RE" && _sec "the changed code touches auth, secrets or crypto"
+  printf '%s\n' "$code" | while IFS= read -r f; do git diff --text --no-ext-diff --no-textconv -U0 "$base" "$tip" -- "$f" 2>/dev/null; done | LC_ALL=C awk '/^diff --git /{h=0} /^@@/{h=1} h && /^(@@|[+-])/' \
+    | LC_ALL=C sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C grep -Eq "$_EXLOOM_SEC_RE" && _sec "the changed code touches auth, secrets or crypto"
   _EXLOOM_RISK_REASONS="$why"
   printf '%s' "$level"
 }
