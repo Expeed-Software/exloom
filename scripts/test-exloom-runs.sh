@@ -377,7 +377,7 @@ ok "...but not when a variable names the git command or the program" "$(pv 'G=up
 ok "...nor anything that is not a plain read" "$(pv 'G=update-ref; env $G refs/remotes/o/d HEAD')$(pv 'command $G refs/remotes/o/d HEAD')$(pv 'A=1 $G refs/remotes/o/d HEAD')$(pv '( $G refs/remotes/o/d HEAD )')$(pv 'git update-$G refs/remotes/o/d HEAD')$(pv "git 'update-ref' refs/remotes/o/d HEAD")$(pv 'export GIT_CONFIG_KEY_0=x; git log refs/remotes/o/d')$(pv 'git diff --output=.git/refs/remotes/o/d HEAD')" "22222222"
 ok "...nor a write on its own line, in a path token, or behind quotes" "$(pv 'git status\ngit update-ref refs/remotes/origin/develop HEAD')$(pv 'git -C .>.git/refs/remotes/origin/d rev-parse HEAD')$(pv 'git symbolic-ref x>.git/refs/remotes/origin/d')$(pv "git diff --out''put=.git/refs/remotes/o/d HEAD")" "2222"
 ok "...however the ref name is split or the option spelled" "$(pv "git update-ref refs/remo''tes/o/d HEAD")$(pv 'git update-ref refs/remo\\\\tes/o/d HEAD')$(pv 'git update-ref refs/remo${E}tes/o/d HEAD')$(pv 'git log -1 --format=%H --outpu{t,t}=.git/refs/remotes/o/d')" "2222"
-ok "the scripted person of the benchmark cannot be run from a session" "$(pv 'python bench/person.py . p prompt log claude')" "2"
+ok "...nor any ref write that holds an expansion, whatever ref it names" "$(pv 'R=$(printf refs/rem%stes o); git update-ref $R/o/d HEAD')$(pv 'git update-ref refs/remo`echo`tes/o/d HEAD')" "22"
 ok "...nor beside a new remote" "$(pv 'git remote add x /tmp/x; git for-each-ref refs/remotes')" "2"
 ok "...however the change to the remotes is spelled" "$(pv "git remote -v add x /tmp/x; git remote --verbose update; git remote 'add' y /tmp/y; git for-each-ref refs/remotes")" "2"
 ok "...and reading one, with errors discarded" "$(pv 'git rev-parse refs/remotes/origin/main 2>/dev/null')" "0"
@@ -1079,7 +1079,7 @@ run_started "$X/workflows/run.js" i1
 printf -- '- typed at the end\n' >> "$CL"; commit stray
 ok "a line typed below the report is still given to the run, and stops nothing" "$(next) $(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- typed at the end')" "review 1"
 exloom_render_report $B >/dev/null 2>&1; commit rendered
-ok "...and writing the report again keeps it an instruction" "$(exloom_stray "$CL" | grep -c .) $(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- typed at the end')" "0 1"
+ok "...and writing the report again keeps it an instruction" "$(tr -d '\r' < "$CL" | awk '/^<!-- \/exloom:report -->/{on=1; next} /^## /{on=0} on && NF' | grep -c .) $(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'Fix the first thing\\n- typed at the end')" "0 1"
 printf '\n## Rulings\n\n- a note\n' >> "$CL"; commit note
 ok "a section of its own below the report is not an instruction" "$(step exloom:step-next '{"step":"pending"}' i1 | grep -c 'a note')" "0"
 

@@ -784,14 +784,13 @@ exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alon
   printf '%s\n' "$code" | grep -Eq '(^|/)\.gitattributes$' && _sec "changes how git shows files"
   cl="$(git diff --no-ext-diff --name-only --diff-filter=A "$(exloom_fork_point "$tip" 2>/dev/null)" "$tip" -- '.claude/reviews/*.md' 2>/dev/null | head -1)"
   spec="$([[ -n "$cl" ]] && _exloom_show "$tip" "$cl" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
-  t="$([[ -n "$spec" && "$spec" != none ]] && _exloom_show "$tip" "$spec")"   # a quick fix has no spec: its request is the checklist's Instructions
-  [[ -n "$t" || -z "$cl" ]] || t="$(_exloom_show "$tip" "$cl" | tr -d '\r' | awk '/^## /{h=($0 ~ /^## Instructions/); next} h')"
-  if [[ -n "$t" ]]; then
-    case "$(printf '%s\n' "$t" | _exloom_task_risk)" in
+  t="$([[ -n "$spec" && "$spec" != none ]] && _exloom_show "$tip" "$spec")"
+  for t in "$t" "$([[ -n "$cl" ]] && _exloom_show "$tip" "$cl" | tr -d '\r' | exloom_asked)"; do   # the spec, and what was asked beyond it
+    case "$([[ -n "$t" ]] && printf '%s\n' "$t" | _exloom_task_risk)" in
       "risky security") _sec "the task is about auth, secrets, permissions or crypto" ;;
       risky) _risky "the task guards against a harmful outcome" ;;
     esac
-  fi
+  done
   printf '%s\n' "$code" | while IFS= read -r f; do git diff --text --no-ext-diff --no-textconv -U0 "$base" "$tip" -- "$f" 2>/dev/null; done | LC_ALL=C awk '/^diff --git /{h=0} /^@@/{h=1} h && /^(@@|[+-])/' \
     | LC_ALL=C sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C grep -Eq "$_EXLOOM_SEC_RE" && _sec "the changed code touches auth, secrets or crypto"
   _EXLOOM_RISK_REASONS="$why"; _EXLOOM_RISK_KEY="$key"; _EXLOOM_RISK_WHY="$why"; _EXLOOM_RISK_VAL="$level"
@@ -1360,8 +1359,8 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
   } | sed 's/l1-reviewer/code review/g; s/adversarial-reviewer/adversarial review/g; s/security-auditor/security review/g'
 }
 # A line added below the generated report, under no heading, is read as an instruction: it is not lost.
-exloom_stray() {   # <checklist>: lines below the generated report and under no heading
-  tr -d '\r' < "$1" 2>/dev/null | awk '/^<!-- \/exloom:report -->/{on=1; next} /^<!-- exloom:report|^## /{on=0} on && NF'
+exloom_asked() {   # stdin: a checklist. What was asked beyond the spec: its Instructions, and lines under no heading below the report
+  awk '/^## Instructions[[:space:]]*$|^<!-- \/exloom:report -->/{on=1; next} /^<!-- exloom:report|^## /{on=0} on && NF'
 }
 exloom_branch_summary() {   # <branch> [end-time]
   local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_branch_summary "$@"; return; }
