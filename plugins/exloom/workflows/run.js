@@ -45,18 +45,17 @@ const blocking = (v) => ((v && v.findings) || []).filter(f => f.scope === 'IN-SC
 const RELOAD = "exloom's hooks did not answer for this run. If exloom was updated while this session was open, run /reload-plugins, then /exloom; otherwise run /exloom to see why. exloom needs Claude Code 2.1.353 or later (claude --version)"
 const stop = (status, n, reason) => ({ status, step: n ? n.step : '', branch: n ? n.branch : '', folder, reason: reason || (n && n.reason) || '' })
 
-function reviewPrompt(n, r, known) {
+function reviewPrompt(n, r) {
   if (r.mode === 'verify') {
     const prev = n.findings.filter(f => f.agent === r.agent)
     return `Verify fixes on branch ${n.branch}. Fix range: ${r.from}..${n.head}\nPrevious findings:\n${prev.length ? lines(prev) : 'none'}\n\nReturn every previous finding with its cite exactly as written above, even when the line has moved, with scope ADDRESSED or IN-SCOPE.\nReturn head ${n.head}, mode verify, from ${r.from}.`
   }
   let p = `Review branch ${n.branch} at ${n.head}. Diff: git diff ${n.base}...${n.head}\n`
   if (n.spec && n.spec !== 'none') p += `Spec: ${n.spec}\n`
-  if (known.length) p += `\nL1 already reported and these are being handled, so do not re-report them:\n${lines(known)}\n`
   if (r.part) p += `\nReview only these files, part ${r.part} of the branch; other reviews read the rest:\n${r.files.join('\n')}\n`
   return p + `\nReturn head ${n.head}, mode full${r.part ? `, part "${r.part}"` : ''}.`
 }
-const review = (n, r, known) => work(reviewPrompt(n, r, known), { agentType: `exloom:${r.agent}`, schema: VERDICT, label: `${r.agent} (${r.mode})`, phase: 'Review' })
+const review = (n, r) => work(reviewPrompt(n, r), { agentType: `exloom:${r.agent}`, schema: VERDICT, label: `${r.agent} (${r.mode})`, phase: 'Review' })
 
 const asked = (n, lead) => n.instructions ? `\n${lead}\n${n.instructions}` : ''
 async function notDone(n) {
@@ -171,13 +170,11 @@ for (let i = 0; i < 120; i++) {
     const parts = l1 && l1.parts && l1.parts.length ? l1.parts.map((files, i) => ({ ...l1, files, part: `${i + 1}/${l1.parts.length}` })) : (l1 ? [l1] : [])
     if (!proving && (n.proof || /no proof run/.test(n.reason))) proving = prove().finally(() => { proving = null })
     const suite = n.suite && n.reviewers.every(r => r.mode === 'full') ? tests().then(t => { suiteFailed = t && !t.passed ? { ...t, head: n.head } : null }) : null
-    const l1v = await parallel(parts.map(p => () => review(n, p, [])))
-    const miss = l1v.findIndex(v => !(v && v.recorded))
-    if (l1 && miss >= 0) await suite
-    if (l1 && miss >= 0) return stop('stuck', n, `no verdict was recorded for l1-reviewer${parts[miss].part ? `, part ${parts[miss].part}` : ''}: ${l1v[miss] ? l1v[miss].note || '' : 'it did not return one'}`)
-    const known = l1v.flatMap(v => blocking(v))
-    const lost = (await parallel(rest.map(r => () => review(n, r, r.mode === 'full' ? known : [])))).map((v, i) => v && v.recorded ? '' : rest[i].agent).filter(Boolean)
+    const all = await parallel([...parts, ...rest].map(r => () => review(n, r)))
+    const l1v = all.slice(0, parts.length), miss = l1v.findIndex(v => !(v && v.recorded))
     await suite
+    if (l1 && miss >= 0) return stop('stuck', n, `no verdict was recorded for l1-reviewer${parts[miss].part ? `, part ${parts[miss].part}` : ''}: ${l1v[miss] ? l1v[miss].note || '' : 'it did not return one'}`)
+    const lost = all.slice(parts.length).map((v, i) => v && v.recorded ? '' : rest[i].agent).filter(Boolean)
     if (lost.length) return stop('stuck', n, `no verdict was recorded for ${lost.join(', ')}`)
     continue
   }
