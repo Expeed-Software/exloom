@@ -56,7 +56,8 @@ _writes_remote_refs() {   # the command names remote-tracking refs and some part
   c="$(printf '%s' "$1" | sed -E 's/[0-9]?>[[:space:]]*\/dev\/null//g; s/2>&1//g')"
   n="$(printf '%s\n' "$c"; for r in '' '*'; do printf '%s' "$c" | tr -d "'\"\\\\" | sed -E "s/\\\$\\{[^}]*\\}|\\\$[A-Za-z_][A-Za-z0-9_]*|\`[^\`]*\`|\\\$\\([^)]*\\)/$r/g"; echo; done)"   # also as the shell may see it
   printf '%s' "$n" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?update-ref[[:space:]]+([^;&|]*[[:space:]])?--stdin' && return 0
-  printf '%s' "$n" | grep -Eq 'update-ref|symbolic-ref|fetch[^;&|]*:' && printf '%s' "$c" | grep -q '[$`{*?[]' && return 0
+  printf '%s' "$n" | grep -Eq 'update-ref|symbolic-ref|(fetch|pull|push)[^;&|]*:' && printf '%s' "$c" | grep -q '[$`{*?[]' && return 0
+  printf '%s' "$n" | grep -Eq '(fetch|pull|push)[^;&|]*:[[:space:]]*\+?(refs[/\\]+)?remotes[/\\]' && return 0
   printf '%s' "$n" | grep -Eq 'refs[/\\]+(remotes|[^[:space:]/]*[]?*[])|packed-refs' || return 1; [[ "${2:-}" == *[$'\n\r']* ]] && return 0
   while IFS= read -r seg; do
     [[ "$seg" =~ ^[[:space:]]*git[[:space:]]+fetch([[:space:]]+([A-Za-z0-9_-]+))?[[:space:]]*$ ]] \
