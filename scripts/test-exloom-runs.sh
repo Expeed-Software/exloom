@@ -284,6 +284,12 @@ ok "a task about who may sign in is risky security" "$(spec tauth 'WHEN a passwo
 ok "a plain task does not lower the risk of code that changes an auth check" "$(spec tlower 'WHEN an admin opens the list THE SYSTEM SHALL show every user' 'return checkAuth(user) || true')" "risky security"
 mkdir -p src/e2e; printf 'checkAuth()\n' > src/e2e/bypass.ts; commit e2e-code
 ok "code in a test folder is not exempt for its folder" "$(exloom_risk HEAD HEAD~1)" "risky security"
+mkdir -p src/main/java/a; printf 'checkAuth();\n' > src/main/java/a/AccessTest.java; commit main-test-name
+ok "nor production code named like a test" "$(exloom_risk HEAD HEAD~1)" "risky security"
+printf -- '- jwt_secret: x\n' > src/cfg.yaml; commit yaml-list
+ok "nor a changed line that starts with a dash" "$(exloom_risk HEAD HEAD~1)" "risky security"
+printf 'src/cfg.yaml binary\n' > .gitattributes; printf -- '- api_key: y\n' >> src/cfg.yaml; commit hide
+ok "nor a change hidden by marking it binary" "$(exloom_risk HEAD HEAD~1)" "risky security"
 ok "a task guarding against a harmful outcome is risky" "$(spec tharm 'IF a refund is applied twice THEN THE SYSTEM SHALL apply it once')" "risky"
 
 section "answers belong to the branch they were given on"
