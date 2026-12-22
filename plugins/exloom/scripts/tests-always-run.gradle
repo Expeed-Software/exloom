@@ -1,6 +1,9 @@
+def requested = gradle.startParameter.taskNames.findAll { !it.startsWith('-') }
 allprojects {
-    tasks.withType(AbstractTestTask).configureEach {
-        outputs.upToDateWhen { false }
-        outputs.cacheIf { false }
+    tasks.configureEach { t ->
+        if (t instanceof AbstractTestTask || requested.contains(t.name) || requested.contains(t.path)) {
+            t.outputs.upToDateWhen { false }
+            t.outputs.cacheIf { false }
+        }
     }
 }
