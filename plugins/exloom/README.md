@@ -146,7 +146,7 @@ Run `/exloom-setup` once: it pins and dry-runs the test command and checks that 
 
 The gate is not enforcement. It is hooks in the developer's own session, and `EXLOOM_REVIEW_SKIP=1` turns them off. What actually stops an unreviewed change from merging is CI and branch protection; the gate's job is to produce the evidence those checks can read.
 
-It applies to **feature branches only**: work committed directly to `main`, `master`, `dev`, `develop` or a `release/*` branch is not gated, so start on a branch.
+It applies to **feature branches only**: work committed directly to `main`, `master`, `dev` or `develop` is not gated, so start on a branch.
 
 `.exloom.yml` holds two options, written by `/exloom-setup`. exloom reads the committed file only.
 

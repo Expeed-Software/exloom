@@ -80,7 +80,7 @@ _exloom_branch_tip() { git rev-parse -q --verify "refs/heads/$1" >/dev/null 2>&1
 exloom_is_protected_branch() {
   local br="$1"
   [[ -z "$br" || "$br" == "HEAD" ]] && return 0
-  case "$br" in main|master|dev|develop|release/*) return 0 ;; esac
+  case "$br" in main|master|dev|develop) return 0 ;; esac
   return 1
 }
 
@@ -250,7 +250,7 @@ ${recorded}
       recorded=""
     elif printf '%s\n' "$existing" | grep -qxE '(origin/)?(main|master|dev|develop|development|trunk)' \
          && ! _EXLOOM_FP_NOREC=1 exloom_is_protected_branch "${recorded#origin/}"; then
-      msg+="exloom: the checklist records base branch '${recorded}', which is not main, master, dev, develop or release/* - deriving from the built-in candidates instead"$'\n'
+      msg+="exloom: the checklist records base branch '${recorded}', which is not main, master, dev or develop - deriving from the built-in candidates instead"$'\n'
       recorded=""
     fi
   fi

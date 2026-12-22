@@ -1754,12 +1754,8 @@ ok "an unguessable integration branch is missed, as before" \
 printf '**Tier:** 1\n**Base branch:** origin/release/deploy\n' > .claude/reviews/feat/rec.md
 git add -A >/dev/null 2>&1; git commit -qm rec >/dev/null 2>&1
 unset _EXLOOM_FP _EXLOOM_FP_TIP
-ok "a recorded base branch is honoured" \
-   "$(exloom_fork_point HEAD)" "$(git rev-parse origin/release/deploy)"
-# The point of honouring it: the foreign commit leaves the diff, so the tier
-# stops citing a path this branch never touched.
-ok "...so the diff no longer carries the other branch's migration" \
-   "$(git diff --name-only "$(exloom_fork_point HEAD)" HEAD | grep -c 'db/migrations' || true)" "0"
+ok "a recorded base that is not a trunk branch is not honoured" \
+   "$(exloom_fork_point HEAD 2>/dev/null)" "$FR_FORK"
 
 # It has to be COMMITTED, like every other thing the gate reads. An uncommitted
 # edit that silently changed the derived tier would defeat the reason it lives in
@@ -1767,7 +1763,7 @@ ok "...so the diff no longer carries the other branch's migration" \
 printf '**Tier:** 1\n**Base branch:** origin/main\n' > .claude/reviews/feat/rec.md
 unset _EXLOOM_FP _EXLOOM_FP_TIP
 ok "an uncommitted change to the field is not read" \
-   "$(exloom_fork_point HEAD)" "$(git rev-parse origin/release/deploy)"
+   "$(exloom_fork_point HEAD 2>/dev/null)" "$FR_FORK"
 git checkout -q -- .claude/reviews/feat/rec.md
 
 # A name that resolves to nothing falls back to the built-in candidates, which
