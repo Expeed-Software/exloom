@@ -14,6 +14,7 @@ while IFS=$'\t' read -r name src base limit prompt; do
   git clone -q --bare "$src" "$W/$name.git" && git -C "$W/$name.git" branch -f "${base##*/}" "$sha" \
     && git -C "$W/$name.git" symbolic-ref HEAD "refs/heads/${base##*/}" \
     && git clone -q "$W/$name.git" "$W/$name" && git -C "$W/$name" checkout -q -b "bench/$name" || continue
+  git -C "$W/$name" config user.name "exloom bench scripted"; git -C "$W/$name" config user.email bench@invalid; : > "$W/$name/.git/exloom-bench"
   printf '/exloom:exloom %s\n' "$prompt" > "$W/$name.prompt"
   t0=$(date +%s)
   "$PY" "$R/bench/person.py" "$W/$name" "$PLUGIN" "$W/$name.prompt" "$W/$name.log" "$CLI" > "$W/$name.err" 2>&1

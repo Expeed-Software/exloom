@@ -3,6 +3,8 @@ from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions
 from claude_agent_sdk.types import PermissionResultAllow
 
 cwd, plugin, prompt_file, log_path, cli = sys.argv[1:6]
+if not os.path.exists(os.path.join(cwd, ".git", "exloom-bench")):
+    sys.exit("person.py answers only in a clone bench/run.sh made")
 prompt = open(prompt_file, encoding="utf-8").read()
 log = open(log_path, "w", encoding="utf-8")
 hook = plugin.replace("\\", "/") + "/hooks/record-person-input.sh"
