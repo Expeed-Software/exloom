@@ -338,7 +338,7 @@ TST="$(printf '%s' "$TST" | sed '/^$/d')"
 if [[ $CHECK -eq 1 ]]; then
   _s="$(_selected_tests head)"; [[ -n "$_s" ]] || _s="$(_tests_by_name)"; _c="$(_narrow_cmd "$(_adapter)" $_s)"
   [[ -n "$_c" ]] || { echo "check: not run; no changed test this stack can run alone, so the full suite after the last task is the check"; exit 0; }
-  echo "check: $_c"; timeout 3600 bash -c "$_c" 2>&1 | tail -40; exit "${PIPESTATUS[0]}"
+  _c="$(exloom_gradle_cached "$_c")"; echo "check: $_c"; timeout 3600 bash -c "$_c" 2>&1 | tail -40; exit "${PIPESTATUS[0]}"
 fi
 
 _receipt_early() {   # _receipt_early <result> <method>
@@ -439,6 +439,7 @@ CMD_BASE="$TESTCMD"; CMD_HEAD="$TESTCMD"
 ' ' ' | sed 's/ *$//')"
   [[ $_named -eq 1 && "$SELECTION_SOURCE" != fallback ]] && SELECTION_SOURCE="name"
   [[ "$SELECTION_SOURCE" != fallback && -z "$CMD_BASE" ]] && RUN1_STATE="n/a"
+  CMD_BASE="$(exloom_gradle_cached "$CMD_BASE")"; CMD_HEAD="$(exloom_gradle_cached "$CMD_HEAD")"
   [[ "$SELECTION_SOURCE" != fallback ]] && echo "selection: ${SELECTION:-none} (${SELECTION_SOURCE})"
 }
 

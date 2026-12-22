@@ -1936,6 +1936,17 @@ ok "...and the receipt names the method that produced it" \
 ok "...and the message names the additive case and the way out" \
    "$(printf '%s' "$out" | grep -c 'PURELY ADDITIVE' | head -1)" "1"
 
+section "a Gradle test run reuses compiled classes and still runs every test"
+subrepo gcache noorigin
+mkdir -p gradle/wrapper; printf 'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-bin.zip\n' > gradle/wrapper/gradle-wrapper.properties
+ok "a test task gets the build cache and --rerun" "$(exloom_gradle_cached './gradlew test')" "./gradlew test --rerun --build-cache"
+ok "...each test task, with its filter kept" "$(exloom_gradle_cached "./gradlew :a:test --tests 'x.Y' :b:integrationTest")" "./gradlew :a:test --rerun --tests 'x.Y' :b:integrationTest --rerun --build-cache"
+ok "a task that runs tests only as a dependency is left alone" "$(exloom_gradle_cached './gradlew build')" "./gradlew build"
+ok "a compound command is left alone" "$(exloom_gradle_cached './gradlew test && echo x')" "./gradlew test && echo x"
+ok "a command that already chooses is left alone" "$(exloom_gradle_cached './gradlew test --rerun-tasks')" "./gradlew test --rerun-tasks"
+printf 'distributionUrl=https\\://services.gradle.org/distributions/gradle-7.5-bin.zip\n' > gradle/wrapper/gradle-wrapper.properties
+ok "a wrapper older than 7.6 is left alone" "$(exloom_gradle_cached './gradlew test')" "./gradlew test"
+
 section "a change whose tests need its new code is proved by putting back one file"
 subrepo putback noorigin
 cat > "$REG/putback/gradlew" <<'MK'
