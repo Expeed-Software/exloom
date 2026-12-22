@@ -1250,6 +1250,9 @@ bash "$PROVE" --base "$NMB" >/dev/null 2>&1
 ok "with no way to narrow, the whole suite still runs" \
    "$(nmf selection_source; [[ -f "$REG/nm-plain.other" ]] && echo ran)" "fallback
 ran"
+nmrepo nm-slow; printf 'sleep 130\n' > tests/slow_test.sh; git add -A >/dev/null 2>&1; git commit -qm slow >/dev/null 2>&1
+bash "$PROVE" --base "$NMB" >/dev/null 2>&1
+ok "a whole suite that takes over two minutes is not run three times: the proof is skipped" "$(nmf result) $(nmf method)" "NOT_RUN not-narrowed"
 
 
 section "the proof narrows on Maven, Go and Cargo"

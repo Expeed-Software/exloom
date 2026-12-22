@@ -75,7 +75,7 @@ exloom:step-next)
       finds="${finds:+$finds,}{\"agent\":\"$a\",\"cite\":\"$(_js "$c")\",\"severity\":\"$sev\",\"reason\":\"$(_js "$why")\"}"
     done < <(exloom_open_findings "$CL" "$tip" 2>/dev/null)
   fi
-  suite=false; [[ "$step" == review ]] && exloom_guarantees "$CL" "$tip" 2>/dev/null | grep -qE $'^G3\tnot met\t.*\ttests$' && suite=true
+  suite=false; [[ "$step" == review || "$step" == fix ]] && exloom_guarantees "$CL" "$tip" 2>/dev/null | grep -qE $'^G3\tnot met\t.*\ttests$' && suite=true
   _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds],\"suite\":$suite}"
   ;;
 exloom:step-tests)

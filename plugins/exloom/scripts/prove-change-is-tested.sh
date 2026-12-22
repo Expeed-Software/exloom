@@ -355,6 +355,19 @@ _receipt_early() {   # _receipt_early <result> <method>
   echo "exloom: recorded proof receipt (${1}, ${2}) at ${vdir}/proof.json — /exloom commits it at the push step" >&2
 }
 
+_not_run() {
+  _receipt_early NOT_RUN not-narrowed
+  echo "NOT RUN — the whole suite takes over two minutes and exloom could not run just the tests this change touches, so the proof is skipped; the full suite is the tests guarantee."
+  exit 0
+}
+_in_wt() {   # _in_wt <command> <output> [wide]: the whole suite gets two minutes, so a slow one is skipped rather than run three times
+  local lim=3600 r
+  [[ "${3:-}" == wide || "$SELECTION_SOURCE" == fallback ]] && lim=120
+  ( cd "$WT" && timeout "$lim" bash -c "$1" ) >"$2" 2>&1; r=$?
+  (( r == 124 && lim == 120 )) && _not_run
+  return $r
+}
+
 if [[ -z "$SRC" && -n "$TST" ]]; then
   _receipt_early TESTS_ONLY tests-only
   echo "TESTS_ONLY — only tests changed, so there is no source change to prove."
@@ -591,11 +604,11 @@ if [[ -z "$TST" ]]; then
     _how="selected"
     echo "no test changed: running the tests named after the changed files at the tip…"
   fi
-  ( cd "$WT" && eval "$CMD_HEAD" ) >"$WT/.tip-out" 2>&1
+  _in_wt "$CMD_HEAD" "$WT/.tip-out"
   tip_rc=$?
   if [[ $tip_rc -ne 0 && "$SELECTION_SOURCE" != fallback ]]; then
     echo "the narrowed command did not pass here; retrying on the pinned suite…"
-    ( cd "$WT" && eval "$TESTCMD" ) >"$WT/.tip-out" 2>&1
+    _in_wt "$TESTCMD" "$WT/.tip-out" wide
     tip_rc=$?
     _how="full-suite"; SELECTION_SOURCE="fallback"; SELECTION=""
   fi
@@ -621,7 +634,7 @@ if [[ "$RUN1_STATE" == "n/a" ]]; then
   : > "$WT/.base-out"
 else
   echo "run 1/3: base source + base tests (control — must pass)…"
-  ( cd "$WT" && eval "$CMD_BASE" ) >"$WT/.base-out" 2>&1
+  _in_wt "$CMD_BASE" "$WT/.base-out"
   base_rc=$?
   # An adapter builds commands for toolchains exloom cannot run, so one being
   # wrong for a given project is a matter of when. That must cost minutes, not a
@@ -629,7 +642,7 @@ else
   # THAT passes, the narrowing was at fault and the whole run goes wide.
   if [[ $base_rc -ne 0 && "$SELECTION_SOURCE" != "fallback" ]]; then
     echo "run 1/3: the narrowed command did not pass here; retrying on the pinned suite…"
-    ( cd "$WT" && eval "$TESTCMD" ) >"$WT/.base-out" 2>&1
+    _in_wt "$TESTCMD" "$WT/.base-out" wide
     base_rc=$?
     if [[ $base_rc -eq 0 ]]; then
       SELECTION_SOURCE="fallback"; SELECTION=""
@@ -690,7 +703,7 @@ _stage_tests
 [[ $copied -gt 0 ]] || { echo "could not stage test files into the worktree" >&2; exit 2; }
 
 echo "run 2/3: base source + your $copied test file(s) (must fail)…"
-( cd "$WT" && eval "$CMD_HEAD" ) >"$WT/.exloom-out" 2>&1
+_in_wt "$CMD_HEAD" "$WT/.exloom-out"
 rc=$?
 
 # A criterion ref in a test name is a claim, and a test that passes against the
@@ -706,7 +719,7 @@ if [[ ( $rc -eq 126 || $rc -eq 127 ) && "$SELECTION_SOURCE" != "fallback" ]]; th
   echo "run 2/3: the narrowed command could not run (exit $rc); retrying on the pinned suite…"
   git -C "$WT" checkout -q -- . 2>/dev/null
   _stage_tests
-  ( cd "$WT" && eval "$TESTCMD" ) >"$WT/.exloom-out" 2>&1
+  _in_wt "$TESTCMD" "$WT/.exloom-out" wide
   rc=$?
   CRITERIA_BASE_OK="$(_criteria_from_reports "$WT")"
   SELECTION_SOURCE="fallback"; SELECTION=""
@@ -729,7 +742,7 @@ fi
 if [[ $rc -ne 0 ]]; then
   _stage_sources
   echo "run 3/3: your change + your tests (must pass)…"
-  ( cd "$WT" && eval "$CMD_HEAD" ) >"$WT/.now-out" 2>&1
+  _in_wt "$CMD_HEAD" "$WT/.now-out"
   now_rc=$?
   # Where every selected test is new, run 1 was skipped, so run 3 is the first
   # place a wrong narrowed command shows itself — and it shows as the author's
@@ -738,12 +751,12 @@ if [[ $rc -ne 0 ]]; then
     echo "run 3/3: the narrowed command did not pass here; retrying runs 2 and 3 on the pinned suite…"
     git -C "$WT" checkout -q -- . 2>/dev/null
     _stage_tests
-    ( cd "$WT" && eval "$TESTCMD" ) >"$WT/.exloom-out" 2>&1
+    _in_wt "$TESTCMD" "$WT/.exloom-out" wide
     rc=$?
     CRITERIA_BASE_OK="$(_criteria_from_reports "$WT")"
     if [[ $rc -ne 0 ]]; then
       _stage_sources
-      ( cd "$WT" && eval "$TESTCMD" ) >"$WT/.now-out" 2>&1
+      _in_wt "$TESTCMD" "$WT/.now-out" wide
       now_rc=$?
     else
       now_rc=0          # the tests pass without the change: a real NOT_PROVED
@@ -809,7 +822,7 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
     git cat-file -e "$BASE:$sf" 2>/dev/null && [[ -f "$sf" ]] || continue
     git -C "$WT" checkout -q "$BASE" -- "$sf" 2>/dev/null || continue
     git -C "$WT" ls-files -o -z 2>/dev/null | grep -zE '(^|/)(test-results|surefire-reports)/|(^|/)(\.exloom-junit\.xml|\.exloom-jest\.json|exloom\.trx)$' | (cd "$WT" && xargs -0 rm -f -- 2>/dev/null)
-    ( cd "$WT" && eval "$CMD_HEAD" ) >"$WT/.pb-out" 2>&1; _prc=$?
+    _in_wt "$CMD_HEAD" "$WT/.pb-out"; _prc=$?
     cp "$sf" "$WT/$sf"
     if [[ $_prc -ne 0 && $_prc -ne 126 && $_prc -ne 127 ]] && ! _build_failed "$WT/.pb-out" \
        && [[ "$(_classify_run2 "$(_report_blob "$ADAPTER" "$WT/.pb-out")" "$_prc")" == proved ]]; then

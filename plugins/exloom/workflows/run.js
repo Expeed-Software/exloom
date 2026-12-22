@@ -100,7 +100,7 @@ async function buildTask(n) {
 
 async function main() {
 let askedChecked = false, unconfirmed = ''
-let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = '', suiteFailed = null
+let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = '', suiteFailed = null, proving = null
 for (let i = 0; i < 120; i++) {
   const n = await next()
   if (n && folder && n.folder !== folder) return stop('stuck', n, n.folder ? `this run was started for the folder ${folder} but its steps are read from ${n.folder}; run /exloom again` : RELOAD)
@@ -108,6 +108,7 @@ for (let i = 0; i < 120; i++) {
   const key = `${n.step}|${n.head}|${n.task || ''}|${n.round || 0}`
   repeats = key === last ? repeats + 1 : 0; last = key
   if (repeats >= 2) return stop('stuck', n, `the step "${n.step}" did not move the branch forward: ${n.reason}`)
+  if (proving && (PERSON.includes(n.step) || ['proof', 'push'].includes(n.step))) { await proving; last = ''; continue }
   if (PERSON.includes(n.step)) return { ...stop('person', n), findings: n.findings || [] }
   if ((n.step === 'build' && !n.task || n.step === 'push') && skipped.length) return stop('person', { ...n, step: 'blocked' }, `the rest of the plan is built, but not:\n${skipped.map(s => `- task ${s.task}: ${s.note}`).join('\n')}`)
 
@@ -161,30 +162,33 @@ for (let i = 0; i < 120; i++) {
     continue
   }
   const prove = () => agent('Return the structured output with passed false and proof "yes".', { agentType: 'exloom:step-tests', schema: TESTS, label: 'proof', phase: 'Tests', effort: 'low' })
-  if (n.step === 'proof') { phase('Tests'); await prove(); continue }
+  if (n.step === 'proof') { phase('Tests'); await (proving || prove()); continue }
   if (n.step === 'review') {
     phase('Review')
     const l1 = n.reviewers.find(r => r.agent === 'l1-reviewer')
     const rest = n.reviewers.filter(r => r.agent !== 'l1-reviewer')
     if (!l1 && !rest.length) return stop('stuck', n, `a review is needed but no reviewer has anything to read: ${n.reason}`)
     const parts = l1 && l1.parts && l1.parts.length ? l1.parts.map((files, i) => ({ ...l1, files, part: `${i + 1}/${l1.parts.length}` })) : (l1 ? [l1] : [])
-    const proving = /no proof run/.test(n.reason) ? prove() : null
+    if (!proving && /no proof run/.test(n.reason)) proving = prove().finally(() => { proving = null })
     const suite = n.suite && n.reviewers.every(r => r.mode === 'full') ? tests().then(t => { suiteFailed = t && !t.passed ? { ...t, head: n.head } : null }) : null
     const l1v = await parallel(parts.map(p => () => review(n, p, [])))
     const miss = l1v.findIndex(v => !(v && v.recorded))
-    if (l1 && miss >= 0) await Promise.all([proving, suite])
+    if (l1 && miss >= 0) await suite
     if (l1 && miss >= 0) return stop('stuck', n, `no verdict was recorded for l1-reviewer${parts[miss].part ? `, part ${parts[miss].part}` : ''}: ${l1v[miss] ? l1v[miss].note || '' : 'it did not return one'}`)
     const known = l1v.flatMap(v => blocking(v))
     const lost = (await parallel(rest.map(r => () => review(n, r, r.mode === 'full' ? known : [])))).map((v, i) => v && v.recorded ? '' : rest[i].agent).filter(Boolean)
-    await Promise.all([proving, suite])
+    await suite
     if (lost.length) return stop('stuck', n, `no verdict was recorded for ${lost.join(', ')}`)
     continue
   }
   if (n.step === 'fix') {
     phase('Fix')
     if (!n.findings.length) return stop('stuck', n, `a fix is needed but no open finding is recorded: ${n.reason}`)
-    // The proof still owed is run first, so the person is asked everything at once.
-    const decide = async (why) => { if (/no proof run/.test(n.reason)) await prove(); return { ...stop('person', { ...n, step: 'accept' }, `${why}\n${fixerSaid}`), findings: n.findings } }
+    const decide = async (why) => {   // the rest of the work is done first, so the person is asked everything once
+      if (n.suite) await tests()
+      if (proving) await proving; else if (/no proof run/.test(n.reason)) await prove()
+      return { ...stop('person', { ...n, step: 'accept' }, `${why}\n${fixerSaid}`), findings: n.findings }
+    }
     if (fixedAt === n.head) return decide('the fixer changed nothing for a finding the reviewer still holds open. The fixer said:')
     fixedAt = n.head
     const fx = await work(`Fix these review findings on branch ${n.branch}, round ${n.round}. Findings, verbatim:\n${lines(n.findings)}\nRulings that allow more than a minimal fix:\nnone`,

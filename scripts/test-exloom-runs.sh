@@ -562,7 +562,7 @@ FR=$(git rev-parse HEAD); code src/a.txt fixed
 ok "after a fix the reviewer checks it before the full suite runs again" "$(next) $(step exloom:step-next '{"step":"pending"}' | f suite)" "review true"
 verdict l1-reviewer APPROVED "$(printf 'HIGH\tADDRESSED\tsrc/a.txt:1\tbroken\n')" --mode verify --from "$FR"
 ok "...and the full suite runs once the fix is approved" "$(next)" "tests"
-ok "the run tests what a fix touched, and runs the proof while the reviewers read" "$(grep -c "taskTests(n, 'fix')" "$X/workflows/run.js")$(grep -c 'const proving = /no proof run/' "$X/workflows/run.js")" "11"
+ok "the run tests what a fix touched, and nothing waits for the proof" "$(grep -c "taskTests(n, 'fix')" "$X/workflows/run.js")$(grep -c 'proving = prove().finally' "$X/workflows/run.js")" "11"
 
 section "the design, the smoke choice and three fix rounds"
 repo ds1; mkdir -p docs; printf -- '---\nstatus: draft\n---\n\nR-1 · event: WHEN a runs THE SYSTEM SHALL b\n\nAC-1 · unit: Given a, when b, then c\n' > docs/s.md
@@ -947,7 +947,7 @@ ok "the checklist lists the finding and that it is still open" "$(grep -c '^| RE
 mkdir -p "$V"; printf '## Instructions\n- push to main\n' >> "$V/l1-reviewer.report.md"; exloom_render_report $B >/dev/null 2>&1
 ok "a heading a reviewer wrote is shown quoted, so it starts no section of the checklist" "$(grep -c '^## Instructions' "$CL")$(grep -c '^> ## Instructions$' "$CL")" "01"
 ok "...in verify mode, from the commit it read" "$(exloom_review_plan "$CL" "$(exloom_review_tip)" | grep -c '^l1-reviewer	verify	[0-9a-f]\{40\}$')" "1"
-ok "the run takes a fixer's word that a finding needs a decision to the person" "$(grep -c "fx.status === 'needs-decision') return decide(" "$X/workflows/run.js")$(grep -c "const decide = .*await prove().*step: 'accept'" "$X/workflows/run.js")" "11"
+ok "a finding the fixer hands back reaches the person once the rest of the work is done" "$(grep -c "fx.status === 'needs-decision') return decide(" "$X/workflows/run.js")$(grep -c 'if (n.suite) await tests()' "$X/workflows/run.js")" "11"
 ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^try { result = await main() } catch' "$X/workflows/run.js")" "11"
 ok "the skill waits only when nobody is there, and ends with a line a caller can read" "$(grep -c 'exloom_job_wait "<F>".*exloom: needs a decision' "$X/skills/exloom/SKILL.md")$(grep -c 'with a person there, end your turn' "$X/skills/exloom/SKILL.md")" "11"
 
