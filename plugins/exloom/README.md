@@ -52,9 +52,9 @@ On a feature branch, `/exloom` asks the person its few questions, then runs each
 
 1. **Brainstorm and spec** — the request becomes a spec with numbered requirements and acceptance criteria. A change to existing code gets a short change note; a bug fix starts from a failing test.
 2. **Plan** — a step-by-step plan someone other than its author can execute.
-3. **Build** — one task at a time, one commit each.
-4. **Tests** — the pinned test command runs on the committed code, before the review. A repository can also switch on the proof (the tests are rerun without the change to show they catch it) and a smoke test (the real thing is run once); both are off unless asked for.
-5. **Review** — the whole branch is reviewed once against the code and the spec; a fixer agent fixes only what is reported, and after three fix rounds a person decides what is left, once everything else is done. A security reviewer's medium finding is fixed like a high one, and a finding where one tenant or user reaches another's data is never treated as minor.
+3. **Build** — one task at a time, one commit each. The builder and the reviewer work from the same checklist (`shared/code-checks.md`), and the tests a task changed run as soon as it is built.
+4. **Tests** — the pinned test command runs on the committed code, before the review. A risky change also gets the proof (the tests are rerun without the change to show they catch it), and the app is run once unless the person skipped it.
+5. **Review** — the whole branch is reviewed once against the code, the spec and its design, a large branch in parts; a fixer agent fixes only what is reported, its tests run, and the reviewer checks the fix before the full suite runs again; and after three fix rounds a person decides what is left, once everything else is done. A security reviewer's medium finding is fixed like a high one, and a finding where one tenant or user reaches another's data is never treated as minor.
 6. **Push** — allowed once three guarantees hold.
 
 The steps are guidance a model follows. The last one is enforced: when a repository opts in, the Claude Code harness, not the model, refuses the push until a person approved the spec, the final code was reviewed, and the tests pass. Each is read from a recorded event, so a reviewer, a lead or the next developer can see what was asked for, what was built and what a person accepted, without taking the author's word for it.
@@ -228,9 +228,10 @@ Every loop is bounded:
 - **Re-review checks the fix, not the branch.** A verify pass reads its earlier findings and the fix range only.
 - **A real problem in code the branch touched is Important and fixed in the run**, duplication and a weak test included. Advisory, out-of-scope and pre-existing findings are listed in the pull request note and never start another round.
 - **A separate fixer** makes the smallest fix at the cited line.
-- **Nothing after the review changes code.** Tests, and the proof and smoke test where switched on, run before it, and none of them commits anything.
+- **No code counts without its review.** Tests, the proof and the smoke test commit nothing; a fix is verified by the reviewer that found the problem, and the full suite runs at the last commit.
 - **Merging main costs no review.** A merge of the base branch alone keeps the L1 approval and the test result.
-- **Reference docs are warned on, never blocked.** When code behind an existing `docs/db/`, `docs/api/` or `docs/data-model/` changes without the doc, the push shows a warning. A commit touching only document files in the doc folders (`.md`, `.mmd`, `.txt`, `.adoc`, `.rst`, Office files, `.pdf`, `.drawio`, images, plus `doc_types` in `.exloom.yml`) keeps the L1 approval; anything else there, such as an OpenAPI or SQL file, needs review.
+- **A doc the change makes untrue is updated with it.** The builder does it and the review checks it, for any doc in the repository. A commit touching only document files under `docs/` (`.md`, `.mmd`, `.adoc`, `.rst`, Office files, `.pdf`, `.drawio`, images) keeps the L1 approval; anything else there, such as an OpenAPI or SQL file, needs review.
+- **The pull request says what was checked.** It opens with ready or not ready, a table of the three checks with who approved and when, why the change got the reviews it did, what was built, what was seen when the app ran, and only what a reviewer should look at: skips, accepted findings, assumptions, choices the build made, and problems found in code the branch did not change.
 - **Tags are not branches.** `git push origin v1.0.0` for an existing tag, and `git push --tags`, push no branch code and are not gated.
 
 ## What's inside

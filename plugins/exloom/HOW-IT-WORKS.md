@@ -44,11 +44,11 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `test-command` | the branch's test command differs from the main line's (in `.exloom.yml`, or its exloom 6 file), nobody has confirmed it, and it was not answered with the spec approval | one click, before the run starts: pin it, or not. The question must show the exact command; any other wording is refused before it is asked |
 | `spec-approval` | a new feature's spec has no approval from a person | a synopsis, then one click: Approve, or Change it. An agent with no one to ask stops here |
 | `plan` | a multi-task change needs one | the run's `planner` follows `exloom:planning-for-handoff`; a hook records the plan's path |
-| `build` | tasks remain | the run's `builder`, one task and one commit at a time; a hook marks the task done |
+| `build` | tasks remain | the run's `builder`, one task and one commit at a time; a hook marks the task done for that plan, so a replaced plan starts from its first task. The tests the task changed then run, and a failure goes back to the builder |
 | `tests` | the pinned test command has not passed on this code | a hook runs `scripts/record-tests.sh`; on a failure the builder fixes the cause, three times at most |
 | `smoke` | the person did not skip the smoke test, and it has not run on this code | `/smoke-test`, once the tests pass and before the review. A failure is fixed and tried again, three times at most; after that it is reported, not a stop |
-| `review` | a required reviewer has not covered this code | the run dispatches L1, then the others with L1's findings. Each returns its verdict and a hook records it |
-| `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim, then the same reviewer in verify mode |
+| `review` | a required reviewer has not covered this code | the run dispatches L1, then the others with L1's findings. Past 2000 changed lines L1 reads the branch in parts, in parallel, and its review counts only when every part has a verdict. Each returns its verdict and a hook records it. A proof that is owed runs at the same time |
+| `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim; the tests the fix touched run, then the same reviewer in verify mode, before the full suite |
 | `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket |
 | `proof` | a risky change has no proof run on this code | `scripts/prove-change-is-tested.sh` |
 | `accept-unproved` | the change is risky and no test is proved to catch it | one click: ship it anyway, or add a test |
@@ -58,7 +58,7 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 
 Work comes before questions: `accept`, `accept-unproved` and `leftover` are reached only when no review, fix, proof or task is still owed, so a person is asked everything at once, at the end.
 
-Tests run **before** the review and commit no code, so nothing that happens after a review can reopen it. The same holds for the smoke test and the proof.
+Tests, the smoke test and the proof commit no code, so none of them can reopen a review. After a fix the reviewer checks it first and the full suite runs at the end, so the tests record is always the whole suite at the pushed commit.
 
 ## What a push needs
 
@@ -78,9 +78,11 @@ It runs on every risky change.
 
 It runs **only the tests your diff touches**, which is why it takes seconds. When the diff touches no test, it runs the tests named after the changed files (`PaymentService.java` → `PaymentServiceTest.java`). The selection comes from the diff; on Gradle each test runs in its own module's and source set's task. If a narrowed command will not run — a layout the built-in adapters guessed wrong — the whole suite is retried before anything is concluded, and the record says `selection_source: fallback`.
 
+When your tests need code the change adds, they cannot build at the base. The proof then puts back one changed file at a time, largest first, keeping the rest: if the tests build and their report shows an assertion failing, the change is proved (`put-back`). Only when no file does that is it recorded as not applicable.
+
 It is a report: `n of m criteria proved`, in the checklist and the summary. It holds a push only for a risky change with nothing proved, and then only until a person says to ship it.
 
-The **whole suite** is guarantee 3: `record-tests.sh` runs the pinned command on the committed code. It runs here on every branch, with a time limit of twice its last passing run and at least an hour; a run cut off by the limit is recorded as out of time, not failed.
+The **whole suite** is guarantee 3: `record-tests.sh` runs the pinned command on the committed code. It runs here on every branch, with a time limit of twice its last passing run and at least an hour; a run cut off by the limit is recorded as out of time, not failed. A plain Gradle 7.6+ test command runs with `--build-cache`, so a fresh job folder reuses compiled classes, and with `--rerun` after each test task, so no test result is ever taken from the cache.
 
 ## What it relies on in Claude Code
 
