@@ -21,22 +21,29 @@ Otherwise run `exloom_config init` if there is no `.exloom.yml`. To change an op
 
 ## 1. The test command
 
-Detect the stack and propose:
+Find the command the project already runs, in this order, and note where it came from:
+
+1. The test step of its CI: `.github/workflows/*.yml`, `azure-pipelines.yml`, `.gitlab-ci.yml`, `Jenkinsfile`. Take the step that runs the tests on a pull request, with the install or build steps it needs before it, and leave out CI-only parts (caches, uploads, secrets).
+2. The `test` script in `package.json`, or the test task the build file defines.
+3. Only when neither names one, the stack:
 
 | Found | Command |
 |---|---|
 | `angular.json` | `./node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless` |
 | `package.json` with `vitest` | `./node_modules/.bin/vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/junit.xml` |
 | `package.json` with `jest` or `react-scripts` | `CI=true npm test` |
-| `package.json` with `@strapi/strapi` | `npm test`, if a `test` script exists; else ask |
 | one `*.sln` or `*.csproj` | `dotnet test <that file>` |
 | `pubspec.yaml` | `flutter test` |
-| `gradlew` / `mvnw` | `./gradlew test --rerun-tasks` / `./mvnw -q test` |
+| `gradlew` / `mvnw` | `./gradlew test` / `./mvnw -q test` |
 | `pyproject.toml` / `pytest.ini` | `pytest -q --junitxml=test-results/junit.xml` |
 | `package.json` whose tests use `node:test` | `mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit.xml` |
 | `go.mod` / `Cargo.toml` | `go test ./... -count=1` / `cargo test` |
 
-These forms write a JUnit report; with the user's agreement, add `test-results/` to `.gitignore`. Dry-run it once, non-interactively, with a 10-minute timeout. It must exit 0 without waiting for input or a browser. If it hangs or fails, show the last lines and ask for the right one; never pin a command that has not passed. A job runs it in a fresh worktree with nothing installed, so it must install what it needs first: for npm, `{ [ -d node_modules ] || npm ci; } && npm test`. Pin it with `exloom_config set test_command '<command>'`, then ask with AskUserQuestion exactly ``Pin test command `<the command>` for branch <branch>?``, options `Yes` and `No`; on No, ask for the right one. A first command does not raise the review; a changed one does, and is asked again. If the project's own test script, such as `npm test`, fails while another command passes, pin the one that passes and tell the user their script is broken, with its last lines, and ask once: fix it as the plan's first task (recommended)? Never fix it unasked.
+exloom reads a JUnit report to tie tests to criteria: Gradle and Maven write one; for the others keep the report option these forms carry, adding it to a command taken from CI, and with the user's agreement add `test-results/` to `.gitignore`. A job runs it in a fresh worktree with nothing installed, so it installs what it needs first: for npm, `{ [ -d node_modules ] || npm ci; } && npm test`.
+
+Before running anything, write the command and where it came from (for example `.github/workflows/pr.yml`, step `Test`), then ask with AskUserQuestion exactly ``Pin test command `<the command>` for branch <branch>?``, options `Yes` and `No`. On No, ask for the right one and ask again. Nothing runs before a Yes.
+
+On Yes, run it once, non-interactively, in the background (`run_in_background`), and wait for it to end, up to 60 minutes. It must exit 0 without waiting for input or a browser. If it passes, pin it with `exloom_config set test_command '<command>'`. If it fails or hangs, show the last lines and ask for the right one; never pin a command that has not passed. If the project's own script fails while another command passes, pin the one that passes, tell the user their script is broken, with its last lines, and ask once: fix it as the plan's first task (recommended)? Never fix it unasked. A first command does not raise the review; a changed one does, and is asked again.
 
 ## 2. Approval without a person
 

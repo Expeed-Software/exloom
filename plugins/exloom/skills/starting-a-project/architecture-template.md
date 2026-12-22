@@ -2,7 +2,7 @@
 
 <!--
 What it is built on and how it is organised. Product questions belong in docs/product.md.
-Keep it true: exloom:maintaining-reference-docs updates it when a change touches it.
+Keep it true: a change that makes it untrue updates it in the same branch.
 -->
 
 ## Stack

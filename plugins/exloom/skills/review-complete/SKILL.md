@@ -19,8 +19,6 @@ The review is run by the `exloom:run` script, which `/exloom` starts. It dispatc
 
 `l1-reviewer` reads the whole branch first. The others follow with its findings, so they do not report them again. A reviewer is told the branch, the commit, the diff and the spec, and nothing about what to look for.
 
-If the repository has architecture, data-model, DB or API docs, follow `exloom:maintaining-reference-docs`, or note `- Doc impact: none — <reason>` in the checklist. The gate only warns here.
-
 ## 2. A rejected review
 
 The open findings go to `exloom:fixer`, verbatim. After its commit the tests run again, and the same reviewer verifies the fix range, answering every earlier finding by the reference it was given. A finding stays open until a verify pass marks it addressed or the person accepts it.
@@ -33,7 +31,7 @@ A finding is a defect report, not a work order. A proposed design — a new chec
 
 When every required reviewer's last verdict is APPROVED with nothing open, the branch is ready. No extra round to be thorough.
 
-Minor, out-of-scope and pre-existing findings go to `.claude/reviews/<branch>.ledger.md` automatically: no decision, no round, no fixing during the loop. After the final review, tick each item with the user — fixed, ticket id, or dropped.
+Advisory, out-of-scope and pre-existing findings are listed in the pull request note under "Found, not changed by this branch": no decision, no round, no fix.
 
 The run rebuilds the report from the records and commits `.claude/reviews/` in one commit. If that commit fails, stop and show why; never retry with a hook or signature skipped.
 

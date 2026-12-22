@@ -283,7 +283,7 @@ commit "6.x checklist"; approve_spec docs/F-002-y.md
 ok "an approval recorded by 6.x counts" "$(g G1)" "met"
 code src/a.txt; tests; verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
-printf '{"agent":"l1-reviewer","key":"final","kind":"review","at":"a"}\n{"agent":"l1-reviewer","key":"final","kind":"verify","at":"b"}\n{"agent":"l1-reviewer","key":"final","kind":"verify","at":"c"}\n{"agent":"l1-reviewer","key":"final","kind":"verify","at":"d"}\n' > "$V/dispatches.jsonl"
+for h in a1 b2 c3 d4; do printf '{"agent":"l1-reviewer","key":"final","kind":"verify","dispatch_head":"%s","at":"t"}\n' $h; done > "$V/dispatches.jsonl"
 ok "a 6.x ruling line without a click is asked once" "$(next)" "accept"
 git checkout -q main; printf '2\n' > .claude/exloom-min-tier; printf 'sprint\n' > .claude/exloom-lane; commit "6.x settings"; git update-ref refs/remotes/origin/main HEAD
 git checkout -q -b feat/y; mkdir -p .claude/reviews/feat; printf '# Review\n\n**Spec:** none\n**Plan:** none\n' > .claude/reviews/feat/y.md; commit start
@@ -300,7 +300,7 @@ ok "with the managed setting the run carries on" "$(next)" "plan"
 ok "G1 reads accepted, not met" "$(g G1)" "accepted"
 ok "the stand-in is recorded" "$(grep -c '"what":"spec"' "$V/headless.jsonl")" "1"
 sed -i 's#^\*\*Plan:\*\* none#**Plan:** docs/F-003-z.md#' "$CL"; code src/a.txt; tests
-for i in 1 2 3 4; do printf '{"agent":"l1-reviewer","key":"final","kind":"review","at":"%s"}\n' $i >> "$V/dispatches.jsonl"; done
+for i in 1 2 3 4; do printf '{"agent":"l1-reviewer","key":"final","kind":"review","dispatch_head":"%s","at":"t"}\n' $i >> "$V/dispatches.jsonl"; done
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 ok "an open finding still waits for a person" "$(next)" "accept"
 rm -f "$REG/managed-settings.json"
@@ -422,10 +422,22 @@ ok "a Claude settings file added after the review reopens it" "$(g G2)" "not met
 
 section "a pull request says what was checked"
 repo prnote; choose quick-fix Yes; code src/a.txt
-ok "nothing is claimed before the gate is met" "$(exloom_pr_note $B)" ""
+ok "before the checks pass the note says not ready" "$(exloom_pr_note $B | head -1)" "## exloom: not ready"
+ok "...with the failed check first" "$(exloom_pr_note $B | grep -m1 '^| [A-Z]' | sed -n 2p)" ""
+ok "...and says the rest comes later" "$(exloom_pr_note $B | grep -c 'The rest of the note appears once all three checks pass')" "1"
 tests; verdict l1-reviewer APPROVED; commit records
-ok "the note names exloom and the three checks" "$(exloom_pr_note $B | head -1 | grep -cE '^Checked with exloom [0-9.]+: quick fix: no spec is needed; the review approved this code; the pinned test command passed at [0-9a-f]{12}\.$')" "1"
-ok "...and links the project" "$(exloom_pr_note $B | tail -1)" "https://github.com/Expeed-Software/exloom"
+N="$(exloom_pr_note $B)"
+ok "once they pass it says ready to merge" "$(printf '%s\n' "$N" | head -1)" "## exloom: ready to merge"
+ok "...with one row per check, in plain words" "$(printf '%s\n' "$N" | grep -cE '^\| (A person approved the spec|The final code was reviewed|The tests pass) \| (Passed|Accepted) \|')" "3"
+ok "...naming the review in plain words" "$(printf '%s\n' "$N" | grep -c '| code review approved this code |')" "1"
+ok "...why it got these reviews" "$(printf '%s\n' "$N" | grep -c '^\*\*Why these reviews:\*\* a low-risk change, so code review alone.$')" "1"
+ok "...the smoke test a person skipped" "$(printf '%s\n' "$N" | grep -c '^- \*\*Skipped by a person:\*\* the app was not run before review; a person chose "Skip it".$')" "1"
+ok "...and links the project" "$(printf '%s\n' "$N" | tail -1 | grep -cE '^Checked by \[exloom [0-9.]+\]\(https://github.com/Expeed-Software/exloom\)')" "1"
+ok "no exloom words reach the reader" "$(printf '%s\n' "$N" | grep -cE 'l1-reviewer|G[123]|IN-SCOPE|LOW')" "0"
+printf '{"round":1,"agent":"l1-reviewer","severity":"MED","scope":"PRE-EXISTING","cite":"src/old.go:4","fingerprint":"x","head":"h","at":"t","reason":"an old unchecked return"}\n' >> "$V/l1-reviewer.findings.jsonl"
+ok "an old-code finding is listed" "$(exloom_pr_note $B | grep -A2 '^### Found, not changed here' | tail -1)" '- `src/old.go:4`: an old unchecked return (code review)'
+git commit -q --allow-empty -m "plan:p task-1: x" -m "Choice: kept the existing retry helper"
+ok "a choice the build made is listed" "$(exloom_pr_note $B | grep -A2 '^### Choices made while building' | tail -1)" "- kept the existing retry helper"
 
 section "the approval dialog says where the spec is"
 repo specpath; mkdir -p docs; printf 'R-1 a\n' > docs/s.md; sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/s.md#' "$CL"; commit spec
@@ -473,6 +485,7 @@ ok "...so no receipt exists" "$([[ -f $V/l1-reviewer.json ]] && echo yes || echo
 printf 'export const meta = {name: "run"}\nreturn {status: "ready"}\n' > "$REG/forged.js"; run_started "$REG/forged.js" f1
 ok "a run of a script other than the shipped one records nothing either" "$(step exloom:l1-reviewer "$V1" f1 | f recorded)" "false"
 run_started "$X/workflows/run.js" r1
+ok "a verify verdict where the run asked for a full review is refused" "$(step exloom:l1-reviewer "{\"verdict\":\"APPROVED\",\"round_needed\":\"NO\",\"head\":\"HEAD\",\"mode\":\"verify\",\"from\":\"$(git rev-parse HEAD~1)\",\"findings\":[]}" r1 | grep -c 'dispatched as a full review')" "1"
 ok "a verdict from a run of the shipped script is recorded" "$(step exloom:l1-reviewer "$V1" r1 | f recorded)" "true"
 ok "...by the hook, as the reviewer's approval of this commit" "$(grep -c "\"head\":\"$(git rev-parse HEAD)\",\"verdict\":\"APPROVED\"" $V/l1-reviewer.json)" "1"
 ok "...and its report is kept beside the verdict" "$(grep -c 'full at [0-9a-f]\{0,12\}: APPROVED\|I tried the trailing slash' $V/l1-reviewer.report.md)" "2"
@@ -509,7 +522,11 @@ ok "a builder in the run marks its task done" "$(step exloom:builder '{"task":"1
 commit
 ok "...and the next task is the second" "$(step exloom:step-next '{"step":"pending"}' | f task)" "2"
 ok "a task the run could not build is passed over, so the rest is built" "$(step exloom:step-next '{"step":"pending","task":"2"}' | f step)$(step exloom:step-next '{"step":"pending","task":"2"}' | f task)" "build"
-ok "...and the run tells a person of it at the end, never in between" "$(grep -c "n.step === 'build' && !n.task && skipped.length) return stop('person', { ...n, step: 'blocked' }" "$X/workflows/run.js")$(grep -c "return stop('person', n, .task " "$X/workflows/run.js")" "10"
+ok "...and the run tells a person of it at the end, never in between" "$(grep -c "n.step === 'build' && !n.task || n.step === 'push') && skipped.length) return stop('person', { ...n, step: 'blocked' }" "$X/workflows/run.js")$(grep -c "return stop('person', n, .task " "$X/workflows/run.js")" "10"
+
+printf '# plan 2\n\n### Task 1: new first\n\n### Task 2: new second\n' > docs/plan2.md; sed -i 's#^\*\*Plan:\*\* docs/plan.md#**Plan:** docs/plan2.md#' $CL; commit
+printf '1\n' > .claude/reviews/$B.tasks; commit
+ok "a list from before plans were named still counts for the plan in place" "$(step exloom:step-next '{"step":"pending"}' | f task)" "2"
 
 repo pl1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; mkdir -p docs; printf '# plan\n\n### Task 1: only thing\n' > docs/p.md; commit
 ok "a planner outside an exloom run records no plan" "$(step exloom:planner '{"plan":"docs/p.md","status":"done","note":"n"}' zz | f recorded)" "false"
@@ -519,11 +536,22 @@ ok "...nor a path outside the repository" "$(step exloom:planner '{"plan":"../p.
 ok "the planner's committed plan is recorded by the hook" "$(step exloom:planner '{"plan":"docs/p.md","status":"done","note":"n"}' r5 | f recorded)" "true"
 ok "...in the checklist's Plan line, committed" "$(git show HEAD:$CL | grep -c '^\*\*Plan:\*\* docs/p.md$')" "1"
 
-repo dc1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; git checkout -q main; mkdir -p docs/api; printf '# API\n' > docs/api/tasks.md; commit "api docs"; git update-ref refs/remotes/origin/main HEAD
-git checkout -q $B; git merge -q main >/dev/null 2>&1; choose quick-fix Yes; commit; code src/routes/tasks.js; tests
-ok "at review, a route that changed while the API docs did not is named for the run to update" "$(step exloom:step-next '{"step":"pending"}' | grep -c '"step":"review".*"docs":"src/routes/tasks.js changed but docs/api/ did not')" "1"
-printf 'GET /tasks\n' >> docs/api/tasks.md; commit "docs: tasks route"; tests
-ok "...and once the docs changed with it nothing is named" "$(step exloom:step-next '{"step":"pending"}' | grep -c '"step":"review".*"docs":""')" "1"
+repo tc1; printf '{}\n' > package.json; mkdir -p node_modules/.bin; printf '#!/bin/sh\nexit 1\n' > node_modules/.bin/jest; chmod +x node_modules/.bin/jest
+printf 'node_modules/\n' > .gitignore; commit; TF="$(git rev-parse HEAD)"; code src/a.test.js; run_started "$X/workflows/run.js" t1
+ok "after a task, the tests it changed run alone, through the hook" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | f passed)" "false"
+ok "...with the narrowed command" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | grep -c 'check: ./node_modules/.bin/jest')" "1"
+printf '#!/bin/sh\nexit 0\n' > node_modules/.bin/jest
+ok "...and pass when they pass" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "true"
+ok "...writing no proof record" "$([[ -f $V/proof.json ]] && echo yes || echo no)" "no"
+ok "outside a run the full command runs instead" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" zz | grep -c 'check:')" "0"
+ok "the run tests each task after it is built" "$(grep -c 'taskTests(n)' "$X/workflows/run.js")" "2"
+
+repo fx1; choose quick-fix Yes; commit; code src/a.txt; tests; verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
+code src/a.txt fixed
+ok "after a fix the reviewer checks it before the full suite runs again" "$(next)" "review"
+verdict l1-reviewer APPROVED
+ok "...and the full suite runs once the fix is approved" "$(next)" "tests"
+ok "the run tests what a fix touched, and runs the proof while the reviewers read" "$(grep -c "taskTests(n, 'fix')" "$X/workflows/run.js")$(grep -c 'const proving = /no proof run/' "$X/workflows/run.js")" "11"
 
 section "the design, the smoke choice and three fix rounds"
 repo ds1; mkdir -p docs; printf -- '---\nstatus: draft\n---\n\nR-1 · event: WHEN a runs THE SYSTEM SHALL b\n\nAC-1 · unit: Given a, when b, then c\n' > docs/s.md

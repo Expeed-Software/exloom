@@ -46,7 +46,7 @@ exloom:step-next)
   tip="$(exloom_review_tip 2>/dev/null)"; head="$(git rev-parse HEAD)"; base="$(exloom_fork_point HEAD 2>/dev/null)"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
-  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; docs=""; asked=""; skip=",$(_in task | tr -cd '0-9A-Za-z.,-'),"
+  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; asked=""; skip=",$(_in task | tr -cd '0-9A-Za-z.,-'),"
   if [[ -f "$CL" ]]; then
     asked="$( { tr -d '\r' < "$CL" | awk '/^## Instructions[[:space:]]*$/{on=1; next} /^## |^<!-- exloom:report/{on=0} on && NF'; exloom_stray "$CL"; } | cut -c1-500 | head -20)"
     exloom_task_review "$CL" "$tip" 2>/dev/null && treview=true
@@ -54,9 +54,7 @@ exloom:step-next)
     reason="$(exloom_guarantees "$CL" "$tip" 2>/dev/null | awk -F'\t' '$2=="not met"{printf "%s%s", (n++?"; ":""), $3}')"
   fi
   if [[ "$step" == build && -n "$plan" && "$plan" != none && -f "$plan" ]]; then
-    if [[ "$treview" == true ]]; then
-      donelist="$(grep -F '"verdict":"APPROVED"' "$V/l1-reviewer.tasks.json" 2>/dev/null | sed -n 's/.*"task":"\([^"]*\)".*/\1/p')"
-    else donelist="$(tr -d '\r' 2>/dev/null < ".claude/reviews/$B.tasks")"; fi
+    donelist="$(exloom_done_tasks "$B" "$plan")"
     while IFS= read -r line; do
       id="$(printf '%s' "$line" | sed -nE 's/^### Task ([0-9][0-9A-Za-z.-]*).*/\1/p')"; id="${id%.}"; id="${id%:}"
       [[ -n "$id" ]] || continue
@@ -66,9 +64,10 @@ exloom:step-next)
   fi
   if [[ "$step" == review ]]; then
     while IFS=$'\t' read -r a m f; do [[ -n "$a" ]] || continue
-      revs="${revs:+$revs,}{\"agent\":\"$a\",\"mode\":\"$m\",\"from\":\"$f\"}"
+      pj=""; [[ "$a|$m" == l1-reviewer\|full ]] && while IFS= read -r p; do IFS=$'\t' read -ra fs <<< "$p"; q=""
+        for x in "${fs[@]}"; do q="${q:+$q,}\"$(_js "$x")\""; done; pj="${pj:+$pj,}[$q]"; done < <(exloom_review_parts "$base" "$tip")
+      revs="${revs:+$revs,}{\"agent\":\"$a\",\"mode\":\"$m\",\"from\":\"$f\",\"parts\":[$pj]}"
     done < <(exloom_review_plan "$CL" "$tip" 2>/dev/null)
-    docs="$(exloom_doc_warnings "$CL" HEAD 2>/dev/null | sed -e 's/^exloom: //' -e 's/ Update it (.*//' | cut -c1-300 | head -8)"
   fi
   if [[ "$step" == review || "$step" == fix || "$step" == accept ]]; then
     while IFS=$'\t' read -r a c fp sev why k; do [[ -n "$c" ]] || continue
@@ -76,10 +75,12 @@ exloom:step-next)
       finds="${finds:+$finds,}{\"agent\":\"$a\",\"cite\":\"$(_js "$c")\",\"severity\":\"$sev\",\"reason\":\"$(_js "$why")\"}"
     done < <(exloom_open_findings "$CL" "$tip" 2>/dev/null)
   fi
-  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"docs\":\"$(_js "$docs")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds]}"
+  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds]}"
   ;;
 exloom:step-tests)
-  out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?
+  from="$(git rev-parse --verify -q "$(_in from | tr -cd '0-9a-f')^{commit}" 2>/dev/null)"
+  if [[ -n "$from" ]] && _trusted && git merge-base --is-ancestor "$from" HEAD 2>/dev/null; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" --check --base "$from" 2>&1)"; rc=$?
+  else out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?; fi
   _fill "{\"passed\":$([[ $rc -eq 0 ]] && echo true || echo false),\"exit_code\":$rc,\"output\":\"$(_js "$(printf '%s\n' "$out" | tail -40 | cut -c1-400)")\"}"
   ;;
 exloom:step-end)   # how the run ended, where a session that waits for it reads it
@@ -121,7 +122,10 @@ exloom:builder)
   _EXLOOM_LEFT=""; gen="$(_in generated)"
   [[ -n "$gen" && -z "$task" ]] && _trusted && [[ "$(exloom_next_step "$B" 2>/dev/null)" == commit-work ]] && exloom_propose_left_out "$CL" "$gen"
   if [[ "$status" == done && "$task" =~ ^[0-9] ]] && _trusted && ! exloom_work_is_dirty; then
-    f=".claude/reviews/$B.tasks"
+    f=".claude/reviews/$B.tasks"; h="plan $(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
+    first="$(head -1 "$f" 2>/dev/null | tr -d '\r')"
+    if [[ "$first" == plan\ * && "$first" != "$h" ]]; then printf '%s\n' "$h" > "$f"
+    elif [[ "$first" != "$h" ]]; then { printf '%s\n' "$h"; cat "$f" 2>/dev/null; true; } > "$f.new" && mv "$f.new" "$f"; fi
     grep -qxF -- "$task" "$f" 2>/dev/null || printf '%s\n' "$task" >> "$f"
     rec=true
   fi
@@ -129,7 +133,7 @@ exloom:builder)
   ;;
 *)
   agent="${AT#exloom:}"; verdict="$(_in verdict)"; head="$(_in head)"; mode="$(_in mode)"; from="$(_in from)"
-  task="$(_in task | tr -cd '0-9A-Za-z.-')"; rn="$(_in round_needed)"; report="$(_in report | cut -c1-4000)"
+  task="$(_in task | tr -cd '0-9A-Za-z.-')"; part="$(_in part | tr -cd '0-9/')"; rn="$(_in round_needed)"; report="$(_in report | cut -c1-4000)"
   case "$verdict" in APPROVED|REJECTED) ;; *) _deny "verdict must be APPROVED or REJECTED" ;; esac
   [[ "$rn" == YES || "$rn" == NO ]] || rn="$([[ "$verdict" == REJECTED ]] && echo YES || echo NO)"
   fj="$(_findings | awk -F'\t' '{gsub(/[\\"]/,""); printf "%s{\"severity\":\"%s\",\"scope\":\"%s\",\"cite\":\"%s\",\"reason\":\"%s\"}", (NR>1?",":""), $1,$2,$3,$4}')"
@@ -144,6 +148,8 @@ exloom:builder)
     commit-work) git diff --quiet HEAD 2>/dev/null || _back "$verdict" false "not recorded: the whole branch is reviewed after it is built and tested" ;;   # only untracked files: the code reviewed is HEAD
     *) _back "$verdict" false "not recorded: the whole branch is reviewed after it is built and tested" ;; esac
   fi
+  [[ "$mode" != verify || -n "$task" ]] || exloom_review_plan "$CL" "$(exloom_review_tip)" 2>/dev/null | grep -qxF "$agent"$'\t'verify$'\t'"$from" \
+    || _deny "This review was dispatched as a full review. Return mode full."
   if [[ "$mode" == verify && -n "$from" && -z "$task" ]]; then
     gd="$(git rev-parse --absolute-git-dir 2>/dev/null)"; full="$(git rev-parse --verify -q "${from}^{commit}" 2>/dev/null)"
     missing="$(grep -F "\"head\":\"${full:-none}\"" "$V/$agent.findings.jsonl" 2>/dev/null | grep -F '"scope":"IN-SCOPE"' | grep -vF '"severity":"LOW"' \
@@ -161,6 +167,12 @@ exloom:builder)
   set -- --agent "$agent" --verdict "$verdict" --head "${head:-HEAD}" --round-needed "$rn"
   [[ -s "$tsv" ]] && set -- "$@" --findings "$tsv"
   [[ -n "$task" ]] && set -- "$@" --task "$task"
+  if [[ "$agent" == l1-reviewer && -z "$task" && "$mode" != verify ]]; then
+    np="$(exloom_review_parts "$(exloom_fork_point "$head")" "$head" | grep -c .)"
+    [[ $np -eq 0 && -z "$part" ]] || [[ "$part" =~ ^([1-9][0-9]*)/$np$ && ${BASH_REMATCH[1]} -le $np ]] \
+      || _deny "This branch is reviewed in $np parts. Return the part the prompt named, as k/$np."
+  fi
+  [[ -n "$part" ]] && set -- "$@" --part "$part"
   [[ "$mode" == verify && -n "$from" ]] && set -- "$@" --mode verify --from "$from"
   msg="$(bash "$ROOT/scripts/record-verdict.sh" "$@" 2>&1 >/dev/null)"; rc=$?
   rm -f "$tsv"

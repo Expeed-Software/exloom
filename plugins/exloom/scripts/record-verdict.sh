@@ -18,7 +18,7 @@ _DIR="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_DIR" == "${BASH_SOURCE[0]}" ]] && _DIR=.
 # lib.sh is sourced only where it is needed. It is large, this script runs
 # once per review - and the test suite runs it hundreds of times.
 
-AGENT=""; VERDICT=""; HEAD_SHA=""; ROUND=""; TASK=""; MODE="full"; FROM=""; FINDINGS_IN=""
+AGENT=""; VERDICT=""; HEAD_SHA=""; ROUND=""; TASK=""; MODE="full"; FROM=""; FINDINGS_IN=""; PART=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --agent)         AGENT="${2:-}"; shift 2 ;;
@@ -29,6 +29,7 @@ while [[ $# -gt 0 ]]; do
     --mode)          MODE="${2:-}"; shift 2 ;;
     --from)          FROM="${2:-}"; shift 2 ;;
     --findings)      FINDINGS_IN="${2:-}"; shift 2 ;;
+    --part)          PART="$(printf '%s' "${2:-}" | grep -xE '[0-9]+/[0-9]+')"; shift 2 ;;
     *) echo "record-verdict: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done
@@ -79,7 +80,6 @@ fi
 RECEIPT="${VDIR}/${AGENT}.json"
 [[ -n "$TASK" ]] && RECEIPT="${VDIR}/${AGENT}.tasks.json"
 FINDINGS_FILE="${VDIR}/${AGENT}.findings.jsonl"
-LEDGER=".claude/reviews/${BRANCH}.ledger.md"
 
 [[ -n "$FROM" ]] && FROM="$(git rev-parse --verify -q "${FROM}^{commit}" 2>/dev/null || true)"
 
@@ -163,8 +163,7 @@ _moved_cite() {   # _moved_cite <file:line>
 #
 # They are processed first because a verdict that contradicts them cannot stand.
 PENDING="$(mktemp 2>/dev/null || echo "${VDIR}/.pending.$$")"
-PENDING_LEDGER="$(mktemp 2>/dev/null || echo "${VDIR}/.ledger.$$")"
-: > "$PENDING"; : > "$PENDING_LEDGER"
+: > "$PENDING"
 SEEN_CITES=""
 n_found=0; n_blocking=0; n_dropped=0
 
@@ -211,14 +210,7 @@ if [[ -n "$FINDINGS_IN" && -f "$FINDINGS_IN" ]]; then
       "$ROUND_N" "$AGENT" "$sev" "$scope" "$cite" "$fp" "$HEAD_SHA" "$STAMP" "$reason" >> "$PENDING"
     n_found=$((n_found + 1))
 
-    # Minor, out-of-scope and pre-existing findings go to the ledger, never the
-    # fix loop.
-    if [[ "$sev" == "LOW" || "$scope" != "IN-SCOPE" ]]; then
-      case "$scope" in IN-SCOPE) label="minor" ;; *) label="$(printf '%s' "$scope" | tr '[:upper:]' '[:lower:]')" ;; esac
-      printf '%s\t%s\n' "${cite} — ${label} — ${AGENT}" "$reason" >> "$PENDING_LEDGER"
-    else
-      n_blocking=$((n_blocking + 1))
-    fi
+    [[ "$sev" == "LOW" || "$scope" != "IN-SCOPE" ]] || n_blocking=$((n_blocking + 1))
   done < "$FINDINGS_IN"
 fi
 
@@ -247,38 +239,32 @@ if [[ "$VERDICT" == "APPROVED" && $n_blocking -gt 0 ]]; then
 fi
 
 # A verify pass that rejects with nothing blocking in its fix range has only
-# ledger items left, so it asks for no further round.
+# non-blocking findings left, so it asks for no further round.
 if [[ "$MODE" == "verify" && "$VERDICT" == "REJECTED" && $n_blocking -eq 0 && $n_found -gt 0 && $n_dropped -eq 0 ]]; then
-  echo "record-verdict: no blocking finding stands in the fix range — the rest are in the ledger; no further round." >&2
+  echo "record-verdict: no blocking finding stands in the fix range — the rest go to the PR note; no further round." >&2
   ROUND="NO"
 fi
 
 EXTRA=""
 [[ -n "$FROM" ]] && EXTRA=",\"range\":\"${FROM}..${HEAD_SHA}\""
-[[ -n "$TASK" ]] && EXTRA="${EXTRA},\"task\":\"${TASK}\""
+[[ -n "$TASK" ]] && EXTRA="${EXTRA},\"task\":\"${TASK}\",\"plan\":\"$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' ".claude/reviews/${BRANCH}.md" 2>/dev/null | head -1 | tr -cd 'A-Za-z0-9_./-')\""
+[[ -n "$PART" ]] && EXTRA="${EXTRA},\"part\":\"${PART}\""
 
 # The same conclusion twice for the same commit is one fact.
-if [[ -f "$RECEIPT" ]] && grep -F "\"head\":\"${HEAD_SHA}\"" "$RECEIPT" 2>/dev/null \
+if [[ -f "$RECEIPT" ]] && grep -F "\"head\":\"${HEAD_SHA}\"" "$RECEIPT" 2>/dev/null | grep -F "${PART:+\"part\":\"$PART\"}" \
      | grep -qF "\"verdict\":\"${VERDICT}\",\"round_needed\":\"${ROUND}\""; then
   echo "exloom: ${AGENT} verdict already recorded at ${HEAD_SHA:0:12}" >&2
 else
   printf '{"agent":"%s","subagent_type":"exloom:%s","head":"%s","verdict":"%s","round_needed":"%s","at":"%s","session":"%s","via":"reviewer","mode":"%s"%s}\n' \
     "$AGENT" "$AGENT" "$HEAD_SHA" "$VERDICT" "$ROUND" "$STAMP" \
     "$(_safe "${CLAUDE_SESSION_ID:-}")" "${MODE:-full}" "$EXTRA" \
-    >> "$RECEIPT" || { rm -f "$PENDING" "$PENDING_LEDGER"; echo "record-verdict: could not write ${RECEIPT}" >&2; exit 2; }
+    >> "$RECEIPT" || { rm -f "$PENDING"; echo "record-verdict: could not write ${RECEIPT}" >&2; exit 2; }
   echo "exloom: recorded ${AGENT} ${VERDICT} at ${HEAD_SHA:0:12} (${RECEIPT}) — /exloom commits it at the push step" >&2
 fi
 
 if [[ -s "$PENDING" ]]; then
   cat "$PENDING" >> "$FINDINGS_FILE"
-  while IFS=$'\t' read -r key ltext; do
-    [[ -n "$key" ]] || continue
-    if ! grep -F -e "] ${key}, round" "$LEDGER" 2>/dev/null | grep -qF -- "— ${ltext}"; then
-      [[ -f "$LEDGER" ]] || printf '# Review ledger — %s\n\nNon-blocking findings. The final review triages each: fix, ticket or drop.\n\n' "$BRANCH" > "$LEDGER"
-      printf -- '- [ ] %s, round %s — %s\n' "$key" "$ROUND_N" "$ltext" >> "$LEDGER"
-    fi
-  done < "$PENDING_LEDGER"
   echo "exloom: recorded ${n_found} finding(s) from ${AGENT} (round ${ROUND_N}), ${n_blocking} blocking" >&2
 fi
-rm -f "$PENDING" "$PENDING_LEDGER"
+rm -f "$PENDING"
 ( . "$_DIR/../hooks/lib.sh" 2>/dev/null && exloom_sync_receipts "$BRANCH" )
