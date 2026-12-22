@@ -80,7 +80,9 @@ exloom:step-next)
   _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds]}"
   ;;
 exloom:step-tests)
-  out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?
+  from="$(git rev-parse --verify -q "$(_in from | tr -cd '0-9a-f')^{commit}" 2>/dev/null)"
+  if [[ -n "$from" ]] && _trusted && git merge-base --is-ancestor "$from" HEAD 2>/dev/null; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" --check --base "$from" 2>&1)"; rc=$?
+  else out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?; fi
   _fill "{\"passed\":$([[ $rc -eq 0 ]] && echo true || echo false),\"exit_code\":$rc,\"output\":\"$(_js "$(printf '%s\n' "$out" | tail -40 | cut -c1-400)")\"}"
   ;;
 exloom:step-end)   # how the run ended, where a session that waits for it reads it

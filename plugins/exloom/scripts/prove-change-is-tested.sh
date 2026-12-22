@@ -43,11 +43,12 @@ set -u
 # shellcheck source=/dev/null
 . "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../hooks" && pwd)/lib.sh"
 
-BASE=""; TESTCMD=""
+BASE=""; TESTCMD=""; CHECK=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base) BASE="${2:-}"; shift 2 ;;
     --cmd)  TESTCMD="${2:-}"; shift 2 ;;
+    --check) CHECK=1; shift ;;   # run only the tests changed since --base, here; no record
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -334,6 +335,11 @@ while IFS= read -r f; do
 done <<< "$CHANGED"
 SRC="$(printf '%s' "$SRC" | sed '/^$/d')"
 TST="$(printf '%s' "$TST" | sed '/^$/d')"
+if [[ $CHECK -eq 1 ]]; then
+  _s="$(_selected_tests head)"; [[ -n "$_s" ]] || _s="$(_tests_by_name)"; _c="$(_narrow_cmd "$(_adapter)" $_s)"
+  [[ -n "$_c" ]] || { echo "check: no changed test this stack can run alone"; exit 0; }
+  echo "check: $_c"; timeout 3600 bash -c "$_c" 2>&1 | tail -40; exit "${PIPESTATUS[0]}"
+fi
 
 _receipt_early() {   # _receipt_early <result> <method>
   local branch vdir head
