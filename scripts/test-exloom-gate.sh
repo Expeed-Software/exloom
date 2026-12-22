@@ -38,7 +38,6 @@ LIB_ABS="$(cd "$(dirname "$LIB")" && pwd)/$(basename "$LIB")"
 HOOKS_ABS="$(cd "$HOOKS" && pwd)"
 CFG="$HOOKS_ABS/../scripts/config.sh"
 xset() { bash "$CFG" set "$@" >/dev/null 2>&1; }
-xlist() { bash "$CFG" list "$@" >/dev/null 2>&1; }
 WORK="${TMPDIR:-/tmp}/exloom-gate-fixture.$$"
 # Scratch root for the per-section throwaway repos. Declared here rather than in
 # a section, because most sections build one.
@@ -52,17 +51,17 @@ subrepo() {   # subrepo <name> [noorigin]
   git init -q -b main . 2>/dev/null
   git config user.email t@e.com; git config user.name t
   mkdir -p .claude src docs/plans
-  xset mandatory true
+  bash "$CFG" init >/dev/null 2>&1
   printf 'x\n' > src/base.txt
   git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
   [[ "${2:-withorigin}" == "withorigin" ]] && git update-ref refs/remotes/origin/main HEAD
-  git checkout -q -b feat/plan
+  git checkout -q -b feat/plan; optin
 }
 
 obrepo() {   # obrepo <name> — a repo in per-branch mode: no committed gate switch
   subrepo "$1" || return 1
   git checkout -q main
-  xset mandatory false
+  git rm -q -f .exloom.yml >/dev/null 2>&1
   git add -A >/dev/null 2>&1; git commit -qm "chore: no repo-wide gate" >/dev/null 2>&1
   git update-ref refs/remotes/origin/main HEAD
   git checkout -q -B feat/plan
@@ -225,7 +224,7 @@ git init -q -b main . 2>/dev/null
 git config user.email test@example.com
 git config user.name "exloom test"
 mkdir -p .claude src
-xset mandatory true
+bash "$CFG" init >/dev/null 2>&1
 printf 'x\n' > src/base.txt
 git add -A; git commit -qm base
 # The derivation needs a fork point; a local ref stands in for a real remote.
@@ -259,13 +258,11 @@ proofrepo() {   # proofrepo <name> <base-test-body> <base-src-body>
   # missing. Without them a fixture asserts exit codes on a path where the
   # receipt-minting branch is dead code — and a fixture that never reaches the
   # code it names is worse than none, because it reports green.
-  xset mandatory true
-  xset proof.enabled true
   xset test_command 'bash tests/calc_test.sh'
   printf '%s\n' "$3" > src/calc.sh
   printf '%s\n' "$2" > tests/calc_test.sh
   git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
-  git checkout -q -b feat/proof 2>/dev/null
+  git checkout -q -b feat/proof 2>/dev/null; optin
   # Sets a global rather than echoing: `$(proofrepo ...)` would run the whole
   # function in a subshell and its `cd` would not survive, so the fixture files
   # would land in the wrong directory.
@@ -793,7 +790,7 @@ section "proof: the three-run protocol"
 PRV="$(cd "$(dirname "$LIB_ABS")/../scripts" && pwd)/prove-change-is-tested.sh"
 prv() { local d="$REG/$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/tests" "$d/.claude"; cd "$d" || return 1
         git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-        xset mandatory true; xset test_command 'bash tests/t.sh'; }
+        bash "$CFG" init >/dev/null 2>&1; xset test_command 'bash tests/t.sh'; }
 prvrun() { bash "$PRV" --base "$1" >/dev/null 2>&1; echo $?; }
 
 prv void
@@ -1210,7 +1207,7 @@ ok "the README answers the error the developer will actually see" "$(grep -c "co
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "Never dispatch it again" "$XLM")" "1"
 ok "...its gaps reach the person as questions to click, then the path, the synopsis and the one approval question the gate counts" \
-   "$(( $(grep -c "Apply each gap's recommended answer to the spec and list it under .## Assumptions.*Ask only a gap with no recommendation" "$XLM") + $(grep -c 'spec.s path and a synopsis.*ask `Approve spec <path>?` with the path exactly as.*(`Approve`, `Change it`).*never edit the spec after an Approve' "$XLM") + $(grep -c 'Nobody to ask.*never call AskUserQuestion.*Stop at `accept`' "$XLM") ))" "3"
+   "$(( $(grep -c "Ask each gap as its own question.*your recommendation first; apply what the person clicked" "$XLM") + $(grep -c 'spec.s path and a synopsis.*ask `Approve spec <path>?` with the path exactly as.*(`Approve`, `Change it`).*never edit the spec after an Approve' "$XLM") + $(grep -c 'Nobody to ask.*never call AskUserQuestion.*Stop at `accept`' "$XLM") ))" "3"
 ok "no question is asked as plain text" "$(grep -c 'is asked with AskUserQuestion, never as plain text' "$XLM")" "1"
 LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
 ok "the spec lint warns when a spec names source files, and only real ones" \
@@ -1229,102 +1226,23 @@ ok "a broken test script is offered as the plan's first task" \
    "$(grep -c "fix it as the plan's first task" "$SETUP")" "1"
 
 
-section "a narrowed command that does not run must not block the push"
+section "with no way to narrow, the whole suite runs"
 
-# The adapters build commands for toolchains this repo cannot run, so one of
-# them being wrong for a particular project is a question of when. That must
-# cost minutes, never a blocked push: a narrowed run that fails is retried with
-# the pinned whole-suite command before anything is concluded.
-PRVF="$(cd "$(dirname "$LIB_ABS")/../scripts" && pwd)/prove-change-is-tested.sh"
-fbrepo() {
+nmrepo() {   # nmrepo <name>
   local d="$REG/$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/tests" "$d/.claude"; cd "$d" || return 1
   git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-  xset mandatory true
-  xset test_command 'bash tests/t.sh'
-  printf 'calc(){ echo 4; }\n' > src/l.sh
-  printf '. ./src/l.sh\n[ "$(calc)" = "4" ]\n' > tests/t.sh
-  git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
-}
-
-fbrepo fb-broken
-xset proof.test_select './no-such-runner {tests}'
-git add -A >/dev/null 2>&1; git commit -qm sel >/dev/null 2>&1
-FBB="$(git rev-parse HEAD)"
-printf 'calc(){ echo 5; }\n' > src/l.sh
-printf '. ./src/l.sh\n[ "$(calc)" = "5" ]\n' > tests/t.sh
-git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
-bash "$PRVF" --base "$FBB" >/dev/null 2>&1; FBRC=$?
-FBJ=".claude/reviews/main.verdicts/proof.json"
-ok "a broken narrowed command still concludes"  "$FBRC" "0"
-ok "...as PROVED, on the pinned suite"          "$(sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' "$FBJ" | tail -1)" "PROVED"
-ok "...and says it fell back"                   "$(sed -n 's/.*"selection_source":"\([a-z-]*\)".*/\1/p' "$FBJ" | tail -1)" "fallback"
-
-# A base that genuinely fails is still void: the fallback rescues a bad command,
-# not a broken repository.
-fbrepo fb-reallyvoid
-xset proof.test_select './no-such-runner {tests}'
-printf '. ./missing/dep.sh\n' > tests/t.sh
-git add -A >/dev/null 2>&1; git commit -qm sel >/dev/null 2>&1
-FBV="$(git rev-parse HEAD)"
-printf 'calc(){ echo 5; }\n' > src/l.sh
-printf '. ./missing/dep.sh\n. ./src/l.sh\n[ "$(calc)" = "5" ]\n' > tests/t.sh
-git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
-ok "a genuinely broken base is still PROOF VOID" \
-   "$(bash "$PRVF" --base "$FBV" >/dev/null 2>&1; echo $?)" "2"
-
-# All-new tests skip run 1, so a wrong narrowed command first shows itself at
-# run 3 — and shows as the author's own change being broken. That blocked the
-# push on a repo the adapters simply guessed wrong about.
-fbrepo fb-allnew
-# The pinned command must be valid at ANY base, so it globs rather than naming
-# this branch's own test file.
-xset test_command 'for f in tests/*.sh; do bash "$f" || exit 1; done'
-xset proof.test_select './no-such-runner {tests}'
-git add -A >/dev/null 2>&1; git commit -qm sel >/dev/null 2>&1
-FBN="$(git rev-parse HEAD)"
-printf 'calc(){ echo 4; }
-newfn(){ echo 7; }
-' > src/l.sh
-printf '. ./src/l.sh
-[ "$(newfn)" = "7" ]
-' > tests/brand-new.sh
-git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
-bash "$PRVF" --base "$FBN" >/dev/null 2>&1; FB3RC=$?
-FB3J=".claude/reviews/main.verdicts/proof.json"
-ok "all-new tests + a broken narrowed command do not block" \
-   "$([[ "$FB3RC" -eq 0 ]] && echo "not blocked" || echo "blocked($FB3RC)")" "not blocked"
-ok "...and the receipt says it fell back" \
-   "$(sed -n 's/.*"selection_source":"\([a-z-]*\)".*/\1/p' "$FB3J" | tail -1)" "fallback"
-# run 1 ran the pinned command here, because the selection was empty at base and
-# only the head side was narrowed. It passing is the honest record of that.
-ok "...with run 1 recorded as it actually ran" \
-   "$(sed -n 's/.*"run1":"\([a-z\/]*\)".*/\1/p' "$FB3J" | tail -1)" "pass"
-
-
-section "with no test in the diff, the tests named after the changed files run, not the suite"
-
-nmrepo() {   # nmrepo <name> [select-template]
-  local d="$REG/$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/tests" "$d/.claude"; cd "$d" || return 1
-  git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-  xset mandatory true
+  bash "$CFG" init >/dev/null 2>&1
   xset test_command 'for t in tests/*.sh; do bash "$t" || exit 1; done'
-  [[ -n "${2:-}" ]] && xset proof.test_select "$2"
   printf 'echo 4\n' > src/calc.sh
   printf 'v=$(bash src/calc.sh); [ -n "$v" ]\n' > tests/calc_test.sh
   printf 'echo ran >> "%s"\n' "$d.other" > tests/other_test.sh
   rm -f "$d.other"
   git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
-  NMB="$(git rev-parse HEAD)"; NMJ=".claude/reviews/main.verdicts/proof.json"
+  NMB="$(git rev-parse HEAD)"; NMJ=".claude/reviews/feat/nm.verdicts/proof.json"; git checkout -q -b feat/nm; optin
   printf 'echo 5\n' > src/calc.sh; git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
 }
 nmf() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$NMJ" | tail -1; }
 
-nmrepo nm-named 'bash {tests}'
-bash "$PROVE" --base "$NMB" >/dev/null 2>&1
-ok "the result is unchanged: no test changed"       "$(nmf result)" "NO_TEST_CHANGED"
-ok "...the test named after the changed file ran"   "$(nmf selection)" "tests/calc_test.sh"
-ok "...chosen by name"                              "$(nmf selection_source)" "name"
-ok "...and the rest of the suite did not"           "$([[ -f "$REG/nm-named.other" ]] && echo ran || echo skipped)" "skipped"
 
 # No way to narrow here, so the whole suite runs as it always did.
 nmrepo nm-plain
@@ -1333,11 +1251,6 @@ ok "with no way to narrow, the whole suite still runs" \
    "$(nmf selection_source; [[ -f "$REG/nm-plain.other" ]] && echo ran)" "fallback
 ran"
 
-nmrepo nm-broken './no-such-runner {tests}'
-bash "$PROVE" --base "$NMB" >/dev/null 2>&1
-ok "a narrowed run that fails is retried on the whole suite" \
-   "$(nmf result; nmf selection_source)" "NO_TEST_CHANGED
-fallback"
 
 section "the proof narrows on Maven, Go and Cargo"
 
@@ -1358,11 +1271,13 @@ chmod +x "$SKB/go" "$SKB/cargo"
 skrepo() {   # skrepo <name> <stack> <test-path>
   local d="$REG/$1" t="$3"; rm -rf "$d"; mkdir -p "$d/src" "$d/.claude" "$(dirname "$d/$t")"; cd "$d" || return 1
   git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-  xset mandatory true
+  bash "$CFG" init >/dev/null 2>&1
   SKLOG="$d.log"; rm -f "$SKLOG"; export SKLOG
   case "$2" in
     go)    : > go.mod ;;
     cargo) : > Cargo.toml ;;
+    gradle) printf '#!/usr/bin/env bash\necho "gradlew $*" >> "$SKLOG"\nfor a in "$@"; do case "$a" in *Test) bash "$(git ls-files | grep "/$a.java$")" || exit 1 ;; esac; done\n' > gradlew
+            chmod +x gradlew ;;
     maven) : > pom.xml
            printf '#!/usr/bin/env bash\necho "mvnw $*" >> "$SKLOG"; [[ -n "${SKFAIL:-}" ]] && exit 1\nfor a in "$@"; do case "$a" in -Dtest=*) for c in $(echo "${a#-Dtest=}" | tr , " "); do bash "$(git ls-files | grep "/$c.java$")" || exit 1; done ;; esac; done\n' > mvnw
            chmod +x mvnw ;;
@@ -1372,8 +1287,8 @@ skrepo() {   # skrepo <name> <stack> <test-path>
   printf '[ "$(bash src/calc.sh)" = 4 ]\n' > "$t"
   printf 'echo ran >> "%s"\n' "$d.other" > "$(dirname "$t")/other_$(basename "$t")"
   rm -f "$d.other"
-  git add -A >/dev/null 2>&1; git update-index --chmod=+x mvnw >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
-  NMB="$(git rev-parse HEAD)"; NMJ=".claude/reviews/main.verdicts/proof.json"
+  git add -A >/dev/null 2>&1; git update-index --chmod=+x mvnw gradlew >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1
+  NMB="$(git rev-parse HEAD)"; NMJ=".claude/reviews/feat/nm.verdicts/proof.json"; git checkout -q -b feat/nm; optin
   printf 'echo 5\n' > src/calc.sh; printf '[ "$(bash src/calc.sh)" = 5 ]\n' > "$t"
   git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
 }
@@ -1386,6 +1301,10 @@ ok "...narrowed from the diff"                  "$(skf selection_source)" "diff"
 ok "...running the touched class"               "$(grep -c -- '-Dtest=CalcTest ' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
 ok "...without failing on a module that lacks it" "$(grep -c 'failIfNoSpecifiedTests=false' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
 ok "...and not the rest of the suite"           "$([[ -f "$REG/sk-maven.other" ]] && echo ran || echo skipped)" "skipped"
+
+skrepo sk-gradle gradle apps/api/src/test/java/x/CalcTest.java; skprove
+ok "gradle: the proof concludes PROVED"         "$(skf result)" "PROVED"
+ok "...running the test in its own module's task" "$(grep -cx -- 'gradlew :apps:api:test --tests CalcTest' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
 
 skrepo sk-go go calc/calc_test.go; skprove
 ok "go: the proof concludes PROVED"             "$(skf result)" "PROVED"
@@ -1447,36 +1366,13 @@ ok "...without catching a local binary" \
    "$(grep -rlE "$LAUNCH_RE" "$NXP" | wc -l | tr -d ' ')" "0"
 
 
-section "the selection command is derived once, proved, and then used mechanically"
-
-# The built-in adapters are guesses about syntax exloom cannot run. Setup can
-# work the command out for this repo, prove it on a real test file, and commit
-# it — model judgement once, determinism on every proof after.
-SUP="$HOOKS_ABS/../skills/exloom-setup/SKILL.md"
-XLM="$HOOKS_ABS/../skills/exloom/SKILL.md"
-ok "setup derives a selection command"        "$(grep -c 'proof.test_select' "$SUP")" "$(grep -c 'proof.test_select' "$SUP")"
-ok "...and mentions it at all"                "$([[ "$(grep -c 'proof.test_select' "$SUP")" -ge 1 ]] && echo yes || echo no)" "yes"
-ok "...with a {tests} placeholder"            "$([[ "$(grep -c '{tests}' "$SUP")" -ge 1 ]] && echo yes || echo no)" "yes"
-ok "...dry-run before it is written"          "$([[ "$(grep -ci 'dry.run' "$SUP")" -ge 1 ]] && echo yes || echo no)" "yes"
-ok "...writing nothing when the dry run fails" "$([[ "$(grep -ci 'writes nothing\|write nothing' "$SUP")" -ge 1 ]] && echo yes || echo no)" "yes"
-ok "...on its own branch, through a PR"       "$([[ "$(grep -ci 'pull request' "$SUP")" -ge 2 ]] && echo yes || echo no)" "yes"
-
-# Prompt files earn their length; a change may not spend more of it.
-ok "exloom-setup.md is no longer than it was" \
-   "$([[ "$(wc -w < "$SUP")" -le 1065 ]] && echo yes || echo no)" "yes"
-ok "exloom.md is no longer than it was" \
-   "$([[ "$(wc -w < "$XLM")" -le 1340 ]] && echo yes || echo no)" "yes"
-ok "the hooks, scripts and run are no longer than they were" \
-   "$([[ "$(cat "$HOOKS_ABS"/*.sh "$HOOKS_ABS"/../scripts/*.sh "$HOOKS_ABS"/../workflows/*.js | wc -l)" -le 4750 ]] && echo yes || echo no)" "yes"
-
-
 section "exloom has nothing PRINCIPLES.md does not list"
 
 PRL="$HOOKS_ABS/../PRINCIPLES.md"
 plist() { awk -v h="### $1" '$0==h{f=1;next} f&&/^```/{if(c++)exit;next} f&&c==1' "$PRL" | tr -d '\r' | sort -u; }
 unlisted() { comm -23 <(printf '%s\n' "$1" | tr -d '\r' | grep . | sort -u) <(plist "$2") | tr '\n' '|'; }
 CFG="$HOOKS_ABS/../scripts/config.sh"
-GOT="$(printf 'version\n'; sed -n 's/^\(SCALARS\|LISTS\)="\(.*\)"/\2/p' "$CFG" | tr ' ' '\n'; printf 'reviewers.require.<agent>.paths\n')"
+GOT="$(sed -n 's/^_EXLOOM_CFG_KEYS="\(.*\)"/\1/p' "$HOOKS_ABS/policy.sh" | tr ' ' '\n')"
 ok "every setting is listed"                   "$(unlisted "$GOT" "Settings")" ""
 GOT="$(sed -n "s/^const PERSON = \[\(.*\)\]/\1/p" "$HOOKS_ABS/../workflows/run.js" | tr -d "' " | tr ',' '\n')"
 ok "every step that stops for a person is listed" "$(unlisted "$GOT" "Steps that stop for a person")" ""
@@ -1485,7 +1381,7 @@ GOT="$(cat "$XLM" "$SUP" | grep -oE '``[^`]+`[^`]+`[^`]*``|`[^`]*\?`|"[^"]*\?"' 
 ok "every question is listed"                  "$(unlisted "$GOT" "Questions")" ""
 GOT="$(grep -oE "printf '(met|accepted)\\\\t[^\\\\']*|how=\"[^\"]+\"" "$HOOKS_ABS/lib.sh" | sed -E "s/^printf '(met|accepted)\\\\t/\1\t/; s/^how=\"(.*)\"$/\1/")"
 ok "every way a guarantee is met is listed"    "$(unlisted "$GOT" "Ways a guarantee is met")" ""
-ok "...and the lists are not empty"            "$(plist "Settings" | grep -c .)$(plist "Questions" | grep -c . | sed 's/^0$/x/')" "2316"
+ok "...and the lists are not empty"            "$(plist "Settings" | grep -c .)$(plist "Questions" | grep -c . | sed 's/^0$/x/')" "312"
 
 
 section "the docs describe the plugin that actually ships"
@@ -1838,14 +1734,14 @@ ok "...and the nearest-base diff does not contain it at all" \
 # reads it, because a stated base changes what the gate sees.
 subrepo forkrecorded noorigin
 mkdir -p .claude/reviews/feat
-printf 'r1\n' > src/a.txt; mkdir -p .claude; xlist protected_branches 'dev-deploy'; git add -A >/dev/null 2>&1; git commit -qm r1 >/dev/null 2>&1
+printf 'r1\n' > src/a.txt; mkdir -p .claude; git add -A >/dev/null 2>&1; git commit -qm r1 >/dev/null 2>&1
 FR_FORK="$(git rev-parse HEAD)"
 mkdir -p db/migrations && printf 'create table t;\n' > db/migrations/001.sql
 git add -A >/dev/null 2>&1; git commit -qm "someone elses migration" >/dev/null 2>&1
 git update-ref refs/remotes/origin/main HEAD
-git checkout -q -b dev-deploy "$FR_FORK"
+git checkout -q -b release/deploy "$FR_FORK"
 printf 'i\n' > src/i.java; git add -A >/dev/null 2>&1; git commit -qm integ >/dev/null 2>&1
-git update-ref refs/remotes/origin/dev-deploy HEAD
+git update-ref refs/remotes/origin/release/deploy HEAD
 git checkout -q -b feat/rec
 printf 'class Mine {}\n' > src/Mine.java
 printf '**Tier:** 1\n' > .claude/reviews/feat/rec.md
@@ -1855,11 +1751,11 @@ unset _EXLOOM_FP _EXLOOM_FP_TIP
 ok "an unguessable integration branch is missed, as before" \
    "$(exloom_fork_point HEAD)" "$FR_FORK"
 
-printf '**Tier:** 1\n**Base branch:** origin/dev-deploy\n' > .claude/reviews/feat/rec.md
+printf '**Tier:** 1\n**Base branch:** origin/release/deploy\n' > .claude/reviews/feat/rec.md
 git add -A >/dev/null 2>&1; git commit -qm rec >/dev/null 2>&1
 unset _EXLOOM_FP _EXLOOM_FP_TIP
 ok "a recorded base branch is honoured" \
-   "$(exloom_fork_point HEAD)" "$(git rev-parse origin/dev-deploy)"
+   "$(exloom_fork_point HEAD)" "$(git rev-parse origin/release/deploy)"
 # The point of honouring it: the foreign commit leaves the diff, so the tier
 # stops citing a path this branch never touched.
 ok "...so the diff no longer carries the other branch's migration" \
@@ -1871,7 +1767,7 @@ ok "...so the diff no longer carries the other branch's migration" \
 printf '**Tier:** 1\n**Base branch:** origin/main\n' > .claude/reviews/feat/rec.md
 unset _EXLOOM_FP _EXLOOM_FP_TIP
 ok "an uncommitted change to the field is not read" \
-   "$(exloom_fork_point HEAD)" "$(git rev-parse origin/dev-deploy)"
+   "$(exloom_fork_point HEAD)" "$(git rev-parse origin/release/deploy)"
 git checkout -q -- .claude/reviews/feat/rec.md
 
 # A name that resolves to nothing falls back to the built-in candidates, which
@@ -1964,6 +1860,7 @@ git update-ref refs/remotes/origin/main HEAD
 printf 'the feature\n' > src/feature.txt
 printf 'exercises it\n' > tests/t.txt
 git add -A >/dev/null 2>&1; git commit -qm change >/dev/null 2>&1
+printf 'opted in\n' >> .claude/reviews/feat/plan.md; git add -A >/dev/null 2>&1; git commit -qm optin >/dev/null 2>&1
 
 PJ=".claude/reviews/feat/plan.verdicts/proof.json"
 bash "$PROVE" >/dev/null 2>&1
@@ -2004,13 +1901,12 @@ ok "matrix: a criterion whose test passes without the change says so" \
 ok "matrix: a criterion with no test is open" \
    "$(printf '%s\n' "$MX" | grep -c '^| F-012/R-3/AC-3 | — | open |')" "1"
 
-section "an additive change is provable by mutation, not by absence"
+section "an additive change is recorded as not applicable, not as unproved"
 
 # The three-run proof is structurally unsatisfiable for a purely additive change:
 # every test exercising a new API fails to COMPILE at base. Refusing to call that
 # a proof is correct, but it leaves additive work unprovable — and "additive, no
 # behaviour change without opt-in" is the shape of most new security controls.
-# Mutation asks the same question without needing the code to be absent.
 subrepo mutation noorigin
 cat > "$REG/mutation/runner.sh" <<'MK'
 #!/usr/bin/env bash
@@ -2031,6 +1927,7 @@ git update-ref refs/remotes/origin/main HEAD
 printf 'brand new api\n' > src/newapi.txt
 printf 'calls the new api\n' > tests/t.txt
 git add -A >/dev/null 2>&1; git commit -qm add >/dev/null 2>&1
+printf 'opted in\n' >> .claude/reviews/feat/plan.md; git add -A >/dev/null 2>&1; git commit -qm optin >/dev/null 2>&1
 
 MJ=".claude/reviews/feat/plan.verdicts/proof.json"
 out="$(bash "$PROVE" 2>&1)"
@@ -2043,55 +1940,6 @@ ok "...and the receipt names the method that produced it" \
 ok "...and the message names the additive case and the way out" \
    "$(printf '%s' "$out" | grep -c 'PURELY ADDITIVE' | head -1)" "1"
 
-# The repo pins a mutation command. THE CONTRACT IS THE EXIT CODE: every tool has
-# its own report format and its own threshold flag, so exloom does not parse and
-# does not own the bar.
-xset proof.mutation_command 'bash mutant.sh'
-cat > mutant.sh <<'MK'
-#!/usr/bin/env bash
-[[ -f .mutants-survive ]] && { echo "2 mutants survived"; exit 1; }
-echo "all mutants killed"; exit 0
-MK
-chmod +x mutant.sh
-git add -A >/dev/null 2>&1; git commit -qm mut >/dev/null 2>&1
-: > "$MJ"
-bash "$PROVE" >/dev/null 2>&1
-ok "a pinned mutation command proves an additive change" \
-   "$(sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' "$MJ" | tail -1)" "PROVED_BY_MUTATION"
-# The gate reads receipts from the committed ref, so commit it first.
-git add -A >/dev/null 2>&1; git commit -qm receipt >/dev/null 2>&1
-
-# An UNCOMMITTED mutation command is ignored, for the same reason the test
-# command's hash is recorded: a proof that a file nobody reviewed can switch on
-# is not a proof.
-subrepo mutation_uncommitted noorigin
-cat > runner.sh <<'MK'
-#!/usr/bin/env bash
-new_test=0; grep -q calls tests/t.txt 2>/dev/null && new_test=1
-if [[ $new_test -eq 1 && ! -f src/newapi.txt ]]; then
-  echo "error: cannot find symbol: newApi" >&2; exit 1
-fi
-exit 0
-MK
-chmod +x runner.sh
-xset test_command 'bash runner.sh'
-mkdir -p tests && printf 'p\n' > tests/t.txt
-git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
-git update-ref refs/remotes/origin/main HEAD
-printf 'new\n' > src/newapi.txt; printf 'calls\n' > tests/t.txt
-git add -A >/dev/null 2>&1; git commit -qm add >/dev/null 2>&1
-xset proof.mutation_command 'true'      # never committed
-UJ=".claude/reviews/feat/plan.verdicts/proof.json"
-bash "$PROVE" >/dev/null 2>&1
-# An untracked mutation command is eval'd code that appears in no diff, so it is
-# never honoured. What proves it was not honoured is the METHOD: had it run and
-# exited 0 this would read PROVED_BY_MUTATION. Falling through to the additive
-# case is the correct outcome, and asserting the method is what makes the
-# security property observable rather than incidental.
-ok "an uncommitted mutation command is ignored" \
-   "$(sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' "$UJ" | tail -1)" "NOT_APPLICABLE"
-ok "...and it is not recorded as a mutation result" \
-   "$(sed -n 's/.*"method":"\([a-z-]*\)".*/\1/p' "$UJ" | tail -1)" "not-applicable"
 
 cd "$WORK" || exit 1
 
@@ -2304,11 +2152,6 @@ for p in scripts/test-all.sh test-gate.sh hooks/gate.bats lib/widgets/card_test.
   ok "$p -> test" "$(istest "$p")" "test"
 done
 ok "a C# source file -> source" "$(istest 'src/MyApp/OrderService.cs')" "source"
-xlist proof.test_patterns 'checks/*.check'
-ok "an uncommitted repo pattern is ignored" "$(istest 'checks/a.check')" "source"
-git add .exloom.yml >/dev/null 2>&1; git commit -qm pat >/dev/null 2>&1
-ok "a committed repo pattern extends the list" "$(istest 'checks/a.check')" "test"
-xlist proof.test_patterns; git add -A >/dev/null 2>&1; git commit -qm unpat >/dev/null 2>&1
 
 section "the shipped template must not block a branch that filled it honestly"
 
@@ -2363,14 +2206,6 @@ ok "...and the adversarial receipt never had to be refreshed" \
 # reads the PR. Silence would let a reviewer's week-old approval look current.
 ok "...while L1, which covers the tip, is NOT reported behind" \
    "$(g2chk "$DC" 2 HEAD "$(git rev-parse HEAD)" "test" 2>&1 >/dev/null | grep -c 'l1-reviewer approved' | head -1)" "0"
-
-section "the cap is configurable, but only from a COMMITTED file"
-
-ok "default cap" "$(exloom_max_rounds)" "3"
-xset max_rounds '5'
-ok "uncommitted config is ignored" "$(exloom_max_rounds)" "3"
-git add -A >/dev/null 2>&1; git commit -qm cap >/dev/null 2>&1
-ok "committed config is honoured" "$(exloom_max_rounds)" "5"
 
 section "verify mode: a re-review covers only the fix range"
 
@@ -2776,7 +2611,7 @@ section "the proof detects .NET and Flutter test commands"
 detect() {   # detect <name> <files...> -> the command the proof chose, or its refusal
   local d="$REG/detect-$1"; shift; rm -rf "$d"; mkdir -p "$d/.claude" "$d/src"; cd "$d" || return 1
   git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-  xset mandatory true; local f; for f in "$@"; do mkdir -p "$(dirname "$f")"; : > "$f"; done
+  bash "$CFG" init >/dev/null 2>&1; local f; for f in "$@"; do mkdir -p "$(dirname "$f")"; : > "$f"; done
   git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1; git checkout -q -b feat/x
   printf 'x\n' > src/a.cs; mkdir -p t; printf 'x\n' > t/ATests.cs; git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
   bash "$PROVE" --base main 2>&1 | grep -E '^command:|no test command|more than one' | head -1
@@ -2908,14 +2743,6 @@ ok "a dependency change still needs the security auditor" "$(exloom_security_sur
 proofrepo noncodemixed 'true' 'echo 4'; B="$BASESHA"
 mkdir -p web; printf 'a{}\n' > web/site.css; printf 'echo 4\nx=1\n' > src/calc.sh; pcommit mixed
 ok "a style change next to a source change is not NOT_TESTABLE" "$(prove "$B" >/dev/null; proofres)" "NO_TEST_CHANGED"
-proofrepo noncodeext 'true' 'echo 4'; B="$BASESHA"
-mkdir -p infra; printf 'resource {}\n' > infra/main.tf; pcommit tf
-xlist proof.not_testable_patterns '*.tf'
-pcommit patterns
-ok "a pattern file committed on the branch extends nothing" "$(prove "$B" >/dev/null; proofres)" "NO_TEST_CHANGED"
-B2="$(git rev-parse HEAD)"; printf 'resource {}\n' > infra/more.tf; pcommit tf2
-ok "one the base already has extends the list" "$(prove "$B2"; proofres)" "0
-NOT_TESTABLE"
 subrepo noncodenocmd
 printf 'a{}\n' > src/site.css; pcommit css
 ok "no test command is needed for a change with nothing to test" \
@@ -3082,21 +2909,7 @@ ok "an uncommitted Doc impact line does not count" "$(dw | grep -c 'docs/db')" "
 rdcommit impact
 ok "a committed Doc impact: none line clears it" "$(dw | grep -c .)" "0"
 
-rdrepo refdocsmap documentation/schema/tables.md docs/db/schema.md
-mkdir -p sql; printf 'create table t();\n' > sql/tables.sql; rdcommit sql
-xlist docs 'documentation/schema: sql/*'
-ok "an uncommitted mapping is ignored: the defaults apply" "$(dw | grep -c 'documentation/schema')" "0"
-rdcommit map
-ok "a committed mapping names the repo's own doc" "$(dw | grep -c 'documentation/schema')" "1"
-ok "...and replaces the defaults" "$(dw | grep -c 'docs/db')" "0"
 
-rdrepo refdocspush docs/db/schema.md
-xlist skip_branches 'feat/*'; rdcommit skip; git update-ref refs/remotes/origin/main HEAD
-mkdir -p db/migrations; printf 'create table t();\n' > db/migrations/V2.sql; rdcommit mig
-RDOUT="$(printf '%s' '{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push"}}' \
-  | bash "$HOOKS_ABS/block-unverified-push.sh" 2>/dev/null; echo "rc=$?")"
-ok "the push is allowed" "$(printf '%s\n' "$RDOUT" | tail -1)" "rc=0"
-ok "...and the warning reaches the user" "$(printf '%s\n' "$RDOUT" | grep -c '"systemMessage".*docs/db')" "1"
 
 subrepo refdocsreview
 mkdir -p docs/db; printf '# doc\n' > docs/db/schema.md; printf 'a\n' > src/a.go; rdcommit a
@@ -3113,11 +2926,6 @@ ok "a doc-only commit after the review keeps the L1 approval" \
 RDOK="$(git rev-parse HEAD)"
 mkdir -p src/docs/db; printf 'code\n' > src/docs/db/x.go; rdcommit nested
 ok "...but code under a nested docs/db path is still code" \
-   "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
-git reset -q --hard "$RDOK"
-xlist docs 'src: *.go'; rdcommit map
-printf 'b\n' > src/a.go; rdcommit code
-ok "...and a doc mapping committed after the review cannot exempt code" \
    "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
 for rdf in docs/api/openapi.yaml docs/db/seed.sql docs/architecture/run.sh; do
   git reset -q --hard "$RDOK"; mkdir -p "$(dirname "$rdf")"; printf 'x: 1\n' > "$rdf"; rdcommit nonprose
@@ -3152,15 +2960,6 @@ rpapprove
 RPOK="$(git rev-parse HEAD)"
 printf '@startuml\n' > docs/architecture/flow.puml; rpcommit puml
 ok "an unlisted document type in a doc folder needs review" "$(rpchk)" "2"
-git reset -q --hard "$RPOK"
-xlist doc_types '*.puml'; rpcommit patterns
-printf '@startuml\n' > docs/architecture/flow.puml; rpcommit puml
-ok "a patterns file committed after the review exempts nothing" "$(rpchk)" "2"
-git reset -q --hard "$RPOK"
-xlist doc_types '*.puml'; rpcommit patterns
-rpapprove
-printf '@startuml\n' > docs/architecture/flow.puml; rpcommit puml
-ok "a patterns file committed on the branch adds no type, even before the review" "$(rpchk)" "2"
 printf 'x: 1\n' > docs/architecture/deploy.yaml; rpcommit yaml
 ok "...and nothing else" "$(rpchk)" "2"
 
@@ -3261,7 +3060,7 @@ ok "a bypassed verdict write is recorded too" \
 
 # A repo that never opted in must stay untouched — exloom writes nothing into a
 # repo that did not ask for the gate, bypass or no bypass.
-xset mandatory false; git add -A >/dev/null 2>&1; git commit -qm "gate off" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; rm -f "$BP"
+git rm -q -f .exloom.yml >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm "gate off" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; rm -f "$BP"
 printf '%s' "$PUSH_JSON" | EXLOOM_REVIEW_SKIP=1 bash "$HOOKS_ABS/block-unverified-push.sh" >/dev/null 2>&1
 ok "no receipt in a repo with the gate off" "$([[ -f "$BP" ]] && echo yes || echo no)" "no"
 
@@ -3399,9 +3198,9 @@ section "the session-start note appears only where exloom is set up"
 ss() { (cd "$1" && bash "$HOOKS_ABS/session-start.sh" </dev/null 2>/dev/null); }
 mkdir -p "$REG/nogit"
 ok "outside a git repository: nothing" "$(ss "$REG/nogit")" ""
-subrepo ssoff; xset mandatory false; git add -A >/dev/null 2>&1; git commit -qm "gate off" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
+subrepo ssoff; git rm -q -f .exloom.yml >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm "gate off" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 ok "a repository without the gate: nothing" "$(ss "$PWD")" ""
-xset mandatory true; git add -A >/dev/null 2>&1; git commit -qm "gate on" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
+bash "$CFG" init >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm "gate on" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 ok "a repository with the gate on: the note" "$(ss "$PWD" | grep -c 'exloom')" "1"
 
 section "capturing-learnings asks first and opens no PR to exloom"
@@ -3452,13 +3251,6 @@ git checkout -q -b feat/second
 printf 'y\n' > src/other.txt; git add -A >/dev/null 2>&1; git commit -qm other >/dev/null 2>&1
 ok "a checklist merged into the base does not gate a later branch" "$(active feat/second)" "off"
 
-# The repo-wide switch wins over everything: it is how a team makes exloom
-# mandatory, and a branch cannot decline it.
-subrepo pbmandatory
-ok "a committed gate switch gates a branch with no checklist"      "$(active feat/plan)" "on"
-ok "...and gates the protected branch too"                         "$(active main)" "on"
-git checkout -q main; xset mandatory false; git add -A >/dev/null 2>&1; git commit -qm "gate off" >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; git checkout -q -B feat/plan
-ok "with the switch gone the branch falls back to per-branch mode" "$(active feat/plan)" "off"
 
 # No base: a repo whose integration branch is named none of the candidates
 # exloom_fork_point knows. The gate must not fall open there - a branch whose
@@ -3475,12 +3267,6 @@ ok "...and deleting it does not switch the gate off"               "$(active fea
 
 obrepo pblocalswitch
 ok "a branch with no checklist starts ungated"                     "$(active feat/plan)" "off"
-xset mandatory true
-ok "an uncommitted switch gates nothing"                           "$(active feat/plan)" "off"
-git add -A >/dev/null 2>&1; git commit -qm mandatory >/dev/null 2>&1
-ok "one committed on the branch alone does not gate it"            "$(active feat/plan)" "off"
-git update-ref refs/remotes/origin/main HEAD
-ok "once the main line holds it the branch is gated"               "$(active feat/plan)" "on"
 
 section "every hook reads the one shared gate check"
 
@@ -3559,12 +3345,12 @@ ok "opted in: a completed reviewer leaves a receipt" \
 # The proof's receipt is written only where the gate is on, so it follows the
 # same rule.
 proofrepo pbproof 'exit 0' 'echo hi'
-xset mandatory false; git add -A >/dev/null 2>&1; git commit -qm ungate >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; BASESHA="$(git rev-parse HEAD)"
+git rm -q -f .exloom.yml >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm ungate >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; BASESHA="$(git rev-parse HEAD)"
 printf 'exit 0\n# more\n' > tests/calc_test.sh; git add -A >/dev/null 2>&1; git commit -qm t >/dev/null 2>&1
 bash "$PROVE" --base "$BASESHA" >/dev/null 2>&1
 ok "ungated: the proof writes no receipt" \
    "$([[ -f .claude/reviews/feat/proof.verdicts/proof.json ]] && echo written || echo none)" "none"
-optin feat/proof
+printf 'opted in\n' >> .claude/reviews/feat/proof.md; git add -A >/dev/null 2>&1; git commit -qm optin >/dev/null 2>&1
 bash "$PROVE" --base "$BASESHA" >/dev/null 2>&1
 ok "opted in: the proof writes its receipt" \
    "$(grep -c '"result":"TESTS_ONLY"' .claude/reviews/feat/proof.verdicts/proof.json 2>/dev/null || echo 0)" "1"
@@ -3583,49 +3369,14 @@ ok "...and asks it only when the gate is off and the repository is not set up" \
    "$(grep -cE 'Unless .exloom_gate_active. or .exloom_set_up., ask once' "$HOOKS_ABS/../skills/exloom/SKILL.md")" "1"
 ok "a protected branch still goes to branch"    "$(exloom_next_step main)" "branch"
 
-ok "/exloom-setup offers an optional and a mandatory mode" \
-   "$(grep -cE 'Optional|Mandatory' "$HOOKS_ABS/../skills/exloom-setup/SKILL.md" | awk '{print ($1>1)?"yes":"no"}')" "yes"
 for d in README.md HOW-IT-WORKS.md; do
-  ok "$d explains both modes" \
-     "$(grep -ciE 'per branch|per-branch' "$HOOKS_ABS/../$d" | awk '{print ($1>0)?"yes":"no"}')" "yes"
+  ok "$d says a branch is gated by its own checklist" \
+     "$(grep -ciE 'per branch|for every later session on the branch' "$HOOKS_ABS/../$d" | awk '{print ($1>0)?"yes":"no"}')" "yes"
   ok "$d says enforcement comes from CI and branch protection" \
      "$(grep -ciE 'branch protection' "$HOOKS_ABS/../$d" | awk '{print ($1>0)?"yes":"no"}')" "yes"
   ok "$d distinguishes an uncommitted switch from a committed one" \
      "$(grep -ciE 'uncommitted' "$HOOKS_ABS/../$d" | awk '{print ($1>0)?"yes":"no"}')" "yes"
 done
-
-section "a pinned filter that leaves out the diff's tests is dropped, not blocked on"
-
-proofrepo notcovered 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'
-printf 'true\n' > tests/other_test.sh
-printf 'if [ "$1" = "--tests" ]; then bash "tests/$2.sh"; else for t in tests/*.sh; do bash "$t" || exit 1; done; fi\n' > run.sh
-xset test_command 'bash run.sh --tests other_test'
-git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1; B="$(git rev-parse HEAD)"
-printf 'echo 5\n' > src/calc.sh
-printf 'v=$(bash src/calc.sh); [ "$v" = "5" ]\n' > tests/calc_test.sh
-git add -A >/dev/null 2>&1; git commit -qm five >/dev/null 2>&1
-ok "a filter that excludes the diff's tests does not block"        "$(prove "$B")" "0"
-ok "...the suite ran without it, so the change is proved"          "$(proofres)" "PROVED"
-ok "...and the receipt records the command that actually ran" \
-   "$(grep -c '"cmd":"bash run.sh"' .claude/reviews/feat/proof.verdicts/proof.json)" "1"
-
-# The filter naming the diff's own test is left alone: those tests did run.
-proofrepo covered 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'
-xset test_command 'bash tests/calc_test.sh --tests calc_test'
-git add -A >/dev/null 2>&1; git commit -qm pin >/dev/null 2>&1; B="$(git rev-parse HEAD)"
-printf 'echo 5\n' > src/calc.sh
-printf 'v=$(bash src/calc.sh); [ "$v" = "5" ]\n' > tests/calc_test.sh
-git add -A >/dev/null 2>&1; git commit -qm five >/dev/null 2>&1
-ok "a filter that names the diff's test still proves normally"     "$(prove "$B")" "0"
-ok "...with a PROVED receipt"                                      "$(proofres)" "PROVED"
-ok "...and the filter is kept" \
-   "$(grep -c -- '--tests calc_test' .claude/reviews/feat/proof.verdicts/proof.json)" "1"
-
-proofrepo stillweak 'v=$(bash src/calc.sh); [ -n "$v" ]' 'echo 4'; B="$BASESHA"
-printf 'echo 5\n' > src/calc.sh
-printf 'v=$(bash src/calc.sh); [ -n "$v" ]  # still only non-empty\n' > tests/calc_test.sh
-git add -A >/dev/null 2>&1; git commit -qm five >/dev/null 2>&1
-ok "an unfiltered command still reaches NOT_PROVED"                "$(prove "$B" >/dev/null; proofres)" "NOT_PROVED"
 
 section "record-verdict.sh writes the verdict a reviewer returned"
 
@@ -3980,7 +3731,7 @@ xset test_command 'pytest -q'; git add -A >/dev/null 2>&1; git commit -qm stock2
 git checkout -q -B feat/plan main
 xset test_command ''; git add -A >/dev/null 2>&1; git commit -qm unpin >/dev/null 2>&1
 git checkout -q -B feat/plan main
-xset max_rounds '5'; git add -A >/dev/null 2>&1; git commit -qm rounds >/dev/null 2>&1
+xset headless_approval true; git add -A >/dev/null 2>&1; git commit -qm headless >/dev/null 2>&1
 git checkout -q main
 xset test_command 'pytest -q'; git add -A >/dev/null 2>&1; git commit -qm stockbase >/dev/null 2>&1
 git update-ref refs/remotes/origin/main HEAD

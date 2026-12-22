@@ -51,7 +51,7 @@
           {
             "type": "command",
             "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/run-step.sh",
-            "timeout": 3900
+            "timeout": 14400
           }
         ]
       },

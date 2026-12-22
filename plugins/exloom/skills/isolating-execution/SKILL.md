@@ -36,4 +36,4 @@ Put it beside the repo, not inside it, and open the session from inside it: exlo
 
 ## Gated, or just isolated?
 
-A feature branch is necessary for the gate, not sufficient. The hooks enforce where the branch's checklist is committed, or everywhere when `.exloom.yml` says `mandatory: true`. After isolating, run `/exloom`: it asks once whether to use exloom on this branch. Say plainly when a branch is not gated, and never set `mandatory` yourself.
+A feature branch is necessary for the gate, not sufficient. The hooks enforce where the branch's checklist is committed. After isolating, run `/exloom`: it asks once whether to use exloom on this branch. Say plainly when a branch is not gated.
