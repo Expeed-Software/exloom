@@ -43,11 +43,12 @@ set -u
 # shellcheck source=/dev/null
 . "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../hooks" && pwd)/lib.sh"
 
-BASE=""; TESTCMD=""
+BASE=""; TESTCMD=""; CHECK=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base) BASE="${2:-}"; shift 2 ;;
     --cmd)  TESTCMD="${2:-}"; shift 2 ;;
+    --check) CHECK=1; shift ;;   # run only the tests changed since --base, here; no record
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -334,6 +335,11 @@ while IFS= read -r f; do
 done <<< "$CHANGED"
 SRC="$(printf '%s' "$SRC" | sed '/^$/d')"
 TST="$(printf '%s' "$TST" | sed '/^$/d')"
+if [[ $CHECK -eq 1 ]]; then
+  _s="$(_selected_tests head)"; [[ -n "$_s" ]] || _s="$(_tests_by_name)"; _c="$(_narrow_cmd "$(_adapter)" $_s)"
+  [[ -n "$_c" ]] || { echo "check: not run; no changed test this stack can run alone, so the full suite after the last task is the check"; exit 0; }
+  _c="$(exloom_gradle_cached "$_c")"; echo "check: $_c"; timeout 3600 bash -c "$_c" 2>&1 | tail -40; exit "${PIPESTATUS[0]}"
+fi
 
 _receipt_early() {   # _receipt_early <result> <method>
   local branch vdir head
@@ -433,6 +439,7 @@ CMD_BASE="$TESTCMD"; CMD_HEAD="$TESTCMD"
 ' ' ' | sed 's/ *$//')"
   [[ $_named -eq 1 && "$SELECTION_SOURCE" != fallback ]] && SELECTION_SOURCE="name"
   [[ "$SELECTION_SOURCE" != fallback && -z "$CMD_BASE" ]] && RUN1_STATE="n/a"
+  CMD_BASE="$(exloom_gradle_cached "$CMD_BASE")"; CMD_HEAD="$(exloom_gradle_cached "$CMD_HEAD")"
   [[ "$SELECTION_SOURCE" != fallback ]] && echo "selection: ${SELECTION:-none} (${SELECTION_SOURCE})"
 }
 
@@ -515,6 +522,7 @@ else:
 # has a number without its units:
 #
 #   three-run       the tests ran without the change and failed. Strongest.
+#   put-back        the tests failed with one changed file put back and the rest kept.
 #   not-applicable  the tests cannot compile without the change, so the question
 #                   cannot be asked. Weakest: it shows the tests depend on the
 #                   change, not that they would notice it being wrong.
@@ -793,7 +801,24 @@ if [[ "$RUN2_VERDICT" == error ]]; then
   echo "--- last 25 lines ---"; tail -25 "$WT/.exloom-out" 2>/dev/null
   exit 2
 fi
-if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && grep -qiE 'cannot find symbol|error: package .* does not exist|compilation failed|compileJava FAILED|ModuleNotFoundError|ImportError|NameError|AttributeError: module|cannot find module|unresolved reference|error TS[0-9]+|undefined reference|undefined: [A-Za-z_]|cannot find function|cannot find value|cannot find type|error CS[0-9]+|error\[E0[0-9]+\]|command not found' "$WT/.exloom-out" 2>/dev/null; then
+_build_failed() { grep -qiE 'cannot find symbol|error: package .* does not exist|compilation failed|compileJava FAILED|ModuleNotFoundError|ImportError|NameError|AttributeError: module|cannot find module|unresolved reference|error TS[0-9]+|undefined reference|undefined: [A-Za-z_]|cannot find function|cannot find value|cannot find type|error CS[0-9]+|error\[E0[0-9]+\]|command not found' "$1" 2>/dev/null; }
+if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-out"; then
+  # The worktree holds the change and the tests. Put back one changed file at a time, largest first:
+  # if the tests then build and fail, they notice that file's change.
+  while IFS= read -r sf; do
+    git cat-file -e "$BASE:$sf" 2>/dev/null && [[ -f "$sf" ]] || continue
+    git -C "$WT" checkout -q "$BASE" -- "$sf" 2>/dev/null || continue
+    git -C "$WT" ls-files -o -z 2>/dev/null | grep -zE '(^|/)(test-results|surefire-reports)/|(^|/)(\.exloom-junit\.xml|\.exloom-jest\.json|exloom\.trx)$' | (cd "$WT" && xargs -0 rm -f -- 2>/dev/null)
+    ( cd "$WT" && eval "$CMD_HEAD" ) >"$WT/.pb-out" 2>&1; _prc=$?
+    cp "$sf" "$WT/$sf"
+    if [[ $_prc -ne 0 && $_prc -ne 126 && $_prc -ne 127 ]] && ! _build_failed "$WT/.pb-out" \
+       && [[ "$(_classify_run2 "$(_report_blob "$ADAPTER" "$WT/.pb-out")" "$_prc")" == proved ]]; then
+      CRITERIA_RAN=""; _receipt PROVED put-back
+      echo; echo "PROVED — with the old $sf put back and the rest of the change kept, your tests build and fail (exit $_prc)."
+      echo "The tests notice that file's change."
+      exit 0
+    fi
+  done < <(printf '%s\n' "$SRC" | while IFS= read -r sf; do [[ -n "$sf" ]] && printf '%s\t%s\n' "$(git diff --numstat "$BASE" HEAD -- "$sf" | awk '{print $1+$2}')" "$sf"; done | sort -rn | head -5 | cut -f2-)
   # NOT the same finding as "the tests passed without the change", and it must not
   # produce the same result. That one says the tests are weak and is the author's
   # to fix. This one says the question cannot be asked here, which is a property

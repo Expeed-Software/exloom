@@ -1936,6 +1936,40 @@ ok "...and the receipt names the method that produced it" \
 ok "...and the message names the additive case and the way out" \
    "$(printf '%s' "$out" | grep -c 'PURELY ADDITIVE' | head -1)" "1"
 
+section "a Gradle test run reuses compiled classes and still runs every test"
+subrepo gcache noorigin
+mkdir -p gradle/wrapper; printf 'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-bin.zip\n' > gradle/wrapper/gradle-wrapper.properties
+ok "a test task gets the build cache and --rerun" "$(exloom_gradle_cached './gradlew test')" "./gradlew test --rerun --build-cache"
+ok "...each test task, with its filter kept" "$(exloom_gradle_cached "./gradlew :a:test --tests 'x.Y' :b:integrationTest")" "./gradlew :a:test --rerun --tests 'x.Y' :b:integrationTest --rerun --build-cache"
+ok "a task that runs tests only as a dependency is left alone" "$(exloom_gradle_cached './gradlew build')" "./gradlew build"
+ok "a compound command is left alone" "$(exloom_gradle_cached './gradlew test && echo x')" "./gradlew test && echo x"
+ok "a command that already chooses is left alone" "$(exloom_gradle_cached './gradlew test --rerun-tasks')" "./gradlew test --rerun-tasks"
+printf 'distributionUrl=https\\://services.gradle.org/distributions/gradle-7.5-bin.zip\n' > gradle/wrapper/gradle-wrapper.properties
+ok "a wrapper older than 7.6 is left alone" "$(exloom_gradle_cached './gradlew test')" "./gradlew test"
+
+section "a change whose tests need its new code is proved by putting back one file"
+subrepo putback noorigin
+cat > "$REG/putback/gradlew" <<'MK'
+#!/usr/bin/env bash
+mkdir -p build/test-results/test; r=build/test-results/test/TEST-t.xml
+grep -q calls tests/t.txt 2>/dev/null || { printf '<testsuite tests="1" failures="0" errors="0"/>\n' > $r; exit 0; }
+[[ -f src/newapi.txt ]] || { echo "error: cannot find symbol: newApi" >&2; exit 1; }
+grep -qx v2 src/core.txt || { printf '<testsuite tests="1" failures="1" errors="0"><testcase name="t"><failure>expected v2</failure></testcase></testsuite>\n' > $r; exit 1; }
+printf '<testsuite tests="1" failures="0" errors="0"/>\n' > $r
+MK
+chmod +x "$REG/putback/gradlew"; printf 'build/\n' > "$REG/putback/.gitignore"
+xset test_command './gradlew test'
+mkdir -p tests && printf 'placeholder\n' > tests/t.txt; printf 'v1\n' > src/core.txt
+git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
+printf 'brand new api\n' > src/newapi.txt; printf 'v2\n' > src/core.txt; printf 'calls the new api\n' > tests/t.txt
+git add -A >/dev/null 2>&1; git commit -qm add >/dev/null 2>&1
+printf 'opted in\n' >> .claude/reviews/feat/plan.md; git add -A >/dev/null 2>&1; git commit -qm optin >/dev/null 2>&1
+out="$(bash "$PROVE" 2>&1)"
+PJ=".claude/reviews/feat/plan.verdicts/proof.json"
+ok "the tests build with the old core put back, and fail: PROVED" "$(sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' "$PJ" | tail -1)" "PROVED"
+ok "...by putting back one file" "$(sed -n 's/.*"method":"\([a-z-]*\)".*/\1/p' "$PJ" | tail -1)" "put-back"
+ok "...and the message names the file" "$(printf '%s' "$out" | grep -c 'old src/core.txt put back')" "1"
+
 
 cd "$WORK" || exit 1
 
@@ -2325,10 +2359,10 @@ ok "a finding at a deletion the fix made is in the fix range" \
 ok "PARTIALLY ADDRESSED counts as not addressed" \
    "$(grep "\"head\":\"${V3B}\"" "$V3V/l1-reviewer.findings.jsonl" | grep 'src/a.go:3' | grep -c '"scope":"IN-SCOPE"')" "1"
 
-section "the ledger: minor findings never enter the fix loop"
+section "advisory and old-code findings never enter the fix loop"
 
 subrepo ledger
-LC=".claude/reviews/feat/plan.md"; LV=".claude/reviews/feat/plan.verdicts"; LL=".claude/reviews/feat/plan.ledger.md"
+LC=".claude/reviews/feat/plan.md"; LV=".claude/reviews/feat/plan.verdicts"; LF="$LV/l1-reviewer.findings.jsonl"
 mkdir -p "$LV"; printf '# checklist\n\n## Rulings\n' > "$LC"
 printf 'a\nb\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 lfeed() {
@@ -2345,12 +2379,11 @@ MINOR_ONLY='VERDICT: REJECTED (1 items)
 - src/a.go:2 — PRE-EXISTING — an old unchecked return
 ROUND NEEDED AFTER FIX: NO'
 lfeed "$MINOR_ONLY"
-ok "a minor finding goes to the ledger" "$(grep -c 'src/a.go:1' "$LL" 2>/dev/null)" "1"
-ok "...and so does a pre-existing one" "$(grep -c 'src/a.go:2' "$LL" 2>/dev/null)" "1"
+ok "an advisory finding is recorded, not blocking" "$(grep 'src/a.go:1' "$LF" 2>/dev/null | grep -c '"severity":"LOW"')" "1"
+ok "...and so is a pre-existing one" "$(grep 'src/a.go:2' "$LF" 2>/dev/null | grep -c '"scope":"PRE-EXISTING"')" "1"
+ok "no ledger file is written" "$(ls .claude/reviews/feat/ | grep -c ledger)" "0"
 ok "a minor-only report does not ask for another round" \
    "$(tail -1 "$LV/l1-reviewer.json" | grep -c '"round_needed":"NO"')" "1"
-lfeed "$MINOR_ONLY"
-ok "the same report twice adds nothing to the ledger" "$(grep -c 'src/a.go:1' "$LL")" "1"
 git add -A >/dev/null 2>&1; git commit -qm receipts >/dev/null 2>&1
 ok "a minor-only REJECTED needs no ruling" \
    "$(g2chk "$LC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
@@ -2873,40 +2906,9 @@ git checkout -q main; printf 'main\n' > src/base.txt; mmcommit main; git update-
 git checkout -q feat/plan; git merge -q --no-edit main >/dev/null 2>&1
 printf 'branch and main\n' > src/base.txt; git add -A >/dev/null 2>&1; git commit -q --no-edit >/dev/null 2>&1
 
-section "reference docs: a code change without its doc warns, never blocks"
+section "a document-only commit after the review keeps the approval"
 
 rdcommit() { git add -A >/dev/null 2>&1; git commit -qm "$1" >/dev/null 2>&1; }
-rdrepo() {   # rdrepo <name> <doc-file-on-main>... -> a fresh feat/plan off a main that has those docs
-  subrepo "$1"; shift
-  git checkout -q main
-  local f; for f in "$@"; do mkdir -p "$(dirname "$f")"; printf '# doc\n' > "$f"; done
-  rdcommit docs; git update-ref refs/remotes/origin/main HEAD
-  git checkout -q -B feat/plan main
-}
-dw() { exloom_doc_warnings .claude/reviews/feat/plan.md HEAD 2>/dev/null; }
-
-rdrepo refdocsnone
-mkdir -p db/migrations; printf 'create table t();\n' > db/migrations/V2.sql; rdcommit mig
-ok "with no docs, a migration change is silent" "$(dw | grep -c .)" "0"
-
-rdrepo refdocs docs/db/schema.md
-mkdir -p db/migrations src/controllers; printf 'create table t();\n' > db/migrations/V2.sql
-printf 'x\n' > src/controllers/orders.go; rdcommit code
-ok "a migration change without docs/db warns" "$(dw | grep -c 'docs/db')" "1"
-ok "...and an API change with no API docs stays silent" "$(dw | grep -c 'docs/api')" "0"
-ok "...and the warning never blocks the gate's checks" "$(exloom_doc_warnings .claude/reviews/feat/plan.md HEAD >/dev/null 2>&1; echo $?)" "0"
-printf '# doc\n\n## t\n' > docs/db/schema.md; rdcommit doc
-ok "updating docs/db in the branch clears it" "$(dw | grep -c .)" "0"
-
-rdrepo refdocsimpact docs/db/schema.md
-mkdir -p db/migrations; printf 'create index i;\n' > db/migrations/V2.sql; rdcommit mig
-mkdir -p .claude/reviews/feat; printf '# c\n\n## Rulings\n\n- Doc impact: none — an index only\n' > .claude/reviews/feat/plan.md
-ok "an uncommitted Doc impact line does not count" "$(dw | grep -c 'docs/db')" "1"
-rdcommit impact
-ok "a committed Doc impact: none line clears it" "$(dw | grep -c .)" "0"
-
-
-
 subrepo refdocsreview
 mkdir -p docs/db; printf '# doc\n' > docs/db/schema.md; printf 'a\n' > src/a.go; rdcommit a
 printf '# c\n\n## Rulings\n\n' > .claude/reviews/feat/plan.md
@@ -2923,7 +2925,7 @@ RDOK="$(git rev-parse HEAD)"
 mkdir -p src/docs/db; printf 'code\n' > src/docs/db/x.go; rdcommit nested
 ok "...but code under a nested docs/db path is still code" \
    "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
-for rdf in docs/api/openapi.yaml docs/db/seed.sql docs/architecture/run.sh; do
+for rdf in docs/api/openapi.yaml docs/db/seed.sql docs/architecture/run.sh docs/requirements.txt; do
   git reset -q --hard "$RDOK"; mkdir -p "$(dirname "$rdf")"; printf 'x: 1\n' > "$rdf"; rdcommit nonprose
   ok "a non-prose file in a doc folder still needs review: $rdf" \
      "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
@@ -3507,20 +3509,31 @@ bash "$RVF" --agent l1-reviewer --verdict REJECTED --head "$FRR" --round-needed 
 ok "every stated finding is recorded"        "$(grep -c '"cite":' "$FRD/l1-reviewer.findings.jsonl")" "3"
 ok "the severity is the one stated"          "$(grep -c '"severity":"HIGH"' "$FRD/l1-reviewer.findings.jsonl")" "1"
 ok "pre-existing scope is kept"              "$(grep -c '"scope":"PRE-EXISTING"' "$FRD/l1-reviewer.findings.jsonl")" "1"
-ok "a blocking finding stays out of the ledger" \
-   "$(cat .claude/reviews/feat/plan.ledger.md 2>/dev/null | grep -c 'src/f.go:3')" "0"
-ok "minor and pre-existing go to the ledger" \
-   "$(grep -c '^- \[ \]' .claude/reviews/feat/plan.ledger.md)" "2"
-
-# The same finding twice is one ledger entry, not two.
-bash "$RVF" --agent l1-reviewer --verdict REJECTED --head "$FRR" --round-needed YES --findings "$FF" >/dev/null 2>&1
-ok "the ledger does not repeat a finding"    "$(grep -c '^- \[ \]' .claude/reviews/feat/plan.ledger.md)" "2"
 
 # A finding with no cite is not a finding.
 printf 'HIGH\tIN-SCOPE\tnot-a-cite\tno line number here\n' > "$REG/bad.tsv"
 bash "$RVF" --agent adversarial-reviewer --verdict APPROVED --head "$FRR" --round-needed NO --findings "$REG/bad.tsv" >/dev/null 2>&1
 ok "a finding without a cite is dropped" \
    "$(cat "$FRD/adversarial-reviewer.findings.jsonl" 2>/dev/null | grep -c '"cite":')" "0"
+
+section "a large diff is reviewed in parts, and counts once every part has a verdict"
+subrepo parts
+RVF="$HOOKS_ABS/../scripts/record-verdict.sh"
+PC=".claude/reviews/feat/plan.md"; mkdir -p "$(dirname "$PC")"; printf '# checklist\n' > "$PC"
+seq 1 1500 > src/big1.txt; seq 1 1500 > src/big2.txt; printf 'x\n' > 'src/my small.txt'
+git add -A >/dev/null 2>&1; git commit -qm big >/dev/null 2>&1
+PB="$(exloom_fork_point HEAD)"; PH="$(git rev-parse HEAD)"
+ok "a diff past 2000 changed lines is split into parts" "$(exloom_review_parts "$PB" HEAD | grep -c .)" "2"
+ok "...and every changed file is in exactly one part" "$(exloom_review_parts "$PB" HEAD | tr '\t' '\n' | grep -c '^src/')" "3"
+ok "...a path with a space stays one path" "$(exloom_review_parts "$PB" HEAD | tr '\t' '\n' | grep -cx 'src/my small.txt')" "1"
+ok "a small diff is one part, so it is not split" "$(exloom_review_parts "$(git rev-parse HEAD~0)" HEAD | grep -c .)" "0"
+bash "$RVF" --agent l1-reviewer --verdict APPROVED --head "$PH" --round-needed NO --part 1/2 >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm v >/dev/null 2>&1
+bash "$RVF" --agent l1-reviewer --verdict APPROVED --head "$PH" --round-needed NO --part 1/1 >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm v >/dev/null 2>&1
+ok "a verdict that claims one part of one is not a review" "$(_exloom_last_verdict "$PC" HEAD l1-reviewer)" ""
+ok "one part approved is not a review" "$(_exloom_last_verdict "$PC" HEAD l1-reviewer)" ""
+bash "$RVF" --agent l1-reviewer --verdict APPROVED --head "$PH" --round-needed NO --part 2/2 >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm v >/dev/null 2>&1
+ok "every part approved is" "$(_exloom_last_verdict "$PC" HEAD l1-reviewer | cut -d' ' -f1-2)" "APPROVED $PH"
+ok "the run reviews each part with its files" "$(grep -c 'Review only these files, part' "$HOOKS_ABS/../workflows/run.js")" "1"
 
 section "a reviewer cannot state its way past its own findings"
 

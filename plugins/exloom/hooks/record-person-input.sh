@@ -116,7 +116,7 @@ _exloom_mark_spec_approved() {   # a draft spec inside the repository, not a lin
 }
 pend="$(tr -d '\r' 2>/dev/null < "$PEND")"; rm -f "$PEND"
 [[ -n "$pend" ]] || exit 0
-now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fk="$(exloom_branch_identity HEAD)"
+now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fk="$(exloom_branch_identity HEAD)"; by="$(git config user.name 2>/dev/null | tr -cd 'A-Za-z0-9 ._-' | cut -c1-60)"
 asked="$(printf '%s\n' "$pend" | sed -n 's/^asked\t\([0-9T:Z-]*\)$/\1/p' | head -1)"; asked="${asked:-$now}"
 printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
   a="${a% (Recommended)}"
@@ -158,6 +158,6 @@ printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
         printf '{"check":"person-choice","key":"job-folder","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$a" "$fk" "$asked" "$now" ;;
     esac
   fi
-done >> "$v/person-input.jsonl" 2>/dev/null
+done | sed "s/,\"at\":\"/,\"by\":\"${by:-a person}\",\"at\":\"/" >> "$v/person-input.jsonl" 2>/dev/null
 ( exloom_sync_receipts "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" )
 exit 0

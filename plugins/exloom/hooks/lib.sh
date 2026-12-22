@@ -306,60 +306,13 @@ exloom_ignored_settings() {   # exloom_ignored_settings <branch>
     | git check-ignore --no-index --stdin 2>/dev/null
 }
 
-exloom_docs_map() {
-  cat <<'MAP'
-docs/db: *migrations/* *migration/* *Migrations/* *alembic/versions/* *changelog*.xml *changelog*.yaml *changelog*.yml *.sql
-docs/api: *openapi*.yaml *openapi*.yml *openapi*.json *swagger*.yaml *swagger*.yml *swagger*.json *controllers/* *Controllers/* *controller/* *routes/* *Controller.java *Controller.kt *Controller.cs *Resource.java *.controller.ts
-docs/data-model: *models/* *Models/* *model/* *entities/* *Entities/* *entity/* *Entity.java *Entity.kt *Entity.cs *.entity.ts *schema.prisma
-MAP
-}
-
-exloom_reference_doc_dirs() {   # exloom_reference_doc_dirs [commit]
-  { exloom_docs_map "${1:-}" | sed 's/:.*//'; echo docs/architecture; } | sed 's:/*$::' \
-    | grep -vE '^(\.?|/.*|.*\.\..*)$' | sort -u
-}
-
-_exloom_only_reference_docs() {   # _exloom_only_reference_docs <commit>
-  local f d dirs ok isdoc
-  dirs="$(exloom_reference_doc_dirs)"
+_exloom_only_reference_docs() {   # stdin: changed paths; true when every one is a document under docs/
+  local f
   while IFS= read -r f; do
-    [[ -n "$f" ]] || continue
-    isdoc=0
-    case "${f,,}" in
-      *.md|*.mmd|*.txt|*.adoc|*.rst|*.doc|*.docx|*.xls|*.xlsx|*.ppt|*.pptx|*.pdf|*.drawio|*.png|*.jpg|*.jpeg|*.svg) isdoc=1 ;;
-    esac
-    [[ $isdoc -eq 1 ]] || return 1
-    ok=0
-    while IFS= read -r d; do [[ -n "$d" && "$f" == "$d/"* ]] && { ok=1; break; }; done <<< "$dirs"
-    [[ $ok -eq 1 ]] || return 1
+    [[ -z "$f" ]] && continue
+    [[ "$f" == docs/* ]] || return 1
+    case "${f,,}" in *.md|*.mmd|*.adoc|*.rst|*.doc|*.docx|*.xls|*.xlsx|*.ppt|*.pptx|*.pdf|*.drawio|*.png|*.jpg|*.jpeg|*.svg) ;; *) return 1 ;; esac
   done
-  return 0
-}
-
-exloom_doc_warnings() {   # exloom_doc_warnings <checklist> <tip>
-  local cl="$1" tip="$2" fork changed line dir globs g f hit
-  MSYS_NO_PATHCONV=1 git show "${tip}:${cl}" 2>/dev/null | tr -d '\r' \
-    | grep -qE '^-?[[:space:]]*Doc impact:[[:space:]]*none[[:space:]]*(—|–|-)[[:space:]]*[^[:space:]]' && return 0
-  fork="$(exloom_fork_point "$tip" 2>/dev/null)"; [[ -n "$fork" ]] || return 0
-  changed="$(git diff --no-ext-diff --no-textconv --name-only "$fork" "$tip" -- . ':(exclude).claude' 2>/dev/null)"
-  [[ -n "$changed" ]] || return 0
-  while IFS= read -r line; do
-    dir="${line%%:*}"; dir="${dir%/}"; globs="${line#*:}"
-    [[ -n "$(git ls-tree -r --name-only "$tip" -- "$dir/" 2>/dev/null | head -1)" ]] || continue
-    printf '%s\n' "$changed" | grep -qF -- "$dir/" && continue
-    hit=""
-    while IFS= read -r f; do
-      [[ -n "$f" && "$f" != docs/* && "$f" != "$dir/"* ]] || continue
-      set -f
-      for g in $globs; do
-        case "$f" in $g) hit="$f"; break ;; esac
-      done
-      set +f
-      [[ -n "$hit" ]] && break
-    done <<< "$changed"
-    [[ -n "$hit" ]] && echo "exloom: ${hit} changed but ${dir}/ did not. Update it (exloom:maintaining-reference-docs), or record '- Doc impact: none — <reason>' in ${cl}. A warning; it does not block."
-  done < <(exloom_docs_map)
-  return 0
 }
 
 exloom_bypass_receipt() {
@@ -480,7 +433,7 @@ exloom_round_count() {   # exloom_round_count <checklist> <tip>
   local vdir committed working d
   vdir="$(exloom_verdict_dir "$1")"
   d="$( { MSYS_NO_PATHCONV=1 git show "${2}:${vdir}/dispatches.jsonl" 2>/dev/null; cat "${vdir}/dispatches.jsonl" 2>/dev/null; } \
-    | grep -F '"agent":"l1-reviewer","key":"final"' | sort -u | awk 'END{print NR}')"
+    | grep -F '"agent":"l1-reviewer","key":"final"' | sed -n 's/.*"dispatch_head":"\([0-9a-f]*\)".*/\1/p' | sort -u | awk 'END{print NR}')"
   if [[ "$d" -gt 0 ]]; then printf '%s\n' "$d"; return 0; fi
   committed="$(MSYS_NO_PATHCONV=1 git show "${2}:${vdir}/l1-reviewer.json" 2>/dev/null || true)"
   working="$(cat "${vdir}/l1-reviewer.json" 2>/dev/null || true)"
@@ -824,7 +777,40 @@ _exloom_last_verdict() {   # <checklist> <tip> <agent>
   sha="$(printf '%s' "$last" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
   kind=APPROVED; [[ "$last" == *'"verdict":"REJECTED"'* ]] && kind=REJECTED
   printf '%s\n' "$lines" | grep -F "\"head\":\"$sha\"" | grep -qF '"verdict":"REJECTED"' && kind=REJECTED
+  local np=0 k   # a full L1 review of a branch split in parts counts once every part has a verdict
+  [[ "$3" == l1-reviewer && "$last" != *'"mode":"verify"'* ]] && np="$(exloom_review_parts "$(exloom_fork_point "$sha")" "$sha" | grep -c .)"
+  for (( k = 1; k <= ${np:-0}; k++ )); do printf '%s\n' "$lines" | grep -F "\"head\":\"$sha\"" | grep -qF "\"part\":\"$k/$np\"" || return 0; done
   printf '%s %s %s' "$kind" "$sha" "$(printf '%s' "$last" | sed -n 's/.*"at":"\([^"]*\)".*/\1/p')"
+}
+
+exloom_gradle_cached() {   # <command>: a plain Gradle 7.6+ run of test tasks reuses compiled classes; --rerun makes every test task still run
+  local c="$1" a t skip=0 out maj min tasks=0
+  [[ "$c" =~ ^(\./)?gradlew[[:space:]] && "$c" != *[\;\&\|\`\$\<\>\(\)]* && "$c" != *rerun* && "$c" != *build-cache* ]] || { printf '%s' "$c"; return 0; }
+  read -r maj min <<< "$(sed -n 's/.*gradle-\([0-9]*\)\.\([0-9]*\).*/\1 \2/p' gradle/wrapper/gradle-wrapper.properties 2>/dev/null | head -1)"
+  [[ "$maj" =~ ^[0-9]+$ && "$min" =~ ^[0-9]+$ ]] && (( maj > 7 || (maj == 7 && min >= 6) )) || { printf '%s' "$c"; return 0; }
+  read -ra a <<< "$c"; out="${a[0]}"
+  for t in "${a[@]:1}"; do
+    out="$out $t"
+    if (( skip )); then skip=0; continue; fi
+    case "$t" in
+      --tests|-x|--exclude-task|-p|--project-dir) skip=1 ;;
+      -*) ;;
+      *) [[ "$t" =~ (^|:)[A-Za-z]*[tT]est$ ]] || { printf '%s' "$c"; return 0; }; out="$out --rerun"; tasks=1 ;;
+    esac
+  done
+  if (( tasks )); then printf '%s --build-cache' "$out"; else printf '%s' "$c"; fi
+}
+
+exloom_review_parts() {   # <base> <tip>: one part per line, paths tab-separated, each under 2000 changed lines; nothing when one part holds them
+  local a d f s=0 p="" P=()
+  while IFS=$'\t' read -r -d '' a d f; do
+    [[ "$f" == *[$'\t\n']* ]] && return 0
+    [[ "$a" =~ ^[0-9]+$ ]] || a=0; [[ "$d" =~ ^[0-9]+$ ]] || d=0
+    if [[ -n "$p" ]] && (( s + a + d > 2000 )); then P+=("$p"); p=""; s=0; fi
+    p="${p:+$p$'\t'}$f"; s=$(( s + a + d ))
+  done < <(git -c core.quotepath=false diff --no-ext-diff --no-textconv --no-renames --numstat -z "$1" "$2" -- . ':(exclude).claude/reviews' 2>/dev/null)
+  [[ -n "$p" ]] && P+=("$p")
+  [[ ${#P[@]} -gt 1 ]] && printf '%s\n' "${P[@]}"; true
 }
 
 _exloom_finding_answer() {   # <checklist> <tip> <fingerprint>: prints "<answer> <at>"
@@ -1028,13 +1014,18 @@ exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$cl" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   [[ -n "$plan" && -f "$plan" ]] || return 0
   total="$(grep -cE '^### Task [0-9]' "$plan")"
-  if exloom_task_review "$cl" "$(exloom_review_tip)"; then
-    done="$(grep -F '"verdict":' "$(exloom_verdict_dir "$cl")/l1-reviewer.tasks.json" 2>/dev/null \
-      | awk -F'"task":"' 'NF>1{split($2,a,"\""); last[a[1]]=($0 ~ /"verdict":"APPROVED"/)} END{n=0; for(t in last) n+=last[t]; print n}')"
-  else
-    done="$(cat ".claude/reviews/$1.tasks" 2>/dev/null | tr -d '\r' | grep -E '^[0-9][0-9A-Za-z.-]*$' | sort -u | grep -c .)"
-  fi
+  done="$(exloom_done_tasks "$1" "$plan" | grep -c .)"
   printf '%s/%s' "${done:-0}" "$total"
+}
+
+exloom_done_tasks() {   # <branch> <plan>: the ids of that plan's finished tasks; a list or receipt from an earlier plan does not count
+  local cl=".claude/reviews/$1.md"
+  if exloom_task_review "$cl" "$(exloom_review_tip)"; then
+    grep -F '"verdict":' "$(exloom_verdict_dir "$cl")/l1-reviewer.tasks.json" 2>/dev/null | grep -vE '"plan":"' | cat - <(grep -F "\"plan\":\"$2\"" "$(exloom_verdict_dir "$cl")/l1-reviewer.tasks.json" 2>/dev/null) \
+      | awk -F'"task":"' 'NF>1{split($2,a,"\""); last[a[1]]=($0 ~ /"verdict":"APPROVED"/)} END{for(t in last) if (last[t]) print t}'
+  else
+    cat ".claude/reviews/$1.tasks" 2>/dev/null | tr -d '\r' | awk -v p="plan $2" 'NR==1 && /^plan /{if ($0 != p) exit; next} /^[0-9][0-9A-Za-z.-]*$/' | sort -u
+  fi
 }
 
 _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip and the guarantees it read for the caller
@@ -1077,6 +1068,8 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
   if ! printf '%s\n' "$g" | grep -q $'^G3\tnot met\t.*\ttests$' && exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then _EXLOOM_STEP=smoke; return 0; fi
   printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { _EXLOOM_STEP=push; return 0; }
   step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4=="tests"{print $4; exit}')"
+  [[ "$step" == tests ]] && printf '%s\n' "$g" | grep -qE $'^G2\tnot met\t.*\treview$' \
+    && [[ "$(_exloom_last_verdict "$cl" "$tip" l1-reviewer)" == REJECTED* ]] && step=review   # a fix is verified before the full suite runs again
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4 !~ /^(accept|leftover|test-command|spec-approval)/{print $4; exit}')"   # work before questions
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met"{print $4; exit}')"
   _EXLOOM_STEP="${step:-blocked}"
@@ -1269,12 +1262,62 @@ exloom_merged_worktrees() {   # linked worktrees whose branch is merged: "<path>
     esac
   done < <(git worktree list --porcelain 2>/dev/null; echo)
 }
-exloom_pr_note() {   # <branch>: what a pull request body ends with; nothing if the gate is not met
-  local g ver
-  g="$(exloom_guarantees ".claude/reviews/$1.md" "$(exloom_review_tip)")"
-  [[ "$(printf '%s\n' "$g" | grep -cE '^G[123]'$'\t''(met|accepted)'$'\t')" -eq 3 ]] || return 0
+_exloom_by() {   # <person log> <grep pattern>: "<name> on <date>" from the last matching click
+  local l n; l="$(printf '%s\n' "$1" | grep -F -- "$2" | tail -1)"; [[ -n "$l" ]] || return 0
+  n="$(printf '%s' "$l" | sed -n 's/.*"by":"\([^"]*\)".*/\1/p')"
+  printf '%s on %s' "${n:-a person}" "$(printf '%s' "$l" | sed -n 's/.*"at":"\([0-9-]*\)T\([0-9:]\{5\}\).*/\1, \2 UTC/p')"
+}
+exloom_pr_note() {   # <branch>: what a pull request body ends with, for the person reviewing it
+  local cl=".claude/reviews/$1.md" tip g v log spec ver bad sha lvl why rows wait="" built="" look="" ch="" old="" ag f line r
+  tip="$(exloom_review_tip)"; g="$(exloom_guarantees "$cl" "$tip")"; v="$(exloom_verdict_dir "$cl")"
+  log="$(_exloom_person_log "$cl" "$tip" 0)"; sha="$(git rev-parse --short=7 "$tip" 2>/dev/null)"
+  spec="$(_exloom_show "$tip" "$cl" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
   ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$EXLOOM_LIB_DIR/../.claude-plugin/plugin.json" 2>/dev/null | head -1)"
-  printf 'Checked with exloom %s: %s.\nhttps://github.com/Expeed-Software/exloom\n' "$ver" "$(printf '%s\n' "$g" | awk -F'\t' '{printf "%s%s", (NR>1?"; ":""), $3}')"
+  bad=$(( 3 - $(printf '%s\n' "$g" | grep -cE $'^G[123]\t(met|accepted)\t') ))
+  rows="$(printf '%s\n' "$g" | awk -F'\t' '{print ($2=="not met"?0:1) "\t" $0}' | sort -s -k1,1 | cut -f2- | while IFS=$'\t' read -r n st say _; do
+    case "$n|$st" in
+      G1\|met) [[ "$say" == "a person approved "* ]] && say="Approved by $(_exloom_by "$log" "\"spec\":\"$(_exloom_show "$tip" "$spec" | exloom_spec_fingerprint)\""). Spec: \`$spec\`" ;;
+      G2\|met|G2\|accepted) say="$(exloom_required_reviewers "$tip" | sed 's/ /, /g') approved this code$(r=$(( $(exloom_round_count "$cl" "$tip") - 1 )); [[ $r -gt 0 ]] && printf ', after %s fix round%s' "$r" "$([[ $r -gt 1 ]] && echo s)")$( [[ "$st" == accepted ]] && printf '; a person accepted the findings left open')" ;;
+      G3\|met|G3\|accepted) line="$(_exloom_tests_line "$cl" "$tip")"; f="$(printf '%s' "$line" | sed -n 's/.*"secs":\([0-9]*\).*/\1/p')"
+        say="The full test suite passed${f:+ ($([[ $f -lt 60 ]] && echo "under a minute" || _exloom_minutes $(( (f + 30) / 60 ))))}$(_exloom_proved_count "$cl" "$tip" "$spec" | sed -n 's/^\([0-9]* of [0-9]*\) criteria proved$/. \1 acceptance criteria have a test that fails without the change/p')" ;;
+    esac
+    printf '| %s | %s | %s |\n' "$(printf '%s' "$_EXLOOM_G_NAMES" | awk -F'\t' -v n="$n" '$1==n {print $2}')" "$(case "$st" in met) echo Passed ;; accepted) echo Accepted ;; *) echo "Not passed" ;; esac)" "$say"
+  done)"
+  {
+    if [[ "$bad" -eq 0 ]]; then printf '## exloom: ready to merge\n\nAll three checks passed on commit `%s`.\n\n' "$sha"
+    else printf '## exloom: not ready\n\n%s of 3 checks have not passed on commit `%s`.\n\n' "$bad" "$sha"; fi
+    printf '| Check | Result | How it was checked |\n|---|---|---|\n%s\n' "$rows"
+    if [[ "$bad" -gt 0 ]]; then
+      wait="$(exloom_open_findings "$cl" "$tip" | awk -F'\t' '{printf "- `%s`: %s (%s)\n", $2, $5, $1}')"
+      [[ -z "$wait" ]] || printf '\n### Waiting on\n\n%s\n' "$wait"
+      printf '\nThe rest of the note appears once all three checks pass.\n'
+    else
+      exloom_risk "$tip" >/dev/null 2>&1; why="$_EXLOOM_RISK_REASONS"; lvl="$(exloom_risk "$tip" 2>/dev/null)"
+      case "$lvl" in
+        *security) printf '\n**Why these reviews:** %s, so a security review was required.\n' "$why" ;;
+        risky) printf '\n**Why these reviews:** %s, so an adversarial review was required.\n' "$why" ;;
+        *) printf '\n**Why these reviews:** a low-risk change, so code review alone.\n' ;;
+      esac
+      [[ -n "$spec" && "$spec" != none ]] && built="$(_exloom_show "$tip" "$spec" | tr -d '\r' | sed -n 's/^\(R-[0-9]*\)[[:space:]]*·[^:]*:[[:space:]]*/- \1: /p' | sed 's/[[:space:]]*\[[^]]*\][[:space:]]*$//')"
+      [[ -z "$built" ]] || printf '\n### What was built\n\n%s\n' "$built"
+      line="$(_exloom_show "$tip" "$v/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
+      [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed -E 's/ *$//; s/(authorization[=: ]+)[^ ]+( +[^ "'"'"']+)?/\1***/Ig; s/(^| )-u[= ]*[^ ]+/\1-u ***/g; s/(^| )--user[= ]+[^ ]+/\1--user ***/g; s/(token|key|secret|passw[a-z]*|auth[a-z]*|bearer)([=: ]+)[^ ]+/\1\2***/Ig; s#://[^/@ ]*@#://***@#g')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
+      look="$( exloom_smoke_wanted "$cl" "$tip" || printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
+        [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$(_exloom_by "$log" "\"key\":\"unproved\",\"answer\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\"" | sed 's/ on .*//')"
+        for ag in $(exloom_required_reviewers "$tip"); do _exloom_standing_findings "$cl" "$tip" "$ag" | awk -F'\t' '$6==1'; done | while IFS=$'\t' read -r ag f fp _ why _; do
+          printf -- '- **Accepted by a person:** `%s`: %s (%s). %s\n' "$f" "$why" "$ag" "$(printf '%s\n' "$log" | grep -F "\"finding\":\"$fp\"" | tail -1 | sed -n 's/.*"answer":"ticket".*"by":"\([^"]*\)".*/\1 chose to fix it later, with a ticket./p; s/.*"answer":"accept".*"by":"\([^"]*\)".*/\1 chose "not a real problem"./p')"
+        done
+        [[ -n "$spec" && "$spec" != none ]] && _exloom_show "$tip" "$spec" | tr -d '\r' | grep -E '^R-[0-9]+.*\[assumed\][[:space:]]*$' \
+          | sed 's/^\(R-[0-9]*\)[[:space:]]*·[^:]*:[[:space:]]*/- **Not confirmed by a person:** \1: /; s/[[:space:]]*\[assumed\][[:space:]]*$/. Nobody was asked; this was the agent'"'"'s assumption./' )"
+      [[ -z "$look" ]] || printf '\n### Please look at\n\n%s\n' "$look"
+      ch="$(git log --format=%b "$(exloom_fork_point "$tip" 2>/dev/null)..$tip" 2>/dev/null | sed -n 's/^Choice: \(.*\)/- \1/p')"
+      [[ -z "$ch" ]] || printf '\n### Choices made while building\n\n%s\n' "$ch"
+      old="$(cat "$v/"*.findings.jsonl 2>/dev/null | grep -E '"severity":"LOW"|"scope":"(PRE-EXISTING|OUT-OF-SCOPE)"' \
+        | sed -n 's/.*"agent":"\([^"]*\)".*"cite":"\([^"]*\)".*"reason":"\(.*\)"}$/- `\2`: \3 (\1)/p' | awk -F'`' '!seen[$2]++')"
+      [[ -z "$old" ]] || printf '\n### Found, not changed here\n\n%s\n' "$old"
+    fi
+    printf '\nChecked by [exloom %s](https://github.com/Expeed-Software/exloom) · records in `%s/`\n' "$ver" "$v"
+  } | sed 's/l1-reviewer/code review/g; s/adversarial-reviewer/adversarial review/g; s/security-auditor/security review/g'
 }
 # A line added below the generated report, under no heading, is read as an instruction: it is not lost.
 exloom_stray() {   # <checklist>: lines below the generated report and under no heading
