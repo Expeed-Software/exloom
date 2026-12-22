@@ -785,10 +785,16 @@ _exloom_last_verdict() {   # <checklist> <tip> <agent>
 }
 
 exloom_gradle_cached() {   # <command>: a plain Gradle run reuses compiled classes from the build cache; the init script keeps every test task from being skipped or cached
-  local c sd
-  c="$(printf ' %s ' "$1" | sed 's/ --rerun-tasks / /g; s/^ *//; s/ *$//')"
+  local c="$1" sd t skip=0
+  if [[ " $c " == *" --rerun-tasks "* ]]; then   # dropped only when every task named is a test task, which the init script makes run anyway
+    for t in $c; do
+      if (( skip )); then skip=0; continue; fi
+      case "$t" in gradlew|./gradlew|--rerun-tasks) ;; --tests|-x|--exclude-task|-p|--project-dir) skip=1 ;; -*) ;; *) [[ "$t" =~ (^|:)[A-Za-z]*[tT]est$ ]] || { printf '%s' "$1"; return 0; } ;; esac
+    done
+    c="$(printf ' %s ' "$c" | sed 's/ --rerun-tasks / /g; s/^ *//; s/ *$//')"
+  fi
   sd="$(cd "$EXLOOM_LIB_DIR/../scripts" 2>/dev/null && pwd)/tests-always-run.gradle"; command -v cygpath >/dev/null 2>&1 && sd="$(cygpath -m "$sd")"
-  [[ "$c" =~ ^(\./)?gradlew[[:space:]] && "$c" != *[\;\&\|\`\$\<\>\(\)\"]* && "$c" != *build-cache* && "$c" != *init-script* && -f "$sd" && "$sd" != *[\'\ ]* ]] \
+  [[ "$c" =~ ^(\./)?gradlew[[:space:]] && "$c" != *[\;\&\|\`\$\<\>\(\)\"\#\\]* && $(( $(printf '%s' "$c" | tr -cd "'" | wc -c) % 2 )) -eq 0 && "$c" != *build-cache* && "$c" != *init-script* && -f "$sd" && "$sd" != *[\'\ ]* ]] \
     || { printf '%s' "$1"; return 0; }
   printf "%s --build-cache --init-script '%s'" "$c" "$sd"
 }

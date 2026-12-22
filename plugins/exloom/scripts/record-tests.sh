@@ -25,8 +25,8 @@ if command -v timeout >/dev/null 2>&1; then
 else
   bash -c "$RUNCMD" >"$OUT" 2>&1; rc=$?
 fi
-[[ "$(git rev-parse HEAD)" == "$HEAD_SHA" ]] && ! exloom_work_is_dirty \
-  || { echo "record-tests.sh: the code changed while the tests ran, so the run is not of ${HEAD_SHA:0:12}; nothing is recorded" >&2; exit 2; }
+CHANGED=""; [[ "$(git rev-parse HEAD)" == "$HEAD_SHA" ]] && ! exloom_work_is_dirty || CHANGED=1
+[[ -n "$CHANGED" ]] && { (( rc == 0 )) && rc=3; printf '\nexloom: the code changed while the tests ran, so this run is recorded as failed for %s\n' "${HEAD_SHA:0:12}" >> "$OUT"; }
 [[ $rc -eq 124 ]] && printf '\nexloom: the tests were stopped after %s minutes, twice their last passing run or at least 60\n' "$(( LIMIT / 60 ))" >> "$OUT"
 { printf 'exloom ran: %s\n' "$RUNCMD"; tail -60 "$OUT" | tr -d '\r'; } > "$VDIR/tests.out"
 printf '{"check":"tests","head":"%s","cmd":"%s","cmd_hash":"%s","exit":%s,"secs":%s,"output":"tests.out","at":"%s","left":"%s"}\n' \

@@ -1,5 +1,5 @@
 allprojects {
-    tasks.withType(Test).configureEach {
+    tasks.withType(AbstractTestTask).configureEach {
         outputs.upToDateWhen { false }
         outputs.cacheIf { false }
     }
