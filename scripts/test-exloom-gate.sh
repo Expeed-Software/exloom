@@ -1568,6 +1568,10 @@ ok "a proof runs the commit, not uncommitted changes" "$(proofres)" "NOT_PROVED"
 git checkout -q "$B" -- src/calc.sh; rm -f .claude/reviews/feat/proof.verdicts/proof.json
 prove "$B" >/dev/null 2>&1
 ok "a source change undone in the folder is still proved as committed, never TESTS_ONLY" "$(proofres)" "NOT_PROVED"
+proofrepo moved 'v=$(bash src/calc.sh); [ -n "$v" ]' 'echo 4'; B="$BASESHA"
+git mv -q src/calc.sh tests/calc.sh >/dev/null 2>&1; git commit -qm move >/dev/null 2>&1
+prove "$B" >/dev/null 2>&1
+ok "a source file moved under tests/ is not a tests-only change" "$([[ "$(proofres)" == TESTS_ONLY ]] && echo tests-only || echo other)" "other"
 
 # C. Source changed, no test touched at all.
 proofrepo notest 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA"
