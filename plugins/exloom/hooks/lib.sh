@@ -996,13 +996,18 @@ exloom_task_progress() {   # <branch>: "<done>/<total>" when the plan has tasks
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$cl" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   [[ -n "$plan" && -f "$plan" ]] || return 0
   total="$(grep -cE '^### Task [0-9]' "$plan")"
-  if exloom_task_review "$cl" "$(exloom_review_tip)"; then
-    done="$(grep -F '"verdict":' "$(exloom_verdict_dir "$cl")/l1-reviewer.tasks.json" 2>/dev/null \
-      | awk -F'"task":"' 'NF>1{split($2,a,"\""); last[a[1]]=($0 ~ /"verdict":"APPROVED"/)} END{n=0; for(t in last) n+=last[t]; print n}')"
-  else
-    done="$(cat ".claude/reviews/$1.tasks" 2>/dev/null | tr -d '\r' | grep -E '^[0-9][0-9A-Za-z.-]*$' | sort -u | grep -c .)"
-  fi
+  done="$(exloom_done_tasks "$1" "$plan" | grep -c .)"
   printf '%s/%s' "${done:-0}" "$total"
+}
+
+exloom_done_tasks() {   # <branch> <plan>: the ids of that plan's finished tasks; a list or receipt from an earlier plan does not count
+  local cl=".claude/reviews/$1.md"
+  if exloom_task_review "$cl" "$(exloom_review_tip)"; then
+    grep -F '"verdict":' "$(exloom_verdict_dir "$cl")/l1-reviewer.tasks.json" 2>/dev/null | grep -vE '"plan":"' | cat - <(grep -F "\"plan\":\"$2\"" "$(exloom_verdict_dir "$cl")/l1-reviewer.tasks.json" 2>/dev/null) \
+      | awk -F'"task":"' 'NF>1{split($2,a,"\""); last[a[1]]=($0 ~ /"verdict":"APPROVED"/)} END{for(t in last) if (last[t]) print t}'
+  else
+    cat ".claude/reviews/$1.tasks" 2>/dev/null | tr -d '\r' | awk -v p="plan $2" 'NR==1 && /^plan /{if ($0 != p) exit; next} /^[0-9][0-9A-Za-z.-]*$/' | sort -u
+  fi
 }
 
 _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip and the guarantees it read for the caller

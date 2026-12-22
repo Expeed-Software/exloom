@@ -54,9 +54,7 @@ exloom:step-next)
     reason="$(exloom_guarantees "$CL" "$tip" 2>/dev/null | awk -F'\t' '$2=="not met"{printf "%s%s", (n++?"; ":""), $3}')"
   fi
   if [[ "$step" == build && -n "$plan" && "$plan" != none && -f "$plan" ]]; then
-    if [[ "$treview" == true ]]; then
-      donelist="$(grep -F '"verdict":"APPROVED"' "$V/l1-reviewer.tasks.json" 2>/dev/null | sed -n 's/.*"task":"\([^"]*\)".*/\1/p')"
-    else donelist="$(tr -d '\r' 2>/dev/null < ".claude/reviews/$B.tasks")"; fi
+    donelist="$(exloom_done_tasks "$B" "$plan")"
     while IFS= read -r line; do
       id="$(printf '%s' "$line" | sed -nE 's/^### Task ([0-9][0-9A-Za-z.-]*).*/\1/p')"; id="${id%.}"; id="${id%:}"
       [[ -n "$id" ]] || continue
@@ -124,7 +122,10 @@ exloom:builder)
   _EXLOOM_LEFT=""; gen="$(_in generated)"
   [[ -n "$gen" && -z "$task" ]] && _trusted && [[ "$(exloom_next_step "$B" 2>/dev/null)" == commit-work ]] && exloom_propose_left_out "$CL" "$gen"
   if [[ "$status" == done && "$task" =~ ^[0-9] ]] && _trusted && ! exloom_work_is_dirty; then
-    f=".claude/reviews/$B.tasks"
+    f=".claude/reviews/$B.tasks"; h="plan $(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
+    first="$(head -1 "$f" 2>/dev/null | tr -d '\r')"
+    if [[ "$first" == plan\ * && "$first" != "$h" ]]; then printf '%s\n' "$h" > "$f"
+    elif [[ "$first" != "$h" ]]; then { printf '%s\n' "$h"; cat "$f" 2>/dev/null; true; } > "$f.new" && mv "$f.new" "$f"; fi
     grep -qxF -- "$task" "$f" 2>/dev/null || printf '%s\n' "$task" >> "$f"
     rec=true
   fi

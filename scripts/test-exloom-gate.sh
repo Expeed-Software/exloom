@@ -1938,13 +1938,16 @@ ok "...and the message names the additive case and the way out" \
 
 section "a change whose tests need its new code is proved by putting back one file"
 subrepo putback noorigin
-cat > "$REG/putback/runner.sh" <<'MK'
+cat > "$REG/putback/gradlew" <<'MK'
 #!/usr/bin/env bash
-grep -q calls tests/t.txt 2>/dev/null || exit 0
+mkdir -p build/test-results/test; r=build/test-results/test/TEST-t.xml
+grep -q calls tests/t.txt 2>/dev/null || { printf '<testsuite tests="1" failures="0" errors="0"/>\n' > $r; exit 0; }
 [[ -f src/newapi.txt ]] || { echo "error: cannot find symbol: newApi" >&2; exit 1; }
-grep -qx v2 src/core.txt || { echo "expected v2" >&2; exit 1; }
+grep -qx v2 src/core.txt || { printf '<testsuite tests="1" failures="1" errors="0"><testcase name="t"><failure>expected v2</failure></testcase></testsuite>\n' > $r; exit 1; }
+printf '<testsuite tests="1" failures="0" errors="0"/>\n' > $r
 MK
-xset test_command 'bash runner.sh'
+chmod +x "$REG/putback/gradlew"; printf 'build/\n' > "$REG/putback/.gitignore"
+xset test_command './gradlew test'
 mkdir -p tests && printf 'placeholder\n' > tests/t.txt; printf 'v1\n' > src/core.txt
 git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 printf 'brand new api\n' > src/newapi.txt; printf 'v2\n' > src/core.txt; printf 'calls the new api\n' > tests/t.txt
