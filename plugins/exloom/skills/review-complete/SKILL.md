@@ -25,7 +25,7 @@ If the repository has architecture, data-model, DB or API docs, follow `exloom:m
 
 The open findings go to `exloom:fixer`, verbatim. After its commit the tests run again, and the same reviewer verifies the fix range, answering every earlier finding by the reference it was given. A finding stays open until a verify pass marks it addressed or the person accepts it.
 
-There are `max_rounds` fix rounds (`.exloom.yml`, default 3). After that `/exloom` reaches `accept` and the person decides each open finding by click. Never write that decision into the checklist; text there is not read.
+There are three fix rounds. After that `/exloom` reaches `accept` and the person decides each open finding by click. Never write that decision into the checklist; text there is not read.
 
 A finding is a defect report, not a work order. A proposed design — a new check, abstraction, helper or class-wide fix — is for a ticket: recommend `Accept: fix later, with a ticket`.
 

@@ -28,28 +28,8 @@ A change names which of the three facts it makes more true, with less for the de
 
 ```text
 version
-mandatory
 test_command
-no_tests
-ci
-max_rounds
-smoke_test
 headless_approval
-jobs_in_place
-pr_note
-protected_branches
-skip_branches
-docs
-doc_types
-proof.enabled
-proof.test_select
-proof.test_report
-proof.mutation_command
-proof.test_patterns
-proof.not_testable_patterns
-risk.security.paths
-risk.risky.paths
-reviewers.require.<agent>.paths
 ```
 
 ### Steps that stop for a person
@@ -84,10 +64,6 @@ Pin test command `<exloom_test_command disk>` for branch <branch>?
 Pin test command `<the command>` for branch <branch>?
 Finding <cite> on branch <branch>?
 Ship branch <branch> with no test proved to catch the change?
-Optional or mandatory here?
-Switch any of these on?
-Drop <the options it names> and convert?
-Drop <options>?
 ```
 
 ### Ways a guarantee is met
@@ -102,7 +78,5 @@ met	the review approved this code
 met	%s
 accepted	%s
 the pinned test command passed at ${sha:0:12}
-the tests run in CI (${ci})
-this repository runs no tests (no_tests in .exloom.yml)
 ${how}; a person accepted that no test is proved to catch the change
 ```
