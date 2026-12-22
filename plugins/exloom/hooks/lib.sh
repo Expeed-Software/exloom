@@ -621,7 +621,7 @@ exloom_review_tip() {
   [[ -z "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]] && { git rev-parse HEAD; return 0; }
   idx="$(mktemp)" || { git rev-parse HEAD; return 0; }
   if GIT_INDEX_FILE="$idx" git read-tree HEAD 2>/dev/null \
-     && GIT_INDEX_FILE="$idx" git add -A -- ':/.claude/reviews' 2>/dev/null \
+     && GIT_INDEX_FILE="$idx" git add -A -- ':/.claude/reviews' ':(top,exclude,glob).claude/reviews/**/*.pending' 2>/dev/null \
      && tree="$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null)" \
      && tip="$(GIT_AUTHOR_NAME=exloom GIT_AUTHOR_EMAIL=exloom@localhost GIT_COMMITTER_NAME=exloom GIT_COMMITTER_EMAIL=exloom@localhost \
                git -c commit.gpgsign=false commit-tree "$tree" -p HEAD -m "exloom: uncommitted review evidence" 2>/dev/null)"; then
@@ -647,7 +647,7 @@ exloom_receipt_mirror() {   # <branch>
   id="$(exloom_branch_identity "refs/heads/$1" 2>/dev/null)"; [[ -n "$id" ]] || return 1
   printf '%s/exloom/%s/%s.verdicts' "$g" "$id" "$1"
 }
-_exloom_rewritable_receipt() { case "$1" in smoke.out|tests.out|*/smoke.out|*/tests.out) return 0 ;; esac; return 1; }
+_exloom_rewritable_receipt() { case "$1" in smoke.out|tests.out|*/smoke.out|*/tests.out|*.pending) return 0 ;; esac; return 1; }   # a .pending file is an open question, never evidence
 _exloom_is_prefix() {   # <a> <b>: a is a prefix of b, line-end CRs ignored
   local x y n r; x="$(mktemp)" && y="$(mktemp)" || return 1
   awk '{sub(/\r$/,"")}1' < "$1" > "$x" 2>/dev/null; awk '{sub(/\r$/,"")}1' < "$2" > "$y" 2>/dev/null
@@ -785,10 +785,11 @@ _exloom_last_verdict() {   # <checklist> <tip> <agent>
 }
 
 exloom_gradle_cached() {   # <command>: a plain Gradle 7.6+ run of test tasks reuses compiled classes; --rerun makes every test task still run
-  local c="$1" a t skip=0 out maj min tasks=0
-  [[ "$c" =~ ^(\./)?gradlew[[:space:]] && "$c" != *[\;\&\|\`\$\<\>\(\)]* && "$c" != *rerun* && "$c" != *build-cache* ]] || { printf '%s' "$c"; return 0; }
+  local c a t skip=0 out maj min tasks=0
+  c="$(printf ' %s ' "$1" | sed 's/ --rerun-tasks / /g; s/^ *//; s/ *$//')"   # every test task reruns anyway, so it only adds recompiling
+  [[ "$c" =~ ^(\./)?gradlew[[:space:]] && "$c" != *[\;\&\|\`\$\<\>\(\)]* && "$c" != *rerun* && "$c" != *build-cache* ]] || { printf '%s' "$1"; return 0; }
   read -r maj min <<< "$(sed -n 's/.*gradle-\([0-9]*\)\.\([0-9]*\).*/\1 \2/p' gradle/wrapper/gradle-wrapper.properties 2>/dev/null | head -1)"
-  [[ "$maj" =~ ^[0-9]+$ && "$min" =~ ^[0-9]+$ ]] && (( maj > 7 || (maj == 7 && min >= 6) )) || { printf '%s' "$c"; return 0; }
+  [[ "$maj" =~ ^[0-9]+$ && "$min" =~ ^[0-9]+$ ]] && (( maj > 7 || (maj == 7 && min >= 6) )) || { printf '%s' "$1"; return 0; }
   read -ra a <<< "$c"; out="${a[0]}"
   for t in "${a[@]:1}"; do
     out="$out $t"
@@ -796,10 +797,10 @@ exloom_gradle_cached() {   # <command>: a plain Gradle 7.6+ run of test tasks re
     case "$t" in
       --tests|-x|--exclude-task|-p|--project-dir) skip=1 ;;
       -*) ;;
-      *) [[ "$t" =~ (^|:)[A-Za-z]*[tT]est$ ]] || { printf '%s' "$c"; return 0; }; out="$out --rerun"; tasks=1 ;;
+      *) [[ "$t" =~ (^|:)[A-Za-z]*[tT]est$ ]] || { printf '%s' "$1"; return 0; }; out="$out --rerun"; tasks=1 ;;
     esac
   done
-  if (( tasks )); then printf '%s --build-cache' "$out"; else printf '%s' "$c"; fi
+  if (( tasks )); then printf '%s --build-cache' "$out"; else printf '%s' "$1"; fi
 }
 
 exloom_review_parts() {   # <base> <tip>: one part per line, paths tab-separated, each under 2000 changed lines; nothing when one part holds them
@@ -1069,8 +1070,8 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
   if ! printf '%s\n' "$g" | grep -q $'^G3\tnot met\t.*\ttests$' && exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then _EXLOOM_STEP=smoke; return 0; fi
   printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { _EXLOOM_STEP=push; return 0; }
   step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4=="tests"{print $4; exit}')"
-  [[ "$step" == tests ]] && printf '%s\n' "$g" | grep -qE $'^G2\tnot met\t.*\treview$' \
-    && [[ "$(_exloom_last_verdict "$cl" "$tip" l1-reviewer)" == REJECTED* ]] && step=review   # a fix is verified before the full suite runs again
+  [[ "$step" == tests ]] && r="$(printf '%s\n' "$g" | awk -F'\t' '$1=="G2" && $2=="not met" && $4 ~ /^(review|fix)$/{print $4}')" \
+    && [[ -n "$r" ]] && step="$r"   # the full suite runs alongside a full review, and once more after the fixes are approved
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4 !~ /^(accept|leftover|test-command|spec-approval)/{print $4; exit}')"   # work before questions
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met"{print $4; exit}')"
   _EXLOOM_STEP="${step:-blocked}"
