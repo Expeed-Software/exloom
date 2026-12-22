@@ -9,8 +9,8 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 _XLDIR="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_XLDIR" == "${BASH_SOURCE[0]}" ]] && _XLDIR=.
 # shellcheck source=/dev/null
 . "$_XLDIR/lib.sh"
-exloom_gate_active || exit 0
-GATE="ON — git push is blocked until a person approved the spec, the final code is reviewed, and the tests pass"
+exloom_gate_active_anywhere || exit 0
+GATE="on for every branch with a committed exloom checklist — git push is blocked until a person approved the spec, the final code is reviewed, and the tests pass"
 
 read -r -d '' MSG <<EOF || true
 exloom is installed in this session: guided team development, from idea to a

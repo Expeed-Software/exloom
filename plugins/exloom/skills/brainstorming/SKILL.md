@@ -1,6 +1,6 @@
 ---
 name: brainstorming
-description: Use when the user asks for a new feature, or when what to build is unclear or disputed. Not for bug fixes, refactors, review findings or changes whose requirements are already stated. Explores intent, requirements and design before implementation. Brownfield-aware.
+description: Use when the user asks for a new feature, even one whose requirement is written out, or when what to build is unclear or disputed. Not for bug fixes, refactors or review findings. Explores intent, requirements and design before implementation. Brownfield-aware.
 ---
 
 # Brainstorming
@@ -26,13 +26,14 @@ When `**Spec:**` names a spec exloom did not write and `exloom_spec_criteria` ca
 
 1. **Read first.** CLAUDE.md, the README, recent commits, similar features and the test patterns. Never ask what the code already answers.
 2. **Find the problem under the solution.** "I need a caching layer" may be a slow query. Who has the problem, how do they solve it today, what happens if we do not build this?
-3. **Ask one question at a time**, most important first, multiple choice where possible. Ask about constraints, not preferences. Stop when you can predict the answer.
+3. **Find every gap, then ask before writing.** Go through each of: scope (in and out), what the user sees and does, data, errors, who may do what, other systems, limits. A gap is a point where two readings a careful developer could take give different acceptance criteria. Close one without asking only from the request's own words, or from the code for behaviour that stays as it is: an existing contract, error format, library rule or data shape, read in the code now, not recalled. New behaviour, scope, permissions and how it looks are the person's, however sure you are. Ask with AskUserQuestion, the gaps that change the most first, at most five: a narrow choice with options and your recommendation first, a why or a scope question open. Log each in the spec under `## Clarifications` as `Q<n>: <question> → <answer>`.
 4. **Offer two or three approaches**, your recommendation first, each grounded in this codebase. No strawmen. If the user disagrees, they decide; note both views in the spec.
 5. **Present the design in sections** and pause after each: overview, components (every endpoint, table and behaviour; which files change is the plan's), data flow, error handling, edge cases, non-goals. Get the overview approved first. A new screen or a significant layout change needs an approved static mock before the spec: [ui-mock.md](ui-mock.md).
 6. **Write the spec.** Copy `templates/spec-template.md` to where the repo keeps specs, else `docs/exloom/specs/F-<nnn>-<slug>.md`, with `<nnn>` one past the highest there. Write for someone who was not in the session, citing code by path; which files change is the plan's job.
    - Each requirement (`R-<n> · <type>`) is one behaviour in an EARS shape, with at least one acceptance criterion (`AC-<n> · <level>`) as Given/When/Then. "Works correctly" is not a requirement. A criterion the code already meets, kept so the change cannot break it, is `AC-<n> · <level> · existing`: the proof counts it as kept, not proved.
    - Say what the system does, never how it is built: `SHALL persist the job so it survives a restart`, not `SHALL store the job in Postgres`.
    - Anything touching money, permissions or data loss needs an `unwanted` requirement: `IF <bad thing> THEN THE SYSTEM SHALL <response>`.
+   - Each requirement ends with where it came from: `[request]`, `[code]`, `[Q<n>]`, or `[assumed]` when nobody settled it. Each `[assumed]` one is listed alone at the approval.
    - Refs such as `F-012/R-3/AC-2` are permanent once the spec is approved. Changing what one means creates a new one and marks the old `superseded`.
 7. **Lint it** and fix the errors. Warnings are heuristics: judge them.
 

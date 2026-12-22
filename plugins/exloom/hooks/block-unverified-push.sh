@@ -226,7 +226,6 @@ Run /exloom-setup: it moves them into .exloom.yml."
   fi
   exloom_gate_active "$br" || continue
   exloom_is_protected_branch "$br" && continue
-  exloom_is_skip_branch "$br" && continue
 
   if [[ "$br" == "$CURRENT_BRANCH" ]]; then
     UNCOMMITTED="$(git status --porcelain -- ".claude/reviews/${br}.*" 2>/dev/null)"

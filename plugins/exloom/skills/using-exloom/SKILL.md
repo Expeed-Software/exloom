@@ -39,4 +39,4 @@ Call yourself when needed: `exloom:starting-a-project` (a new project, before an
 
 ## Is the gate on here?
 
-Where the branch's checklist is committed, or everywhere if `.exloom.yml` says `mandatory: true`. **Never set that yourself**: it gates everyone. `/exloom-setup` offers it and the user decides.
+Where the branch's checklist is committed. `/exloom` asks once per branch whether to use it.
