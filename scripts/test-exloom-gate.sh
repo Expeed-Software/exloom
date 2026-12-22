@@ -241,8 +241,7 @@ g2chk() {   # g2chk <checklist> <unused> <tip> [...]: 0 when the review guarante
 gatechk() { exloom_gate "$1" "$2" "${4:-check}"; }   # gatechk <checklist> <tip> <unused> <action>
 PRVS="$(cd "$(dirname "$LIB_ABS")/../scripts" && pwd)/prove-change-is-tested.sh"
 istest() {   # istest <path> -> test|source, using the script's own function
-  bash -c '. "$2"; set -u; '"$(sed -n '/^is_test() {/,/^}/p' "$PRVS")"'
-    is_test "$1" && echo test || echo source' _ "$1" "$LIB_ABS"
+  bash -c '. "$2"; set -u; exloom_is_test_path "$1" && echo test || echo source' _ "$1" "$LIB_ABS"
 }
 
 deny() { printf '%s' "$1" | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1; echo $?; }
@@ -443,10 +442,10 @@ git add -A; git commit -qm dedent
 ok "python de-indent moves a call out of a branch -> behavioural" \
    "$(exloom_diff_is_behavioural "$CB3" HEAD && echo yes || echo no)" "yes"
 
-printf 'security:\n  auth:\n    required: true\n' > src/cfg.yaml
+printf 'cache:\n  store:\n    required: true\n' > src/cfg.yaml
 git add -A; git commit -qm ybase
 CB4="$(git rev-parse HEAD)"
-printf 'security:\n  auth:\nrequired: true\n' > src/cfg.yaml
+printf 'cache:\n  store:\nrequired: true\n' > src/cfg.yaml
 git add -A; git commit -qm renest
 ok "yaml re-nest lifts a key out of its parent -> behavioural" \
    "$(exloom_diff_is_behavioural "$CB4" HEAD && echo yes || echo no)" "yes"
@@ -868,7 +867,7 @@ ok "a report from a PASSING run has no opinion" "$(cls "$RP/j-ok.xml" 0)" "unkno
 
 section "proof: the tests a run executes are the ones the diff touches"
 
-SELF="$(sed -n '/^is_test() {/,/^}/p' "$PRVS"; sed -n '/^_selected_tests() {/,/^}/p' "$PRVS")"
+SELF="$(sed -n '/^exloom_is_test_path() {/,/^}/p' "$LIB_ABS"; sed -n '/^_selected_tests() {/,/^}/p' "$PRVS")"
 sel() {   # sel <side> -> the selected paths for base or head
   bash -c 'set -u; '"$SELF"'
     _selected_tests "$1"' _ "$1"
@@ -1029,6 +1028,10 @@ ok "...nor the security auditor" \
 ok "...nor the spec reviewer" \
    "$(wt exloom:spec-reviewer 'git worktree add /tmp/spec HEAD')" "2"
 
+ok "a reader may not install packages or run the build or the tests" "$(for c in 'npm ci' 'cd x && npm ci --no-audit' 'CI=true npx jest --ci' './gradlew test' 'yarn' 'pytest -q' 'dotnet test a.sln' 'go test ./...'; do wt exloom:l1-reviewer "$c"; done | tr -d '\n')$(wt exloom:planner 'npm install')" "222222222"
+ok "...but may read them, and run a scanner" "$(for c in 'cat jest.config.js' 'grep -n jest package.json' 'npm audit --json' 'git log --oneline'; do wt exloom:security-auditor "$c"; done | tr -d '\n')" "0000"
+ok "the builder may run the tests" "$(wt exloom:builder 'npx jest tests/a.test.ts')" "0"
+ok "...but not in the background" "$(python3 -c "import json; print(json.dumps({'hook_event_name':'PreToolUse','tool_name':'Bash','agent_type':'exloom:fixer','tool_input':{'command':'npx jest','run_in_background':True}}))" | bash "$GRS" >/dev/null 2>&1; echo $?)" "2"
 ok "the fixer may"            "$(wt exloom:fixer 'git worktree add /tmp/fix HEAD')" "0"
 ok "the session itself may"   "$(wt - 'git worktree add /tmp/mine HEAD')" "0"
 ok "a reviewer may still read a diff" \
@@ -1055,26 +1058,7 @@ print(json.dumps({'session_id':'s','hook_event_name':'PreToolUse','tool_name':'B
  'agent_id':'a1','agent_type':'exloom:l1-reviewer',
  'tool_input':{'command':'git worktree add /tmp/x HEAD'}}))" | bash "$GRS" 2>&1 | grep -c 'git show')" "1"
 
-# A sed-based JSON read is not a parser: it stops at the first quote, so an
-# escaped quote truncates the command and the rest escapes inspection. With no
-# parser the decision is made on the raw payload instead, which errs towards
-# refusing.
-RAWF="$(sed -n '/^_raw_names_reviewer() {/,/^}/p' "$HOOKS_ABS/guard-reviewer-shell.sh"; \
-        sed -n '/^_raw_adds_worktree() {/,/^}/p' "$HOOKS_ABS/guard-reviewer-shell.sh")"
-raw() {   # raw <payload-json> -> refuse|allow
-  bash -c 'set -u; HOOK_INPUT="$1"; '"$RAWF"'
-    _raw_names_reviewer && _raw_adds_worktree && echo refuse || echo allow' _ "$1"
-}
-ESCAPED='{"hook_event_name":"PreToolUse","tool_name":"Bash","agent_type":"exloom:l1-reviewer","tool_input":{"command":"git -C \"a\\\"b\" worktree add /tmp/wt"}}'
-ok "an escaped quote cannot hide a worktree add" "$(raw "$ESCAPED")" "refuse"
-ok "a reviewer reading a diff is still allowed" \
-   "$(raw '{"agent_type":"exloom:l1-reviewer","tool_input":{"command":"git diff a..b"}}')" "allow"
-ok "a worktree add by the session is allowed" \
-   "$(raw '{"tool_input":{"command":"git worktree add /tmp/x"}}')" "allow"
-ok "the fixer is allowed" \
-   "$(raw '{"agent_type":"exloom:fixer","tool_input":{"command":"git worktree add /tmp/x"}}')" "allow"
-ok "a reviewer removing a worktree is allowed" \
-   "$(raw '{"agent_type":"exloom:security-auditor","tool_input":{"command":"git worktree remove /tmp/x"}}')" "allow"
+ok "an escaped quote cannot hide a worktree add" "$(wt exloom:l1-reviewer 'git -C "a\"b" worktree add /tmp/wt')" "2"
 
 
 section "reviewers have no file-editing tools"
@@ -1387,7 +1371,7 @@ GOT="$(cat "$XLM" "$SUP" | grep -oE '``[^`]+`[^`]+`[^`]*``|`[^`]*\?`|"[^"]*\?"' 
 ok "every question is listed"                  "$(unlisted "$GOT" "Questions")" ""
 GOT="$(grep -oE "printf '(met|accepted)\\\\t[^\\\\']*|how=\"[^\"]+\"" "$HOOKS_ABS/lib.sh" | sed -E "s/^printf '(met|accepted)\\\\t/\1\t/; s/^how=\"(.*)\"$/\1/")"
 ok "every way a guarantee is met is listed"    "$(unlisted "$GOT" "Ways a guarantee is met")" ""
-ok "...and the lists are not empty"            "$(plist "Settings" | grep -c .)$(plist "Questions" | grep -c . | sed 's/^0$/x/')" "312"
+ok "...and the lists are not empty"            "$(plist "Settings" | grep -c .)$(plist "Questions" | grep -c . | sed 's/^0$/x/')" "313"
 
 
 section "the docs describe the plugin that actually ships"
@@ -3815,6 +3799,15 @@ ok "...while answers that only grow are not" "$(_exloom_receipts_rewound "$RWC" 
 git checkout -q main; git merge -q --no-ff feat/rw -m m >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/rw main
 ok "a reused branch name does not inherit the answers merged from the old one" "$(exloom_work_type "$RWC" HEAD 1)" "new feature"
+
+section "exloom does not grow: no more words of instructions and no more lines of code than at the last release"
+RR="$(git -C "$HOOKS_ABS" rev-parse --show-toplevel)"; RT="$(git -C "$RR" describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null)"
+INS='^plugins/exloom/(skills/.*|agents/[^/]*|shared/[^/]*)\.md$'; CODE='^plugins/exloom/(hooks/[^/]*\.sh|scripts/[^/]*\.(sh|gradle)|workflows/[^/]*\.js)$'
+grow_now() { git -C "$RR" ls-files -co --exclude-standard | grep -E "$1" | (cd "$RR" && xargs cat) | wc "-$2" | tr -d ' '; }
+grow_then() { git -C "$RR" ls-tree -r --name-only "$RT" | grep -E "$1" | while IFS= read -r f; do git -C "$RR" show "$RT:$f"; done | wc "-$2" | tr -d ' '; }
+ok "the last release is there to compare with" "$([[ -n "$RT" ]] && echo yes)" "yes"
+ok "no more words of instructions than at $RT (only the repository owner raises this)" "$(a="$(grow_now "$INS" w)"; b="$(grow_then "$INS" w)"; (( a <= b )) && echo ok || echo "$a > $b")" "ok"
+ok "no more lines of code than at $RT (only the repository owner raises this)" "$(a="$(grow_now "$CODE" l)"; b="$(grow_then "$CODE" l)"; (( a <= b )) && echo ok || echo "$a > $b")" "ok"
 
 echo
 echo "PASS=$PASS FAIL=$FAIL"

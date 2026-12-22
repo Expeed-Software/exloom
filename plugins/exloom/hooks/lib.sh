@@ -733,28 +733,49 @@ _exloom_settings_changed() {   # <base> <tip>: an option differs; a first test c
   [[ "$a" == *$'\n'"test_command	"* || "$a" == "test_command	"* ]] || b="$(printf '%s\n' "$b" | grep -v '^test_command	')"
   [[ "$a" != "$b" ]]
 }
-exloom_risk() {   # <tip> [from]: the risk of the branch, or of what changed since <from>
-  local tip="$1" base files n level=normal why=""
+exloom_is_test_path() {   # <path>: a test or its setup; a production source root never is
+  case "$1" in */src/main/*|*/main/java/*|*/main/kotlin/*|*/main/scala/*|*/main/resources/*|*/app/src/main/*) return 1 ;; esac
+  case "$1" in
+    */test/*|*/tests/*|*/spec/*|*/__tests__/*|test/*|tests/*|spec/*|integration_test/*|*/integration_test/*|e2e/*|*/e2e/*) return 0 ;;
+    *Test.java|*Tests.java|*IT.java|*Spec.groovy|*_test.go|*_test.py|test_*.py|*Test.cs|*Tests.cs|*.*Tests/*|*.Test/*) return 0 ;;
+    *.test.ts|*.test.js|*.test.tsx|*.spec.ts|*.spec.js|*.spec.tsx|test-*.sh|*/test-*.sh|*.bats|*_test.dart) return 0 ;;
+    playwright.config.*|*/playwright.config.*|jest.config.*|*/jest.config.*|vitest.config.*|*/vitest.config.*) return 0 ;;
+  esac
+  return 1
+}
+_exloom_task_risk() {   # stdin: a spec or change note. Its requirements, else its whole text, decide
+  local t req
+  t="$(tr -d '\r')"; req="$(printf '%s\n' "$t" | awk '/^R-[0-9]+/ { h=1; print; next } /^[[:space:]]*$/ { h=0 } h')"
+  [[ -n "$req" ]] || req="$t"
+  if printf '%s\n' "$req" | tr '[:upper:]' '[:lower:]' | grep -Eq "$_EXLOOM_SEC_RE"; then printf 'risky security'
+  elif printf '%s\n' "$req" | grep -Eq '^R-[0-9]+[[:space:]]*·[[:space:]]*unwanted|^[[:space:]]*IF '; then printf risky
+  else printf normal; fi
+}
+exloom_prove_recommended() { [[ "$(_exloom_task_risk < "$1" 2>/dev/null)" == risky* ]] && printf 'Prove it' || printf 'Skip it'; }   # <spec>
+exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alone are normal; else its task decides, or with none its changed lines
+  local tip="$1" base files code cl spec t level=normal why=""
   base="${2:-$(exloom_fork_point "$tip" 2>/dev/null)}"; [[ -n "$base" ]] || return 1
-  files="$(git diff --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
+  files="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   _exloom_settings_changed "$base" "$tip" || files="$(printf '%s\n' "$files" | grep -vxF '.exloom.yml')"
-  printf '%s\n' "$files" | grep -v '^\.claude/' | grep -qviE '^$|\.md$|(^|/)README(\.(md|txt|rst|adoc))?$|^docs/.*\.(mmd|txt|adoc|rst|png|jpe?g|svg|pdf|drawio)$' \
-    || printf '%s\n' "$files" | grep -q '^\.claude/' || { _EXLOOM_RISK_REASONS=""; printf normal; return 0; }
-  _hit() { printf '%s\n' "$files" | grep -Eim1 -- "$1"; }
+  code="$({ printf '%s\n' "$files" | grep '^\.claude/'
+    printf '%s\n' "$files" | grep -v '^\.claude/' | grep -viE '^$|\.md$|(^|/)README(\.(md|txt|rst|adoc))?$|^docs/.*\.(mmd|txt|adoc|rst|png|jpe?g|svg|pdf|drawio)$' \
+      | while IFS= read -r f; do exloom_is_test_path "$f" || printf '%s\n' "$f"; done; } | grep .)"
+  [[ -n "$code" ]] || { _EXLOOM_RISK_REASONS=""; printf normal; return 0; }
   _sec() { level="risky security"; why="${why:+$why; }$1"; }
   _risky() { [[ "$level" == normal ]] && level=risky; why="${why:+$why; }$1"; }
-  printf '%s\n' "$files" | sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' -e 's/\([A-Z]\)\([A-Z][a-z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]' | grep -Eq "$_EXLOOM_SEC_RE" \
-    && _sec "auth, tenancy, secrets or crypto"
-  [[ -n "$(_hit '(^|/)(migrations?|liquibase|flyway|changesets?)(/|$)|db/changelog')" ]] && _sec "data migration"
-  [[ -n "$(_hit '(^|/)\.claude/exloom-|^\.exloom\.yml$')" ]] && _sec "changes exloom's own settings"
-  [[ -n "$(_hit '(^|/)(deployment|deploy|k8s|kubernetes|helm|docker)(/|$)|docker-compose|Dockerfile')" ]] && _risky "deployment surface"
-  [[ -n "$(_hit 'controller|(^|/)routes?[/.]|(^|/)api[/.]|endpoint|resolver')" ]] && _risky "API or route surface"
-  if [[ "$level" == normal ]]; then
-    n="$(printf '%s\n' "$files" | awk '$0 != "" && $0 != ".gitignore" && !($0 ~ /\.md$/ && $0 !~ /^\.claude\//)' | grep -c . || true)"
-    [[ "${n:-0}" -ge 5 ]] && _risky "${n} files changed"
-  fi
-  if [[ "$level" != *security* && -n "$files" ]] && exloom_security_surface "$base" "$tip"; then
-    level="risky security"; why="${why:+$why; }a dependency manifest or a deserialization entry point"
+  printf '%s\n' "$code" | grep -Eqi '(^|/)(migrations?|liquibase|flyway|changesets?)(/|$)|db/changelog' && _sec "data migration"
+  printf '%s\n' "$code" | grep -Eq '(^|/)\.claude/exloom-|^\.exloom\.yml$' && _sec "changes exloom's own settings"
+  exloom_security_surface "$base" "$tip" && _sec "a dependency manifest or a deserialization entry point"
+  cl="$(git diff --no-ext-diff --name-only --diff-filter=A "$(exloom_fork_point "$tip" 2>/dev/null)" "$tip" -- '.claude/reviews/*.md' 2>/dev/null | head -1)"
+  spec="$([[ -n "$cl" ]] && _exloom_show "$tip" "$cl" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
+  if [[ -n "$spec" && "$spec" != none ]] && t="$(_exloom_show "$tip" "$spec")" && [[ -n "$t" ]]; then
+    case "$(printf '%s\n' "$t" | _exloom_task_risk)" in
+      "risky security") _sec "the task is about auth, secrets, permissions or crypto" ;;
+      risky) _risky "the task guards against a harmful outcome" ;;
+    esac
+  else
+    printf '%s\n' "$code" | while IFS= read -r f; do git diff --no-ext-diff --no-textconv -U0 "$base" "$tip" -- "$f" 2>/dev/null; done | grep -E '^@@|^[+-][^+-]' \
+      | sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]' | grep -Eq "$_EXLOOM_SEC_RE" && _sec "the changed code touches auth, secrets or crypto"
   fi
   _EXLOOM_RISK_REASONS="$why"
   printf '%s' "$level"
@@ -944,7 +965,9 @@ _exloom_g3() {   # <checklist> <tip>
       printf 'not met\t%s with %s there, which is not in git and no person has left out\t%s\n' "$how" "${p%%:*}" "$([[ "$(exloom_path_print "${p%%:*}" 2>/dev/null)" == "${p#*:}" ]] && echo leftover || echo tests)"; return 1
     done
   fi
-  if [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* ]]; then
+  if [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* && "$(_exloom_person_choice "$1" prove "$2" 0)" == "Skip it" ]]; then
+    accepted=1; how="${how}; a person accepted that no test is proved to catch the change"
+  elif [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* ]]; then
     line="$(_exloom_proof_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
     res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
     [[ -n "$sha" && "$line" == *"\"base\":\"$(exloom_fork_point "$2" 2>/dev/null)\""* ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this risky change has no proof run on this code\tproof\n' "$how"; return 1; }
@@ -1301,7 +1324,7 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
       line="$(_exloom_show "$tip" "$v/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
       [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed -E 's/ *$//; s/(authorization[=: ]+)[^ ]+( +[^ "'"'"']+)?/\1***/Ig; s/(^| )-u[= ]*[^ ]+/\1-u ***/g; s/(^| )--user[= ]+[^ ]+/\1--user ***/g; s/(token|key|secret|passw[a-z]*|auth[a-z]*|bearer)([=: ]+)[^ ]+/\1\2***/Ig; s#://[^/@ ]*@#://***@#g')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
       look="$( exloom_smoke_wanted "$cl" "$tip" || printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
-        [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$(_exloom_by "$log" "\"key\":\"unproved\",\"answer\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\"" | sed 's/ on .*//')"
+        [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$( { _exloom_by "$log" "\"key\":\"unproved\",\"answer\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\""; _exloom_by "$log" '"key":"prove","answer":"Skip it"'; } | head -1 | sed 's/ on .*//')"
         for ag in $(exloom_required_reviewers "$tip"); do _exloom_standing_findings "$cl" "$tip" "$ag" | awk -F'\t' '$6==1'; done | while IFS=$'\t' read -r ag f fp _ why _; do
           printf -- '- **Accepted by a person:** `%s`: %s (%s). %s\n' "$f" "$why" "$ag" "$(printf '%s\n' "$log" | grep -F "\"finding\":\"$fp\"" | tail -1 | sed -n 's/.*"answer":"ticket".*"by":"\([^"]*\)".*/\1 chose to fix it later, with a ticket./p; s/.*"answer":"accept".*"by":"\([^"]*\)".*/\1 chose "not a real problem"./p')"
         done
