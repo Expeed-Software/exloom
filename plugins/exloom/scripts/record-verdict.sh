@@ -247,7 +247,7 @@ fi
 
 EXTRA=""
 [[ -n "$FROM" ]] && EXTRA=",\"range\":\"${FROM}..${HEAD_SHA}\""
-[[ -n "$TASK" ]] && EXTRA="${EXTRA},\"task\":\"${TASK}\""
+[[ -n "$TASK" ]] && EXTRA="${EXTRA},\"task\":\"${TASK}\",\"plan\":\"$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' ".claude/reviews/${BRANCH}.md" 2>/dev/null | head -1 | tr -cd 'A-Za-z0-9_./-')\""
 [[ -n "$PART" ]] && EXTRA="${EXTRA},\"part\":\"${PART}\""
 
 # The same conclusion twice for the same commit is one fact.

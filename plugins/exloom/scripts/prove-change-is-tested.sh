@@ -807,11 +807,11 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
   while IFS= read -r sf; do
     git cat-file -e "$BASE:$sf" 2>/dev/null && [[ -f "$sf" ]] || continue
     git -C "$WT" checkout -q "$BASE" -- "$sf" 2>/dev/null || continue
-    find "$WT" \( -path '*/test-results/*' -o -path '*/surefire-reports/*' -o -name '.exloom-junit.xml' -o -name '.exloom-jest.json' -o -name 'exloom.trx' \) -type f -delete 2>/dev/null
+    git -C "$WT" ls-files -o -z 2>/dev/null | grep -zE '(^|/)(test-results|surefire-reports)/|(^|/)(\.exloom-junit\.xml|\.exloom-jest\.json|exloom\.trx)$' | (cd "$WT" && xargs -0 rm -f -- 2>/dev/null)
     ( cd "$WT" && eval "$CMD_HEAD" ) >"$WT/.pb-out" 2>&1; _prc=$?
     cp "$sf" "$WT/$sf"
     if [[ $_prc -ne 0 && $_prc -ne 126 && $_prc -ne 127 ]] && ! _build_failed "$WT/.pb-out" \
-       && [[ "$(_classify_run2 "$(_report_blob "$ADAPTER" "$WT/.pb-out")" "$_prc")" != error ]]; then
+       && [[ "$(_classify_run2 "$(_report_blob "$ADAPTER" "$WT/.pb-out")" "$_prc")" == proved ]]; then
       CRITERIA_RAN=""; _receipt PROVED put-back
       echo; echo "PROVED — with the old $sf put back and the rest of the change kept, your tests build and fail (exit $_prc)."
       echo "The tests notice that file's change."
