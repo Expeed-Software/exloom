@@ -60,7 +60,7 @@ _writes_remote_refs() {   # the command names remote-tracking refs and some part
     printf '%s' "$seg" | grep -Eq '^[[:space:]]*git[[:space:]]+(symbolic-ref[[:space:]]+((-q|--short)[[:space:]]+)*[^[:space:]-][^[:space:]]*|remote([[:space:]]+(-v|--verbose))?)[[:space:]]*$' && continue
     [[ "$seg" =~ ^[[:space:]]*git[[:space:]]+fetch([[:space:]]+([A-Za-z0-9_-]+))?[[:space:]]*$ ]] \
       && { [[ -z "${BASH_REMATCH[2]}" ]] || git remote 2>/dev/null | grep -qxF "${BASH_REMATCH[2]}"; } && continue
-    printf '%s' "$seg" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?(update-ref|symbolic-ref|push|fetch|pull|remote|pack-refs|config)([[:space:]]|$)|>>?[[:space:]]*[^[:space:]&]|(^|[^[:alnum:]_])(rm|mv|cp|ln|tee|truncate|touch|install|dd|cd|pushd)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*(refs[/\\]+remotes|packed-refs)' && return 0
+    printf '%s' "$seg" | grep -Eq 'git[[:space:]]+([^;&|]*[[:space:]])?(update-ref|symbolic-ref|push|fetch|pull|remote|pack-refs|config)([[:space:]]|$)|>>?[[:space:]]*[^[:space:]&]|(^|[^[:alnum:]_])(rm|mv|cp|ln|tee|truncate|touch|install|dd|cd|pushd)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*(refs[/\\]+remotes|packed-refs)|^[[:space:]]*(export[[:space:]]+)?GIT_[A-Z_]*=|^[[:space:]]*"?[$`]|git[[:space:]]+([^;&|]*[[:space:]])?"?[$`]|(^|[^[:alnum:]_])eval([^[:alnum:]_]|$)' && return 0
   done < <(printf '%s\n' "$c" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
   return 1
 }
