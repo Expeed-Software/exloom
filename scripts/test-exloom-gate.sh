@@ -1470,6 +1470,24 @@ ok "the hooks, scripts and run are no longer than they were" \
    "$([[ "$(cat "$HOOKS_ABS"/*.sh "$HOOKS_ABS"/../scripts/*.sh "$HOOKS_ABS"/../workflows/*.js | wc -l)" -le 4750 ]] && echo yes || echo no)" "yes"
 
 
+section "exloom has nothing PRINCIPLES.md does not list"
+
+PRL="$HOOKS_ABS/../PRINCIPLES.md"
+plist() { awk -v h="### $1" '$0==h{f=1;next} f&&/^```/{if(c++)exit;next} f&&c==1' "$PRL" | tr -d '\r' | sort -u; }
+unlisted() { comm -23 <(printf '%s\n' "$1" | tr -d '\r' | grep . | sort -u) <(plist "$2") | tr '\n' '|'; }
+CFG="$HOOKS_ABS/../scripts/config.sh"
+GOT="$(printf 'version\n'; sed -n 's/^\(SCALARS\|LISTS\)="\(.*\)"/\2/p' "$CFG" | tr ' ' '\n'; printf 'reviewers.require.<agent>.paths\n')"
+ok "every setting is listed"                   "$(unlisted "$GOT" "Settings")" ""
+GOT="$(sed -n "s/^const PERSON = \[\(.*\)\]/\1/p" "$HOOKS_ABS/../workflows/run.js" | tr -d "' " | tr ',' '\n')"
+ok "every step that stops for a person is listed" "$(unlisted "$GOT" "Steps that stop for a person")" ""
+ok "...and the run has no other stop for a person" "$(grep -c "stop('person'" "$HOOKS_ABS/../workflows/run.js")" "7"
+GOT="$(cat "$XLM" "$SUP" | grep -oE '``[^`]+`[^`]+`[^`]*``|`[^`]*\?`|"[^"]*\?"' | grep -vF 'rc=$?' | sed -E 's/^``(.*)``$/\1/; s/^`(.*)`$/\1/; s/^"(.*)"$/\1/')"
+ok "every question is listed"                  "$(unlisted "$GOT" "Questions")" ""
+GOT="$(grep -oE "printf '(met|accepted)\\\\t[^\\\\']*|how=\"[^\"]+\"" "$HOOKS_ABS/lib.sh" | sed -E "s/^printf '(met|accepted)\\\\t/\1\t/; s/^how=\"(.*)\"$/\1/")"
+ok "every way a guarantee is met is listed"    "$(unlisted "$GOT" "Ways a guarantee is met")" ""
+ok "...and the lists are not empty"            "$(plist "Settings" | grep -c .)$(plist "Questions" | grep -c . | sed 's/^0$/x/')" "2316"
+
+
 section "the docs describe the plugin that actually ships"
 
 # A reader's first impression is the inventory, and it was wrong for a whole
