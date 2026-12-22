@@ -311,7 +311,7 @@ _exloom_only_reference_docs() {   # stdin: changed paths; true when every one is
   while IFS= read -r f; do
     [[ -z "$f" ]] && continue
     [[ "$f" == docs/* ]] || return 1
-    case "${f,,}" in *.md|*.mmd|*.txt|*.adoc|*.rst|*.doc|*.docx|*.xls|*.xlsx|*.ppt|*.pptx|*.pdf|*.drawio|*.png|*.jpg|*.jpeg|*.svg) ;; *) return 1 ;; esac
+    case "${f,,}" in *.md|*.mmd|*.adoc|*.rst|*.doc|*.docx|*.xls|*.xlsx|*.ppt|*.pptx|*.pdf|*.drawio|*.png|*.jpg|*.jpeg|*.svg) ;; *) return 1 ;; esac
   done
 }
 

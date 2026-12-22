@@ -2891,7 +2891,7 @@ RDOK="$(git rev-parse HEAD)"
 mkdir -p src/docs/db; printf 'code\n' > src/docs/db/x.go; rdcommit nested
 ok "...but code under a nested docs/db path is still code" \
    "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
-for rdf in docs/api/openapi.yaml docs/db/seed.sql docs/architecture/run.sh; do
+for rdf in docs/api/openapi.yaml docs/db/seed.sql docs/architecture/run.sh docs/requirements.txt; do
   git reset -q --hard "$RDOK"; mkdir -p "$(dirname "$rdf")"; printf 'x: 1\n' > "$rdf"; rdcommit nonprose
   ok "a non-prose file in a doc folder still needs review: $rdf" \
      "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
