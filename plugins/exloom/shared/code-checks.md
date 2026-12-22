@@ -1,0 +1,13 @@
+# Code checks
+
+The builder writes code that passes every check below; L1 reviews the diff against the same checks. They apply to what the branch adds or changes, never to code it leaves alone. The examples are JVM and TypeScript: apply each check's equivalent in this repository's stack, and never hold one language's idiom against another's code.
+
+1. **Correctness.** Off-by-one, wrong operator, inverted boolean, shadowed variable. A dereference of a possibly-null value with no check before it. Type confusion (`Integer` vs `int`, `Instant` vs `LocalDateTime`). An exception swallowed without logging, or rethrown without its cause. Shared mutable state without synchronisation; `@Transactional` self-invocation.
+2. **Resource leaks.** Streams, clients and connections not closed. Subscriptions, listeners and sockets with no teardown. Executors never shut down.
+3. **Test quality.** No assertion. Asserting only that a mock was called. Happy path only, on code with obvious edge cases. Skipped tests with no issue link. A test that claims an integration contract (data persisted, message sent, threads racing) but mocks that boundary: would the assertion still pass if the stub returned something else? A unit test that mocks a collaborator to isolate one component is fine. A test reuses the suite's shared database, broker and application context instead of starting its own.
+4. **Consistency.** Code that diverges from its file's style, or hardcodes what its neighbours read from config. A comment or doc the change made untrue.
+5. **No duplication.** Reuse an existing helper before writing one. Extract shared code at its second copy, never for code used once.
+6. **One job per file and folder.** Each file created or grown keeps one job; past 700 lines it is split by job, not at a line count. A new file goes in the folder for its job; a folder past 15 files that do not belong together follows the project's grouping by feature or role. A long file with one job, and a large folder of migrations, generated code or one framework package, pass.
+7. **UI against an approved mock**, when the spec has a `UI mock: … — approved` line: the mock's main, empty, loading and error states with its labels and fields. Visual fidelity is not judged.
+8. **UI against the design system**, when `docs/design-system.md` exists and UI code changes: no raw colour, size, spacing or font where that document names a token, and no new component that duplicates a listed one. Values it has no token for pass.
+9. **The spec.** Every acceptance criterion is delivered, each with a test that would fail without it. The code follows the spec's `## Design`: the components it names, what it reuses, the data flow and the error handling, unless the plan says why it differs.

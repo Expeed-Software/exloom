@@ -2325,10 +2325,10 @@ ok "a finding at a deletion the fix made is in the fix range" \
 ok "PARTIALLY ADDRESSED counts as not addressed" \
    "$(grep "\"head\":\"${V3B}\"" "$V3V/l1-reviewer.findings.jsonl" | grep 'src/a.go:3' | grep -c '"scope":"IN-SCOPE"')" "1"
 
-section "the ledger: minor findings never enter the fix loop"
+section "advisory and old-code findings never enter the fix loop"
 
 subrepo ledger
-LC=".claude/reviews/feat/plan.md"; LV=".claude/reviews/feat/plan.verdicts"; LL=".claude/reviews/feat/plan.ledger.md"
+LC=".claude/reviews/feat/plan.md"; LV=".claude/reviews/feat/plan.verdicts"; LF="$LV/l1-reviewer.findings.jsonl"
 mkdir -p "$LV"; printf '# checklist\n\n## Rulings\n' > "$LC"
 printf 'a\nb\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 lfeed() {
@@ -2345,12 +2345,11 @@ MINOR_ONLY='VERDICT: REJECTED (1 items)
 - src/a.go:2 — PRE-EXISTING — an old unchecked return
 ROUND NEEDED AFTER FIX: NO'
 lfeed "$MINOR_ONLY"
-ok "a minor finding goes to the ledger" "$(grep -c 'src/a.go:1' "$LL" 2>/dev/null)" "1"
-ok "...and so does a pre-existing one" "$(grep -c 'src/a.go:2' "$LL" 2>/dev/null)" "1"
+ok "an advisory finding is recorded, not blocking" "$(grep 'src/a.go:1' "$LF" 2>/dev/null | grep -c '"severity":"LOW"')" "1"
+ok "...and so is a pre-existing one" "$(grep 'src/a.go:2' "$LF" 2>/dev/null | grep -c '"scope":"PRE-EXISTING"')" "1"
+ok "no ledger file is written" "$(ls .claude/reviews/feat/ | grep -c ledger)" "0"
 ok "a minor-only report does not ask for another round" \
    "$(tail -1 "$LV/l1-reviewer.json" | grep -c '"round_needed":"NO"')" "1"
-lfeed "$MINOR_ONLY"
-ok "the same report twice adds nothing to the ledger" "$(grep -c 'src/a.go:1' "$LL")" "1"
 git add -A >/dev/null 2>&1; git commit -qm receipts >/dev/null 2>&1
 ok "a minor-only REJECTED needs no ruling" \
    "$(g2chk "$LC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
@@ -3507,14 +3506,6 @@ bash "$RVF" --agent l1-reviewer --verdict REJECTED --head "$FRR" --round-needed 
 ok "every stated finding is recorded"        "$(grep -c '"cite":' "$FRD/l1-reviewer.findings.jsonl")" "3"
 ok "the severity is the one stated"          "$(grep -c '"severity":"HIGH"' "$FRD/l1-reviewer.findings.jsonl")" "1"
 ok "pre-existing scope is kept"              "$(grep -c '"scope":"PRE-EXISTING"' "$FRD/l1-reviewer.findings.jsonl")" "1"
-ok "a blocking finding stays out of the ledger" \
-   "$(cat .claude/reviews/feat/plan.ledger.md 2>/dev/null | grep -c 'src/f.go:3')" "0"
-ok "minor and pre-existing go to the ledger" \
-   "$(grep -c '^- \[ \]' .claude/reviews/feat/plan.ledger.md)" "2"
-
-# The same finding twice is one ledger entry, not two.
-bash "$RVF" --agent l1-reviewer --verdict REJECTED --head "$FRR" --round-needed YES --findings "$FF" >/dev/null 2>&1
-ok "the ledger does not repeat a finding"    "$(grep -c '^- \[ \]' .claude/reviews/feat/plan.ledger.md)" "2"
 
 # A finding with no cite is not a finding.
 printf 'HIGH\tIN-SCOPE\tnot-a-cite\tno line number here\n' > "$REG/bad.tsv"

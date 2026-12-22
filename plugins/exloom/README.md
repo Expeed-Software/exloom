@@ -226,7 +226,7 @@ Every loop is bounded:
 - **One whole-branch review, then at most three fix rounds.** A per-task review, when the person asks for one, gets two. After a fix the reviewer runs in verify mode; findings it marks `ADDRESSED` close on their own.
 - **Then the person decides.** Each finding still open is asked by click: fix again, accept as not a real problem, or accept to fix later with a ticket. The report shows the guarantee as accepted and names the finding.
 - **Re-review checks the fix, not the branch.** A verify pass reads its earlier findings and the fix range only.
-- **Minor, out-of-scope and pre-existing findings go to a ledger**, `<branch>.ledger.md`, and never start another round.
+- **A real problem in code the branch touched is Important and fixed in the run**, duplication and a weak test included. Advisory, out-of-scope and pre-existing findings are listed in the pull request note and never start another round.
 - **A separate fixer** makes the smallest fix at the cited line.
 - **Nothing after the review changes code.** Tests, and the proof and smoke test where switched on, run before it, and none of them commits anything.
 - **Merging main costs no review.** A merge of the base branch alone keeps the L1 approval and the test result.
