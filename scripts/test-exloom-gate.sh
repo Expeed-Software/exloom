@@ -1433,6 +1433,15 @@ ok "F-001/R-13/AC-1 ...the prove question among them" "$(grep -c 'Prove a test c
 ok "F-001/R-13/AC-1 ...and both documents give that number" "$INITQ $(grep -c '^## Up to six questions when a branch starts' "$HIW")$(grep -c 'asks up to six things' "$XR/skills/using-exloom/SKILL.md")" "6 11"
 SN="$(sed -nE 's/.*as `\/exloom-setup` step ([0-9]+) does.*/\1/p' "$XR/skills/exloom/SKILL.md" | head -1)"
 ok "F-001/R-13/AC-2 the /exloom-setup step the skill names pins the test command" "$(grep -c "^## $SN\. The test command" "$XR/skills/exloom-setup/SKILL.md")" "1"
+RCS="$XR/skills/review-complete/SKILL.md"; UXS="$XR/skills/using-exloom/SKILL.md"; HDS="$XR/skills/harden/SKILL.md"
+for d in "$RDM" "$HIW" "$RCS" "$UXS"; do
+  ok "F-001/R-14/AC-1 ${d#"$XR"/}: the others run alongside L1, and again when risky code changes" "$(grep -qiE 'alongside .?(L1|l1-reviewer)' "$d" && echo a)$(grep -qE 'again when a later commit changes( the)? risky code' "$d" && echo b)" "ab"
+  ok "F-001/R-14/AC-1 ${d#"$XR"/}: a HIGH pre-existing security finding is asked of the person" "$(grep -qE 'HIGH pre-existing finding of the security auditor is asked of the person' "$d" && echo yes)" "yes"
+done
+for d in "$RDM" "$HIW" "$HDS"; do
+  ok "F-001/R-14/AC-1 ${d#"$XR"/}: no spec reviewer on a branch that already has code" "$(grep -c 'does not run on a branch that already has code' "$d")" "1"
+done
+ok "F-001/R-14/AC-1 nothing says those reviewers wait for L1 or run only once" "$(grep -rlE "with L1's findings|after L1 passes|both run once|follow with its findings" "$RDM" "$HIW" "$XR/skills" "$XR/agents" | grep -c .)" "0"
 
 section "round-3 blockers: forgery, binding, writing ABOUT the guarded path"
 

@@ -22,7 +22,7 @@ How deep the review goes is not a question. The **risk** is derived from the dif
 | risky: changes an HTTP route or API endpoint; the task guards against a harmful outcome | the adversarial reviewer |
 | risky security: a dependency manifest or a deserialization entry point; data migration; changes exloom's own settings; changes how git shows files; the task is about auth, secrets, permissions or crypto; the changed code touches auth, secrets or crypto | the adversarial reviewer and the security auditor |
 
-If a quick fix turns out to matter, `/harden` recovers the spec from the diff and the person approves it.
+If a quick fix turns out to matter, `/harden` recovers the spec from the diff and the person approves it. The spec reviewer does not run on a branch that already has code.
 
 ## Which branches are checked
 
@@ -53,9 +53,9 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `build` | tasks remain | the run's `builder`, one task and one commit at a time; a hook marks the task done for that plan, so a replaced plan starts from its first task. The tests the task changed then run, and a failure goes back to the builder |
 | `tests` | the pinned test command has not passed on this code | a hook runs `scripts/record-tests.sh`; on a failure the builder fixes the cause, three times at most |
 | `smoke` | the person did not skip the smoke test, and it has not run on this code | `/smoke-test`, once the tests pass and before the review. A failure is fixed and tried again, three times at most; after that it is reported, not a stop |
-| `review` | a required reviewer has not covered this code | the run dispatches L1, then the others with L1's findings. Past 2000 changed lines L1 reads the branch in parts, in parallel, and its review counts only when every part has a verdict. Each returns its verdict and a hook records it. A proof that is owed runs at the same time |
+| `review` | a required reviewer has not covered this code | the run dispatches every required reviewer at once, the others alongside L1; they are asked again when a later commit changes risky code. Past 2000 changed lines L1 reads the branch in parts, in parallel, and its review counts only when every part has a verdict. Each returns its verdict and a hook records it. A proof that is owed runs at the same time |
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim; the tests the fix touched run, then the same reviewer in verify mode, before the full suite |
-| `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket |
+| `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket. A HIGH pre-existing finding of the security auditor is asked of the person here too |
 | `proof` | a risky change, or one where the person answered `Prove it`, has no proof run on this code | `scripts/prove-change-is-tested.sh` |
 | `accept-unproved` | a proof is owed and no test is proved to catch the change | one click: ship it anyway, or add a test |
 | `leftover` | the tests ran with an untracked file the builder called generated, and no person has left it out | one click per path, bound to its contents: leave it out of git, or commit or delete it |

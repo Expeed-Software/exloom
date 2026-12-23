@@ -21,7 +21,7 @@ Three guarantees, each read from a recorded event: a person approved the spec, t
 
 ## Review rounds
 
-The whole branch is reviewed once. After a REJECTED review, the fixer applies the smallest fix for what was cited and the same reviewer verifies it. After three fix rounds the person decides each open finding by click: fix again, or accept. A risky change adds the adversarial reviewer, and a security-sensitive one the security auditor; both run once, after L1.
+The whole branch is reviewed once. After a REJECTED review, the fixer applies the smallest fix for what was cited and the same reviewer verifies it. After three fix rounds the person decides each open finding by click: fix again, or accept. A risky change adds the adversarial reviewer, and a security-sensitive one the security auditor; both run alongside L1, and again when a later commit changes risky code. A HIGH pre-existing finding of the security auditor is asked of the person.
 
 ## Commands
 

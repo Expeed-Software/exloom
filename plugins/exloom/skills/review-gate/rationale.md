@@ -27,10 +27,7 @@ Sessions impose these on themselves, and each one multiplies rounds.
 
 **Every required reviewer must approve the same commit.** Only `l1-reviewer`
 must cover the commit you ship. Requiring simultaneity means N reviewers chase a
-target that moves every time one of them is answered — the probability that all
-N are satisfied at one commit falls off a cliff as N grows, and each fix resets
-the ones that were already happy. The decomposition is principled rather than a
-cost compromise: L1 is about the code as written, so it must see the final text;
+target that moves every time one of them is answered. L1 is about the code as written, so it must see the final text;
 adversarial and security are about design and integration, which a null-check
 fix does not change.
 
