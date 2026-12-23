@@ -191,6 +191,7 @@ _proj() {   # _proj <path>: the nearest folder above it with its own test setup;
 
 _narrow() {   # _narrow <paths…>: each test is run by the tool of its own folder; empty when one cannot be narrowed
   local p d c out="" n=0 sel
+  for p; do [[ "$p" =~ ^[A-Za-z0-9_./@+-]+$ && "$p" != -* ]] || return 0; done   # the folder is cut from the path and eval'd
   for d in $(for p; do _proj "$p"; echo; done | sort -u); do
     sel=(); for p; do [[ "$(_proj "$p")" == "$d" ]] && sel+=("${p#"$d"/}"); done
     c="$(cd "$d" && _narrow_cmd "$(_adapter_here)" "${sel[@]}")"; [[ -n "$c" ]] || return 0
