@@ -1,0 +1,7 @@
+remove-tests	5182a2ff28347cb0055a143ed67f285315b3c73d	462	600	G1 met, G2 met, G3 met · next: push
+sport-by-id	5182a2ff28347cb0055a143ed67f285315b3c73d	686	600	G1 met, G2 met, G3 accepted · next: push
+login-limit	3b836ef92ebb9fddf4874891b23e265979e6d1c4	1515	1800	G1 met, G2 met, G3 met · next: push
+squad-min	5182a2ff28347cb0055a143ed67f285315b3c73d	914	600	G1 met, G2 met, G3 met · next: push
+validator-cap	d7937e787df4aa17db57ec5e65b2640b84fe189b	466	600	G1 met, G2 met, G3 accepted · next: push
+policy-range	9910a890761e69bdc9c923326a9f7ca836eb4c76	97	1200	no status
+paging-400	484444b92fd5dd2f3f6b996a5468718bb4d50a7d	89	900	no status
