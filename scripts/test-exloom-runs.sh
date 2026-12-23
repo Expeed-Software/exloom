@@ -297,6 +297,8 @@ repo tquick; choose quick-fix Yes; printf '\n## Instructions\n\n- Lower the limi
 ok "a quick fix's request decides the risk as a spec would" "$(exloom_risk HEAD)" "risky security"
 code src/cfg/AbuseConfig.java 'private int loginFailureLimit = 5;'
 ok "code that changes a sign-in limit is risky security" "$(exloom_risk HEAD HEAD~1)" "risky security"
+git branch -q origin/develop HEAD; git branch -q origin/main HEAD 2>/dev/null
+ok "a local branch named like a remote one is never taken as the base" "$(exloom_fork_point HEAD 2>/dev/null)" "$(git merge-base HEAD refs/remotes/origin/main)"
 
 section "answers belong to the branch they were given on"
 repo ident; choose quick-fix Yes; code src/a.txt
