@@ -117,11 +117,7 @@ case "$TOOL" in
     SCAN_CMD="$(exloom_strip_heredocs "$CMD")"
     SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g")"
     SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E 's/(-m|--message=?)[[:space:]]*"[^"]*"//g')"
-    # Destroying the whole reviews tree names neither the verdicts directory nor
-    # the state file, so it needs its own arm. The verb must be in COMMAND
-    # position and the path must be named: a search whose pattern happens to be
-    # `rm` is read-only, and a bare-verb heuristic denies any command line that
-    # removes an unrelated file first.
+    # A command line that only reads, such as a search naming these files, is let through.
     if printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input|person[.]py' && ! _only_reads "$RAW_CMD"; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq 'record-tests[.]sh' \
