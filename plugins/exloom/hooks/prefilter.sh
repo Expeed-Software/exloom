@@ -4,7 +4,7 @@
 
 exloom_may_touch_receipts() {
   case "$1" in
-    *verdicts*|*exloom-tests*|*reviews*|*exloom-gate*|*clean*|*apply*|*record-verdict*|*person*|*record-tests*|*git*|*refs*|*workflows*|*wf_*|*agent-*) return 0 ;;
+    *verdicts*|*reviews*|*exloom-gate*|*clean*|*apply*|*record-verdict*|*person*|*record-tests*|*git*|*refs*|*workflows*|*wf_*|*agent-*) return 0 ;;
   esac
   return 1
 }

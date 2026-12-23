@@ -39,7 +39,7 @@ Find the command the project already runs, in this order, and note where it came
 | `package.json` whose tests use `node:test` | `mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit.xml` |
 | `go.mod` / `Cargo.toml` | `go test ./... -count=1` / `cargo test` |
 
-exloom reads a JUnit report to tie tests to criteria: Gradle and Maven write one; for the others keep the report option these forms carry, adding it to a command taken from CI, and with the user's agreement add `test-results/` to `.gitignore`. A job runs it in exloom's own checkout, which keeps what it installed, so install incrementally: for npm, `npm install --no-audit --no-fund && npm test`, not `npm ci`, which reinstalls every time.
+exloom reads a JUnit report to tie tests to criteria: Gradle and Maven write one; for the others keep the report option these forms carry, adding it to a command taken from CI, and with the user's agreement add `test-results/` to `.gitignore`. A job runs it in a fresh checkout with nothing installed, so it installs what it needs first, from the package manager's local cache: for npm, `npm ci --prefer-offline --no-audit --no-fund && npm test`.
 
 Before running anything, write the command and where it came from (for example `.github/workflows/pr.yml`, step `Test`), then ask with AskUserQuestion exactly ``Pin test command `<the command>` for branch <branch>?``, options `Yes` and `No`. On No, ask for the right one and ask again. Nothing runs before a Yes.
 
