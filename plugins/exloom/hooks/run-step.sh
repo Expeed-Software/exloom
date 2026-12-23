@@ -82,7 +82,7 @@ _next_json() {   # <tasks the run passed over>: the next step, as the run reads 
   proof=false; if [[ "$step" == review ]] && _exloom_proof_owed "$CL" "$tip"; then   # owed proof runs alongside the review
     ps="$(_exloom_proof_line "$CL" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"; [[ -n "$ps" ]] && _exloom_same_code "$ps" "$tip" || proof=true
   fi
-  printf '%s' "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds],\"suite\":$suite,\"proof\":$proof}"
+  printf '%s' "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"work_type\":\"$(exloom_work_type "$CL" "$tip" 0)\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds],\"suite\":$suite,\"proof\":$proof}"
 }
 
 case "$AT" in

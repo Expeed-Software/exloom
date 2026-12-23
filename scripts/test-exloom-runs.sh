@@ -739,6 +739,13 @@ verdict l1-reviewer APPROVED "$(printf 'HIGH\tADDRESSED\tsrc/a.txt:1\tbroken\n')
 ok "...and the full suite runs once the fix is approved" "$(next)" "tests"
 ok "the run tests what a fix touched, and nothing waits for the proof" "$(grep -c "taskTests(n, 'fix')" "$X/workflows/run.js")$(grep -c 'proving = prove().finally' "$X/workflows/run.js")" "11"
 
+repo wt1; choose work-type "Bug fix"
+ok "F-001/R-12/AC-1 the step says the work is a bug fix" "$(step exloom:step-next '{"step":"pending"}' | f work_type)" "bug fix"
+repo wt2; choose work-type "New feature"
+ok "F-001/R-12/AC-2 ...or a new feature" "$(step exloom:step-next '{"step":"pending"}' | f work_type)" "new feature"
+ok "F-001/R-12/AC-1 the builder's prompt names the skill and its three steps for a bug fix" "$(grep -c "work_type === 'bug fix'.*exloom:fixing-bugs.*reproduce.*failing test first.*commit the test and the fix together" "$X/workflows/run.js")" "1"
+ok "F-001/R-12/AC-2 ...and no other line of the run names it" "$(grep -c 'exloom:fixing-bugs' "$X/workflows/run.js")" "1"
+
 section "the design, the smoke choice and three fix rounds"
 repo ds1; mkdir -p docs; printf -- '---\nstatus: draft\n---\n\nR-1 · event: WHEN a runs THE SYSTEM SHALL b\n\nAC-1 · unit: Given a, when b, then c\n' > docs/s.md
 printf '# c\n**Spec:** docs/s.md\n**Plan:** none\n\n## Spec review\n\nnone\n' > $CL; commit; choose work-type "New feature"; commit
