@@ -229,7 +229,7 @@ exloom_fork_point() {   # exloom_fork_point <tip>
   local cand mb dist best="" best_dist="" best_cand="" existing recorded=""
 
   recorded="$(exloom_recorded_base "$tip")"
-  existing="$(git for-each-ref --format='%(refname:short)'                 refs/remotes/origin refs/heads 2>/dev/null)"
+  existing="$(git for-each-ref --format='%(refname)' refs/remotes/origin refs/heads 2>/dev/null | sed -e 's#^refs/remotes/##' -e 's#^refs/##')"   # local branches as heads/<name>: a local origin/x is not the remote one
 
   if [[ -n "$recorded" ]]; then
     case "
@@ -237,6 +237,8 @@ ${existing}
 " in
       *"
 ${recorded}
+"*|*"
+heads/${recorded}
 "*) ;;
       *) msg+="exloom: the checklist records base branch '${recorded}', which is not a ref here - deriving from the built-in candidates instead"$'\n'
          recorded="" ;;
@@ -248,7 +250,7 @@ ${recorded}
     elif [[ "$recorded" != origin/* ]] && printf '%s\n' "$existing" | grep -q '^origin/'; then
       msg+="exloom: the checklist records base branch '${recorded}'; with a remote, only an origin/ branch can be a base - deriving from the built-in candidates instead"$'\n'
       recorded=""
-    elif printf '%s\n' "$existing" | grep -qxE '(origin/)?(main|master|dev|develop|development|trunk)' \
+    elif printf '%s\n' "$existing" | grep -qxE '(origin/|heads/)?(main|master|dev|develop|development|trunk)' \
          && ! _EXLOOM_FP_NOREC=1 exloom_is_protected_branch "${recorded#origin/}"; then
       msg+="exloom: the checklist records base branch '${recorded}', which is not main, master, dev or develop - deriving from the built-in candidates instead"$'\n'
       recorded=""
@@ -262,12 +264,13 @@ ${recorded}
       cands="main master dev develop development trunk"
     fi
     for cand in $cands; do
+      local ref="refs/heads/$cand" seen="heads/$cand"; [[ "$cand" == origin/* ]] && ref="refs/remotes/$cand" seen="$cand"
       case "
 ${existing}
 " in *"
-${cand}
+${seen}
 "*) ;; *) continue ;; esac
-      mb="$(git merge-base "$tip" "$cand" 2>/dev/null)" || continue
+      mb="$(git merge-base "$tip" "$ref" 2>/dev/null)" || continue
       [[ -n "$mb" ]] || continue
       dist="$(git rev-list --count "${mb}..${tip}" 2>/dev/null)" || continue
       [[ "$dist" =~ ^[0-9]+$ ]] || continue
