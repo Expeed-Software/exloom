@@ -1,4 +1,4 @@
-import asyncio, json, os, subprocess, sys, tempfile, time
+import asyncio, glob, json, os, re, subprocess, sys, tempfile, time
 from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions
 from claude_agent_sdk.types import PermissionResultAllow
 
@@ -46,15 +46,24 @@ async def main():
     opts = ClaudeAgentOptions(cwd=cwd, cli_path=cli, plugins=[{"type": "local", "path": plugin}],
         setting_sources=["user", "project", "local"], env={k: "" for k in os.environ if k.startswith("GIT_")}, permission_mode="bypassPermissions", settings=json.dumps({"enabledPlugins": {"exloom@exloom": False}, "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo export CLAUDE_CODE_ENTRYPOINT=cli >> \"$CLAUDE_ENV_FILE\""}]}]}}), can_use_tool=can_use_tool,
         wait_for_background_agents=True)
+    sid, ask = None, prompt
     async with ClaudeSDKClient(options=opts) as c:
-        await c.query(prompt)
-        async for m in c.receive_response():
-            k = type(m).__name__
-            if k == "AssistantMessage":
-                for b in m.content:
-                    bn = type(b).__name__
-                    if bn == "TextBlock" and b.text.strip(): out("text", b.text[:1500])
-                    elif bn == "ToolUseBlock": out("tool", {"name": b.name, "input": json.dumps(b.input)[:400]})
-            elif k == "ResultMessage":
-                out("result", {"cost": m.total_cost_usd, "turns": m.num_turns, "is_error": m.is_error, "result": (m.result or "")[:3000]})
+        for turn in range(40):   # a session that pauses for its own background work is told to go on, as a person would
+            await c.query(ask)
+            last = ""
+            async for m in c.receive_response():
+                k = type(m).__name__
+                if k == "AssistantMessage":
+                    for b in m.content:
+                        bn = type(b).__name__
+                        if bn == "TextBlock" and b.text.strip(): out("text", b.text[:1500])
+                        elif bn == "ToolUseBlock": out("tool", {"name": b.name, "input": json.dumps(b.input)[:400]})
+                elif k == "ResultMessage":
+                    sid, last = m.session_id, m.result or ""
+                    out("result", {"cost": m.total_cost_usd, "turns": m.num_turns, "is_error": m.is_error, "result": last[:3000]})
+            if re.search(r"G1 [a-z]+, G2 [a-z]+, G3 [a-z]+ · next: |exloom: (ready|needs a decision)", last): break
+            await asyncio.sleep(30); ask = "Go on: check on what you were waiting for and continue."
+    agents = [json.load(open(f, encoding="utf-8")) for f in glob.glob(os.path.expanduser("~/.claude/projects/*/%s/subagents/workflows/*/agent-*.meta.json" % sid))] if sid else []
+    kinds = [a.get("agentType", "") + "|" + a.get("description", "") for a in agents]
+    print("agents=%d asking=%d suites=%d" % (len(agents), sum(k.startswith("exloom:step-next|") for k in kinds), sum(k == "exloom:step-tests|tests" for k in kinds)))
 asyncio.run(main())

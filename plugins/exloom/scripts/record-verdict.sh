@@ -1,17 +1,8 @@
 #!/usr/bin/env bash
-# Record a reviewer's verdict and findings. Only run-step.sh calls it, with what the reviewer returned.
-#
-# The hook that used to read reviewer reports had to infer two things it could
-# not see: which commit the reviewer read, and which dispatch its report
-# belonged to. It resolved both by correlating async events, and when that
-# failed it wrote a line into the wrong receipt. The reviewer knows both.
-#
-# protect-verdicts.sh refuses it to every session and agent, so nobody
-# records a verdict by hand, their own approval included.
-#
-# What the reviewer states is checked, never taken: the head must be on this
-# branch, a verify range must match what this agent last reviewed, and an
-# APPROVED cannot stand over its own blocking findings.
+# Record a reviewer's verdict and findings. Only run-step.sh calls it, with what the reviewer returned;
+# protect-verdicts.sh refuses it to every session and agent.
+# What the reviewer states is checked, never taken: the head must be on this branch, a verify range must
+# match what this agent last reviewed, and an APPROVED cannot stand over its own blocking findings.
 set -u
 
 _DIR="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_DIR" == "${BASH_SOURCE[0]}" ]] && _DIR=.
@@ -83,10 +74,8 @@ FINDINGS_FILE="${VDIR}/${AGENT}.findings.jsonl"
 
 [[ -n "$FROM" ]] && FROM="$(git rev-parse --verify -q "${FROM}^{commit}" 2>/dev/null || true)"
 
-# A verify pass narrows what counts as blocking to the lines a fix touched, so
-# an unchecked range is a way to make every finding non-blocking. It is accepted
-# only when it starts where this agent's last review ended and ends somewhere
-# else. Anything else is a full pass.
+# A verify range narrows what blocks to the lines a fix touched, so it counts only when it starts where
+# this agent's last review ended; anything else is a full pass.
 if [[ "$MODE" == "verify" ]]; then
   LAST_LINE="$(grep -F '"verdict":' "$RECEIPT" 2>/dev/null \
     | { if [[ -n "$TASK" ]]; then grep -F "\"task\":\"${TASK}\""; else cat; fi; } \
@@ -152,16 +141,8 @@ _moved_cite() {   # _moved_cite <file:line>
     END { if (c==1) print hit }'
 }
 
-# ---------- findings, before the verdict ----------
-# Stated by the reviewer, one per line, TAB separated:
-#
-#     SEVERITY<TAB>SCOPE<TAB>path/file.ext:123<TAB>one sentence
-#
-# SEVERITY is HIGH, MED or LOW; SCOPE is IN-SCOPE, PRE-EXISTING or ADDRESSED.
-# Severity used to be read from the report's headings, which each agent words
-# differently, and scope from prose. Stated outright, neither can be misread.
-#
-# They are processed first because a verdict that contradicts them cannot stand.
+# Findings, one per line: SEVERITY(HIGH|MED|LOW) TAB SCOPE(IN-SCOPE|PRE-EXISTING|ADDRESSED) TAB file:line TAB sentence.
+# Read before the verdict, because a verdict that contradicts them cannot stand.
 PENDING="$(mktemp 2>/dev/null || echo "${VDIR}/.pending.$$")"
 : > "$PENDING"
 SEEN_CITES=""

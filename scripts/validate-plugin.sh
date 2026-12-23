@@ -76,10 +76,10 @@ for plugin in $PLUGINS; do
     if [ "$plugin" = exloom ] && [ -n "$last" ] && [ "v$pv" != "$last" ] && [ -f bench/tasks.tsv ]; then
       res="bench/results/$(git rev-parse HEAD:plugins/$plugin 2>/dev/null).tsv"
       want=$(grep -cv '^#' bench/tasks.tsv)
-      if [ -f "$res" ] && awk -F'\t' -v n="$want" '$3 > 0 && $3 <= $4 && $5 ~ /next: push$/ {ok++} END {exit ok != n}' "$res"; then
+      if [ -f "$res" ] && awk -F'\t' -v n="$want" '$4 > 0 && $4 <= $5 && $6 ~ /next: push$/ {ok++} END {exit ok != n}' "$res"; then
         echo "OK: $pv was benchmarked on this code: $res"
       else
-        fail "$plugin $pv: release needs bench/run.sh to pass every task within its limit on this exact plugin code"
+        fail "$plugin $pv: release needs bench/run.sh to finish every task ready to push, within its most agents, on this exact plugin code"
       fi
     fi
   fi
