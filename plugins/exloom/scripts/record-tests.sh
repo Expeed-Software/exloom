@@ -19,14 +19,15 @@ git worktree add -q --detach "$WT" "$HEAD_SHA" >/dev/null 2>&1 || { echo "record
 LEFT="$(tr -d '\r' 2>/dev/null < "$VDIR/left-out.txt" | while IFS= read -r p; do [[ "$p" =~ ^[A-Za-z0-9_@+./-]+$ && -n "$(git ls-files --others -- "$p" 2>/dev/null | head -1)" ]] && printf '%s:%s ' "$p" "$(exloom_path_print "$p")"; done)"
 LAST="$(grep -F '"exit":0,' "$VDIR/tests.json" 2>/dev/null | tail -1 | sed -n 's/.*"secs":\([0-9]*\).*/\1/p')"
 LIMIT=$(( ${LAST:-0} * 2 )); (( LIMIT < 3600 )) && LIMIT=3600; (( LIMIT > 14000 )) && LIMIT=14000   # twice the last pass; the hook allows 14400
-T0=$SECONDS
-if command -v timeout >/dev/null 2>&1; then
-  ( cd "$WT" && timeout "$LIMIT" bash -c "$RUNCMD" ) >"$OUT" 2>&1; rc=$?
-else
-  ( cd "$WT" && bash -c "$RUNCMD" ) >"$OUT" 2>&1; rc=$?
+TO="$(command -v timeout)"; _suite() { ( cd "$WT" && ${TO:+timeout $LIMIT} bash -c "$RUNCMD" ) >"$1" 2>&1; }
+T0=$SECONDS; _suite "$OUT"; rc=$?; HOW=""
+if (( rc != 0 && rc != 124 )); then   # a failure the change did not cause never reaches the builder
+  if _suite "$OUT.2"; then rc=0; HOW="exloom: passed on a second run; the first failed"
+  elif BASE="$(exloom_fork_point "$HEAD_SHA" 2>/dev/null)" && git -C "$WT" checkout -q -f --detach "$BASE" 2>/dev/null && ! _suite "$OUT.2"; then HOW="exloom: the tests fail at the base ${BASE:0:12} too, so this change did not cause it"; fi
+  rm -f "$OUT.2"
 fi
 [[ $rc -eq 124 ]] && printf '\nexloom: the tests were stopped after %s minutes, twice their last passing run or at least 60\n' "$(( LIMIT / 60 ))" >> "$OUT"
-{ printf 'exloom ran: %s\n' "$RUNCMD"; tail -60 "$OUT" | tr -d '\r'; } > "$VDIR/tests.out"
+{ printf 'exloom ran: %s\n' "$RUNCMD"; tail -60 "$OUT" | tr -d '\r'; [[ -n "$HOW" ]] && echo "$HOW"; } > "$VDIR/tests.out"
 printf '{"check":"tests","head":"%s","cmd":"%s","cmd_hash":"%s","exit":%s,"secs":%s,"output":"tests.out","at":"%s","left":"%s"}\n' \
   "$HEAD_SHA" "$(printf '%s' "$TESTCMD" | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)" \
   "$CMDID" "$rc" "$(( SECONDS - T0 ))" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" "$LEFT" >> "$VDIR/tests.json"

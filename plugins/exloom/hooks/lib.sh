@@ -7,6 +7,7 @@
 unset ${!_EXLOOM_@}
 EXLOOM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export GIT_NO_REPLACE_OBJECTS=1
+[[ "${OSTYPE:-}" == msys* ]] && export -n HOSTNAME 2>/dev/null   # only Git Bash's login profile exports it; tests run as an IDE or CI would run them
 [[ -r "$EXLOOM_LIB_DIR/policy.sh" ]] && . "$EXLOOM_LIB_DIR/policy.sh"
 _EXLOOM_SCRATCH='\.playwright-mcp|\.superpowers|node_modules|\.pytest_cache|__pycache__|\.ruff_cache|\.venv|dist|build|\.gradle|bin|obj|\.dart_tool|\.angular|target|coverage|htmlcov|\.tox|\.nox|venv|\.eggs|\.mypy_cache|TestResults|\.next|\.nuxt|\.turbo|\.parcel-cache'
 _EXLOOM_SCRATCH_ANY='[^/ ]*\.egg-info|[^/ ]*\.dist-info|__pycache__|node_modules|\.pytest_cache|\.mypy_cache|\.ruff_cache'
