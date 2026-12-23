@@ -196,19 +196,10 @@ repo atbase; choose quick-fix Yes; xset test_command 'exit 3'; commit "pin a fai
 ok "a suite that fails at the base too is not passed" "$(tests; echo $?)" "3"
 ok "...and says the change did not cause it" "$(tail -1 "$V/tests.out" | sed 's/[0-9a-f]\{12\}/<sha>/')" "exloom: the tests fail at the base <sha> too, so this change did not cause it"
 ok "Git Bash's exported HOSTNAME does not reach the tests" "$(HOSTNAME=x bash -c '. "$1"; env | grep -c "^HOSTNAME="' _ "$X/hooks/lib.sh")" "$([[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && echo 0 || echo 1)"
-repo keep; choose quick-fix Yes; printf 'node_modules/\nbuild/\n' > .gitignore; printf 'git rev-parse --show-toplevel; [ -f node_modules/x ] && echo reused; [ -f stray ] && echo stray; [ -f build/y ] && echo built; mkdir -p node_modules build; touch node_modules/x stray build/y\n' > run-tests.sh; commit keep; tests
+repo keep; choose quick-fix Yes; printf 'build/\n' > .gitignore; printf '[ -f stray ] && echo stray; [ -f build/y ] && echo built; mkdir -p build; touch stray build/y\n' > run-tests.sh; commit keep; tests
 code src/k.txt; tests
-ok "installed packages stay for the next run" "$(grep -c '^reused' "$V/tests.out")" "1"
-ok "...but nothing else a run left behind carries over, ignored or not" "$(grep -c '^stray\|^built' "$V/tests.out")" "0"
-ok "the tests run outside .git, where Jest would find none" "$(grep -c '/keep\.exloom-tests$' "$V/tests.out")" "1"
-git -C "$(pwd).exloom-tests" update-index --skip-worktree run-tests.sh; printf 'echo skipped\n' > "$(pwd).exloom-tests/run-tests.sh"; tests
-ok "a file hidden from git in exloom's checkout is put back before the next run" "$(grep -c '^skipped' "$V/tests.out")" "0"
-W="$(pwd).exloom-tests"; rm -rf "$W"; git clone -q . "$W"; mkdir -p "$W/node_modules"; : > "$W/node_modules/planted"; tests
-ok "a folder in its place that is not this repository's checkout is never used" "$(ls "$W/node_modules" 2>/dev/null | grep -c '^planted$')" "0"
-L="$(git rev-parse --absolute-git-dir)/exloom/tests.lock"; mkdir -p "$L"; : > "$L/$$"
-ok "a second test run at the same time is refused" "$(tests; echo $?)" "2"
-rm -f "$L/$$"; : > "$L/999999"
-ok "...but a lock left by a run that died is taken over" "$(tests; echo $?)" "0"
+ok "nothing a test run left behind, ignored or not, reaches the next" "$(grep -c '^stray\|^built' "$V/tests.out")" "0"
+ok "...and no checkout of a run is left over" "$(git worktree list | grep -vc "^$(pwd | sed 's/[][\\.*^$]/\\&/g') ")" "0"
 repo mine; choose quick-fix Yes; printf 'exit 4\n' > run-tests.sh; commit "break the tests"
 ok "a failure the branch caused goes to the builder as it is" "$(tests; echo $?; grep -c '^exloom: ' "$V/tests.out")" "4
 0"
