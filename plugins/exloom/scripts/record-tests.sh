@@ -19,7 +19,7 @@ mkdir -p "${L%/*}"; { mkdir "$L" || { p="$(ls "$L" | head -1)"; ! kill -0 "${p:-
 LEFT="$(tr -d '\r' 2>/dev/null < "$VDIR/left-out.txt" | while IFS= read -r p; do [[ "$p" =~ ^[A-Za-z0-9_@+./-]+$ && -n "$(git ls-files --others -- "$p" 2>/dev/null | head -1)" ]] && printf '%s:%s ' "$p" "$(exloom_path_print "$p")"; done)"
 LAST="$(grep -F '"exit":0,' "$VDIR/tests.json" 2>/dev/null | tail -1 | sed -n 's/.*"secs":\([0-9]*\).*/\1/p')"
 LIMIT=$(( ${LAST:-0} * 2 )); (( LIMIT < 3600 )) && LIMIT=3600; (( LIMIT > 14000 )) && LIMIT=14000   # twice the last pass; the hook allows 14400
-TO="$(command -v timeout)"; _suite() { git -C "$WT" checkout -q -f --detach "$2" && git -C "$WT" clean -qffdx -e node_modules -e .venv && ( cd "$WT" && ${TO:+timeout $LIMIT} bash -c "$RUNCMD" ) >"$1" 2>&1; }   # only installed packages carry over
+TO="$(command -v timeout)"; _suite() { rm -f "$(git -C "$WT" rev-parse --absolute-git-dir)/index" && git -C "$WT" -c core.sparseCheckout=false checkout -q -f --detach "$2" && git -C "$WT" clean -qffdx -e node_modules -e .venv && ( cd "$WT" && ${TO:+timeout $LIMIT} bash -c "$RUNCMD" ) >"$1" 2>&1; }   # only installed packages carry over
 T0=$SECONDS; _suite "$OUT" "$HEAD_SHA"; rc=$?; HOW=""
 if (( rc != 0 && rc != 124 )); then   # a failure the change did not cause never reaches the builder
   if _suite "$OUT2" "$HEAD_SHA"; then rc=0; HOW="exloom: passed on a second run; the first failed"
