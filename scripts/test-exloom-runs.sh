@@ -613,6 +613,9 @@ printf '#!/bin/sh\nexit 1\n' > node_modules/.bin/jest; mkdir -p frontend/node_mo
 printf '#!/bin/sh\nexit 0\n' > frontend/node_modules/.bin/vitest; chmod +x frontend/node_modules/.bin/vitest; commit; TF="$(git rev-parse HEAD)"; code frontend/src/b.test.ts
 ok "a test in a folder with its own setup runs with that folder's tool" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | grep -c "check: cd 'frontend' && ./node_modules/.bin/vitest run .* 'src/b.test.ts'")" "1"
 ok "...and passes when it passes" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "true"
+mkdir -p "x';touch PWNED;'"; cp frontend/package.json "x';touch PWNED;'/"; code "x';touch PWNED;'/d.test.ts"
+ok "a folder name that would break the command is not run narrowed" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 >/dev/null; ls PWNED 2>/dev/null | wc -l)" "0"
+git rm -rq "x';touch PWNED;'"; commit
 code src/c.test.js
 ok "tests of two folders each run with their own tool, and either failing fails the check" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | f passed)" "false"
 step exloom:step-tests '{"passed":false,"proof":"yes"}' t1 >/dev/null
