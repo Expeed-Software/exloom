@@ -580,7 +580,8 @@ for p in nopy/python3 nopy/python onlypy/python3 onlypy/jq; do printf '#!/bin/sh
 printf '#!/bin/sh\nexec "%s" "$@"\n' "$PY3" > "$REG/onlypy/python"; chmod +x "$REG"/nopy/* "$REG"/onlypy/*
 command -v jq >/dev/null 2>&1 && ok "F-001/R-4/AC-1 with jq alone the answer is accepted" "$(PATH="$REG/nopy:$PATH"; step exloom:step-next '{"step":"pending"}' | f step)" "review"
 ok "F-001/R-4/AC-2 with python alone the answer is accepted" "$(PATH="$REG/onlypy:$PATH"; step exloom:step-next '{"step":"pending"}' | f step)" "review"
-ok "F-001/R-4/AC-3 an answer that is not JSON is refused" "$(eval "$(sed -n '/^_js()/p; /^_deny()/p; /^_fill()/,/exit 0; }$/p' "$X/hooks/run-step.sh")"; for a in '{"a":' '{} {}'; do (_fill "$a"); done | grep -c '"permissionDecision":"deny"')" "2"
+ok "F-001/R-4/AC-3 an answer that is not JSON is refused" "$(eval "$(sed -n '/^_js()/p; /^_deny()/p; /^_fill()/,/exit 0; }$/p' "$X/hooks/run-step.sh")"; for a in '{"a":' '{} {}' $'{"a":"x\ry"}'; do (_fill "$a"); done | grep -c '"permissionDecision":"deny"')" "3"
+ok "...and a carriage return inside a line never reaches the answer" "$(eval "$(sed -n '/^_js()/p' "$X/hooks/run-step.sh")"; _js $'10%\r90%\r\ndone')" '10%90%\ndone'
 ok "...and no proof for a normal change" "$(step exloom:step-next '{"step":"pending"}' | f proof)" "false"
 choose prove "Prove it"
 ok "F-001/R-1/AC-3 ...unless the person answered Prove it" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f proof)" "review true"
