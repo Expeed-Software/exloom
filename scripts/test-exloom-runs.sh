@@ -195,6 +195,11 @@ ok "...and says the first run failed" "$(tail -1 "$V/tests.out")" "exloom: passe
 repo atbase; choose quick-fix Yes; xset test_command 'exit 3'; commit "pin a failing command"
 ok "a suite that fails at the base too is not passed" "$(tests; echo $?)" "3"
 ok "...and says the change did not cause it" "$(tail -1 "$V/tests.out" | sed 's/[0-9a-f]\{12\}/<sha>/')" "exloom: the tests fail at the base <sha> too, so this change did not cause it"
+repo exit125; choose quick-fix Yes; xset test_command 'exit 125'; commit "pin a command that exits 125"
+ok "a suite that exits 125 is a failed run, not a failed checkout" "$(tests; echo $?)" "125"
+ok "...and failing with 125 at the base too counts as failing there" "$(tail -1 "$V/tests.out" | sed 's/[0-9a-f]\{12\}/<sha>/')" "exloom: the tests fail at the base <sha> too, so this change did not cause it"
+repo sparse; choose quick-fix Yes; mkdir -p t; : > t/fail; printf '[ -f t/fail ] && exit 5; exit 0\n' > run-tests.sh; commit "a failing test"; git sparse-checkout set src .claude >/dev/null 2>&1
+ok "a failing test this checkout leaves out by sparse-checkout still fails the run" "$(tests; echo $?)" "5"
 ok "Git Bash's exported HOSTNAME does not reach the tests" "$(HOSTNAME=x bash -c '. "$1"; env | grep -c "^HOSTNAME="' _ "$X/hooks/lib.sh")" "$([[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && echo 0 || echo 1)"
 repo keep; choose quick-fix Yes; printf 'build/\n' > .gitignore; printf '[ -f stray ] && echo stray; [ -f build/y ] && echo built; mkdir -p build; touch stray build/y\n' > run-tests.sh; commit keep; tests
 code src/k.txt; tests
