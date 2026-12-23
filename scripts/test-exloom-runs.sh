@@ -299,6 +299,8 @@ code src/cfg/AbuseConfig.java 'private int loginFailureLimit = 5;'
 ok "code that changes a sign-in limit is risky security" "$(exloom_risk HEAD HEAD~1)" "risky security"
 git branch -q origin/develop HEAD; git branch -q origin/main HEAD 2>/dev/null
 ok "a local branch named like a remote one is never taken as the base" "$(exloom_fork_point HEAD 2>/dev/null)" "$(git merge-base HEAD refs/remotes/origin/main)"
+git update-ref refs/remotes/origin/feat HEAD; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/feat; sed -i 's#^\*\*Base branch:\*\*.*#**Base branch:** origin/HEAD#' "$CL"
+ok "...nor a symbolic one the checklist names" "$(exloom_fork_point HEAD 2>/dev/null)" "$(git merge-base HEAD refs/remotes/origin/main)"
 
 section "answers belong to the branch they were given on"
 repo ident; choose quick-fix Yes; code src/a.txt
