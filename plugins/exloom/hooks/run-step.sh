@@ -23,8 +23,10 @@ B="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; [[ -n "$B" && "$B" != HEAD ]
 CL=".claude/reviews/$B.md"; V="$(exloom_verdict_dir "$CL")"; ROOT="${_DIR%/hooks}"
 
 _js() { printf '%s' "${1:-}" | LC_ALL=C tr -d '\000-\010\013\014\016-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/ /g' | awk 'NR>1{printf "\\n"} {sub(/\r$/,""); printf "%s", $0}'; }
-_fill() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":%s}}\n' "$1"; exit 0; }
 _deny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$(_js "$1")"; exit 0; }
+_fill() {   # an answer that is not valid JSON is refused, never left for the agent's own to stand
+  printf '%s' "$1" | python3 -I -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null || _deny "exloom could not build this step's answer"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":%s}}\n' "$1"; exit 0; }
 _in() {   # <field of tool_input>: a string or number, else empty
   if command -v jq >/dev/null 2>&1; then printf '%s' "$IN" | jq -r --arg k "$1" '.tool_input[$k] // empty | if type=="string" or type=="number" then tostring else empty end' 2>/dev/null | tr -d '\r'
   else printf '%s' "$IN" | K="$1" python3 -I -c 'import json,os,sys
@@ -45,7 +47,7 @@ _next_json() {   # <tasks the run passed over>: the next step, as the run reads 
   tip="$(exloom_review_tip 2>/dev/null)"; head="$(git rev-parse HEAD)"; base="$(exloom_fork_point HEAD 2>/dev/null)"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
-  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; asked=""; skip=",$1,"
+  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; asked=""; skip=",${1:-},"
   if [[ -f "$CL" ]]; then
     asked="$(tr -d '\r' < "$CL" | exloom_asked | cut -c1-500 | head -20)"
     exloom_task_review "$CL" "$tip" 2>/dev/null && treview=true
