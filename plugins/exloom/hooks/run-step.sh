@@ -25,7 +25,8 @@ CL=".claude/reviews/$B.md"; V="$(exloom_verdict_dir "$CL")"; ROOT="${_DIR%/hooks
 _js() { printf '%s' "${1:-}" | LC_ALL=C tr -d '\000-\010\013\014\016-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/ /g' | awk 'NR>1{printf "\\n"} {sub(/\r$/,""); printf "%s", $0}'; }
 _deny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$(_js "$1")"; exit 0; }
 _fill() {   # an answer that is not valid JSON is refused, never left for the agent's own to stand
-  printf '%s' "$1" | python3 -I -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null || _deny "exloom could not build this step's answer"
+  local j=(-I -c 'import json,sys; json.load(sys.stdin)')
+  { printf '%s' "$1" | python3 "${j[@]}" || printf '%s' "$1" | python "${j[@]}" || printf '%s' "$1" | jq -es 'length==1'; } >/dev/null 2>&1 || _deny "exloom could not build this step's answer"
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":%s}}\n' "$1"; exit 0; }
 _in() {   # <field of tool_input>: a string or number, else empty
   if command -v jq >/dev/null 2>&1; then printf '%s' "$IN" | jq -r --arg k "$1" '.tool_input[$k] // empty | if type=="string" or type=="number" then tostring else empty end' 2>/dev/null | tr -d '\r'

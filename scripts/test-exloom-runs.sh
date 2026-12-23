@@ -575,6 +575,12 @@ ok "a placeholder's own answer is replaced by the real next step" "$(step exloom
 ok "...and an agent of any other kind is left alone" "$(step general-purpose '{"step":"pending"}')" ""
 code src/a.txt
 ok "the next step after the code is the review, with the full suite alongside" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f suite)" "review true"
+PY3="$(command -v python3)"; mkdir -p "$REG/nopy" "$REG/onlypy"
+for p in nopy/python3 nopy/python onlypy/python3 onlypy/jq; do printf '#!/bin/sh\nexit 9\n' > "$REG/$p"; done
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$PY3" > "$REG/onlypy/python"; chmod +x "$REG"/nopy/* "$REG"/onlypy/*
+command -v jq >/dev/null 2>&1 && ok "F-001/R-4/AC-1 with jq alone the answer is accepted" "$(PATH="$REG/nopy:$PATH"; step exloom:step-next '{"step":"pending"}' | f step)" "review"
+ok "F-001/R-4/AC-2 with python alone the answer is accepted" "$(PATH="$REG/onlypy:$PATH"; step exloom:step-next '{"step":"pending"}' | f step)" "review"
+ok "F-001/R-4/AC-3 an answer that is not JSON is refused" "$(eval "$(sed -n '/^_js()/p; /^_deny()/p; /^_fill()/,/exit 0; }$/p' "$X/hooks/run-step.sh")"; for a in '{"a":' '{} {}'; do (_fill "$a"); done | grep -c '"permissionDecision":"deny"')" "2"
 ok "...and no proof for a normal change" "$(step exloom:step-next '{"step":"pending"}' | f proof)" "false"
 choose prove "Prove it"
 ok "F-001/R-1/AC-3 ...unless the person answered Prove it" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f proof)" "review true"

@@ -64,7 +64,7 @@ The steps are guidance a model follows. The last one is enforced: when a reposit
 - **Claude Code 2.1.353 or later** (`claude --version`), with the Workflow tool on ("Dynamic workflows" in `/config`).
 - **Git.** The gate binds evidence to commits, so it needs history to check.
 - **Bash.** On Windows, Claude Code runs plugin hooks through Git Bash. If you run the proof or lint scripts by hand, use Git Bash rather than WSL or PowerShell.
-- **`jq` or `python3`**, for the full gate. Without either, the push block still works but falls back to coarse text matching, which can occasionally over-block a benign command that mentions `git push`. Git Bash bundles neither — install one if you want the complete gate.
+- **`jq` or `python3`**, for the full gate and for the run. Either one is enough; a `python` with neither beside it is not. Without `python3` the proof cannot count criteria or read test reports. Without either, the push block still works but falls back to coarse text matching, which can occasionally over-block a benign command that mentions `git push`. Git Bash bundles neither: install one.
 
 Optional, and not bundled: a **Playwright** browser plugin lets exloom look at a screen when it themes a new project or compares a result with its mock, and **Context7** lets it check current library versions when it starts a project. With neither installed, exloom says what it did not check and carries on.
 
