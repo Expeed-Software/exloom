@@ -31,10 +31,10 @@ Every one is read from a recorded event: a person's click, a reviewer's verdict 
 
 ## The proof and the smoke test
 
-The proof runs on a risky change, or when the person chose `Prove it`. The smoke test is skipped only when the person chose `Skip it`.
+The proof runs on a risky change, or when the person chose `Prove it`. The smoke test is recommended only when a screen changes, and skipped when only tests or docs changed or the person chose `Skip it`.
 
 - **The proof**: `scripts/prove-change-is-tested.sh` runs the tests at the base (must pass), at the base with your tests (must fail), and with both (must pass), and reports `n of m criteria proved`. With nothing proved the push waits until a person accepts that.
-- **The smoke test**: the command run and what it printed, recorded by `record-smoke.sh`. Nothing is committed for it.
+- **The smoke test**: the command run and what it printed, recorded by `record-smoke.sh`. A failure is fixed and committed, and the review then covers that commit.
 
 The gate proves a reviewer ran, never that the review was good.
 

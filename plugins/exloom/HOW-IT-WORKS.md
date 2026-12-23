@@ -52,7 +52,7 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `plan` | a multi-task change needs one | the run's `planner` follows `exloom:planning-for-handoff`; a hook records the plan's path |
 | `build` | tasks remain | the run's `builder`, one task and one commit at a time; a hook marks the task done for that plan, so a replaced plan starts from its first task. The tests the task changed then run, and a failure goes back to the builder |
 | `tests` | the pinned test command has not passed on this code | a hook runs `scripts/record-tests.sh`; on a failure the builder fixes the cause, three times at most |
-| `smoke` | the person did not skip the smoke test, and it has not run on this code | `/smoke-test`, once the tests pass and before the review. A failure is fixed and tried again, three times at most; after that it is reported, not a stop |
+| `smoke` | the person did not skip the smoke test, and it has not run on this code | `/smoke-test`, once the tests pass and before the review. It is recommended only when a screen changes, and skipped when only tests or docs changed. A failure is fixed and committed, and the review then covers that commit; three tries at most, after which it is reported, not a stop |
 | `review` | a required reviewer has not covered this code | the run dispatches every required reviewer at once, the others alongside L1; they are asked again when a later commit changes risky code. Past 2000 changed lines L1 reads the branch in parts, in parallel, and its review counts only when every part has a verdict. Each returns its verdict and a hook records it. A proof that is owed runs at the same time |
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim; the tests the fix touched run, then the same reviewer in verify mode, before the full suite |
 | `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket. A HIGH pre-existing finding of the security auditor is asked of the person here too |
@@ -64,7 +64,7 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 
 Work comes before questions: `accept`, `accept-unproved` and `leftover` are reached only when no review, fix, proof or task is still owed, so a person is asked everything at once, at the end.
 
-Tests, the smoke test and the proof commit no code, so none of them can reopen a review. After a fix the reviewer checks it first and the full suite runs at the end, so the tests record is always the whole suite at the pushed commit.
+Running the tests, the smoke test or the proof commits no code. The smoke test comes before the review so that a fix it leads to is reviewed with the rest. After a fix the reviewer checks it first and the full suite runs at the end, so the tests record is always the whole suite at the pushed commit.
 
 ## What a push needs
 
@@ -82,7 +82,7 @@ It runs on every risky change, whatever was answered at the start, and on any ch
 
 `prove-change-is-tested.sh` runs your tests at the base commit, then at the base with your tests added, then with change and tests together. If your tests pass without your change, they do not test it.
 
-It runs **only the tests your diff touches**, which is why it takes seconds. When the diff touches no test, it runs the tests named after the changed files (`PaymentService.java` → `PaymentServiceTest.java`). The selection comes from the diff; on Gradle each test runs in its own module's and source set's task. If a narrowed command will not run — a layout the built-in adapters guessed wrong — the whole suite is retried before anything is concluded, and the record says `selection_source: fallback`.
+It runs **only the tests your diff touches**, which is why it takes seconds. When the diff touches no test, it runs the tests named after the changed files (`PaymentService.java` → `PaymentServiceTest.java`). The selection comes from the diff; on Gradle each test runs in its own module's and source set's task. If a narrowed command will not run — a layout the built-in adapters guessed wrong — the whole suite is retried before anything is concluded, and the record says `selection_source: fallback`. When there is nothing to narrow to, the whole suite is all the proof has; each run of it is stopped after 120 seconds and the result is then `NOT_RUN`.
 
 When your tests need code the change adds, they cannot build at the base. The proof then puts back one changed file at a time, largest first, keeping the rest: if the tests build and their report shows an assertion failing, the change is proved (`put-back`). Only when no file does that is it recorded as not applicable.
 

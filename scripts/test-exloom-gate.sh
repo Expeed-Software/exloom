@@ -1442,6 +1442,15 @@ for d in "$RDM" "$HIW" "$HDS"; do
   ok "F-001/R-14/AC-1 ${d#"$XR"/}: no spec reviewer on a branch that already has code" "$(grep -c 'does not run on a branch that already has code' "$d")" "1"
 done
 ok "F-001/R-14/AC-1 nothing says those reviewers wait for L1 or run only once" "$(grep -rlE "with L1's findings|after L1 passes|both run once|follow with its findings" "$RDM" "$HIW" "$XR/skills" "$XR/agents" | grep -c .)" "0"
+MISS=""; for r in $(grep -oE '_receipt(_early)? [A-Z_]+' "$XR/scripts/prove-change-is-tested.sh" | awk '{print $2}' | sort -u); do grep -qF "\`$r\`" "$RDM" || MISS="$MISS $r"; done
+ok "F-001/R-15/AC-1 the README lists every result the proof can record" "$MISS" ""
+ok "F-001/R-15/AC-1 ...the 120-second cap, and no tests owned by CI" "$(grep -c '120 seconds' "$RDM") $(grep -c 'owned by CI' "$RDM")" "1 0"
+ok "F-001/R-15/AC-1 ...and when the proof is owed" "$(grep -c 'owed on every risky change, whatever was answered at the start, and on any change where the person answered `Prove it`' "$RDM")" "1"
+for d in "$RDM" "$HIW" "$XR/skills/review-gate/SKILL.md" "$XR/skills/smoke-test/SKILL.md" "$XR/skills/using-exloom/SKILL.md"; do
+  ok "F-001/R-15/AC-2 ${d#"$XR"/}: when the smoke test is recommended and skipped, and what follows a failure" \
+     "$(grep -qE 'recommended only when a screen changes' "$d" && echo a)$(grep -qE 'skipped when only tests or docs changed' "$d" && echo b)$(grep -qE 'fixed and committed, and the review then covers that commit' "$d" && echo c)" "abc"
+done
+ok "F-001/R-15/AC-2 nothing says it runs on every branch or cannot reopen a review" "$(grep -lE 'Both run on every branch|cannot reopen a review|none of them can reopen a review' "$RDM" "$HIW" "$XR"/skills/*/SKILL.md | grep -c .)" "0"
 
 section "round-3 blockers: forgery, binding, writing ABOUT the guarded path"
 

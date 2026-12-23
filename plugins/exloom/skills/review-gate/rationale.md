@@ -16,9 +16,8 @@ hostile pass aimed specifically at cross-layer contracts. Reviews that grade the
 author's own spec against the author's own code tend to rubber-stamp; per-layer
 contract checks are blind to the seam between layers.
 
-Hence the shape: every change gets an L1 review and a real smoke test — booted
-system, executed user action, observed result — run before the review, so what it
-finds is fixed before a reviewer reads the code. Anything risky also gets a
+Hence the shape: every change gets an L1 review, and a change to a screen a real
+smoke test before it, so what it finds is fixed before a reviewer reads the code. Anything risky also gets a
 hostile pass with a cross-layer contract grep.
 
 ## Four rules people expect that do not exist
@@ -54,18 +53,12 @@ spec and a plan are worth their cost on a feature and are overhead on a one-line
 fix, and reading the diff does not tell you which one you are in. That is a
 decision, so the person is asked, and only their click counts.
 
-Mixing the two is what gets a review protocol abandoned. Scale ceremony with
-blast radius and every small change pays for a spec; scale depth with the
-answer and a migration can be labelled a quick fix.
-
 ## Why /harden rather than a rewrite
 
 A quick fix that turns out to matter recovers its spec from the diff that now
 exists, and the person approves it. Nothing is regenerated and no ref changes.
 
-A spec written before the code is a guess. One recovered from code that runs and
-passes its tests describes something real — which makes it the better review of
-the two, not a salvage operation.
+A spec recovered from code that runs and passes its tests describes something real.
 
 ## Why only recorded events count
 

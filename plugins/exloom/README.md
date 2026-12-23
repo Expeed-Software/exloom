@@ -53,7 +53,7 @@ On a feature branch, `/exloom` asks the person its few questions, then runs each
 1. **Brainstorm and spec** — the request becomes a spec with numbered requirements and acceptance criteria. A change to existing code gets a short change note; a bug fix starts from a failing test.
 2. **Plan** — a step-by-step plan someone other than its author can execute.
 3. **Build** — one task at a time, one commit each. The builder and the reviewer work from the same checklist (`shared/code-checks.md`), and the tests a task changed run as soon as it is built.
-4. **Tests** — the pinned test command runs on the committed code, before the review. A risky change, and any change where the person answered `Prove it`, also gets the proof (the tests are rerun without the change to show they catch it), and the app is run once unless the person skipped it.
+4. **Tests** — the pinned test command runs on the committed code, before the review. A risky change, and any change where the person answered `Prove it`, also gets the proof (the tests are rerun without the change to show they catch it), and the app is run once unless the person skipped it or only tests or docs changed.
 5. **Review** — the whole branch is reviewed once against the code, the spec and its design, a large branch in parts; a fixer agent fixes only what is reported, its tests run, and the reviewer checks the fix before the full suite runs again; and after three fix rounds a person decides what is left, once everything else is done. A security reviewer's medium finding is fixed like a high one, and a finding where one tenant or user reaches another's data is never treated as minor.
 6. **Push** — allowed once three guarantees hold.
 
@@ -94,7 +94,9 @@ Three guarantees, and nothing else:
 |---|---|---|---|
 | G1 | A person approved the spec | their click on the approval question, for the spec as it is now | no. A quick fix, a bug fix and a change to existing code need none |
 | G2 | The final code was reviewed | each required reviewer's own recorded APPROVED; L1's must cover the pushed code | yes, one click per open finding |
-| G3 | The tests pass | the pinned test command, run by `record-tests.sh` on the committed code, exit 0; or tests owned by CI | only "no test is proved to catch the change", by click |
+| G3 | The tests pass | the pinned test command, run by `record-tests.sh` on the committed code, exit 0 | only "no test is proved to catch the change", by click |
+
+The tests guarantee is met only by the pinned command.
 
 The report in `.claude/reviews/<branch>.md` prints each as **met**, **accepted** or **not met**, with the reason. Under **Review** it lists every finding with where it stands now (fixed, accepted by a person, open or noted), and each reviewer's own account of what it checked. A branch with an accepted finding does not read the same as a clean one.
 
@@ -127,10 +129,10 @@ Once the spec is approved, the rest is a job, and a job has its own folder: a gi
 
 ### The proof and the smoke test
 
-Both run on every branch. The smoke test is skipped only when the person answers "Skip it" at the start, and the record says so.
+The proof runs where it is owed. The smoke test is recommended only when a screen changes, and is skipped when only tests or docs changed or the person answers "Skip it" at the start, which the record says.
 
 - **The proof is an experiment.** `prove-change-is-tested.sh` runs your tests at the base commit, then at the base with your tests added, then with change and tests together. If your tests pass without your change, they do not test it. The report says `n of m criteria proved`; tests that cannot even load without the change prove nothing and count as zero. It is owed on every risky change, whatever was answered at the start, and on any change where the person answered `Prove it`. Where it is owed and nothing is proved, the push waits until a person says to ship it.
-- **The smoke test** runs once, before the review: the command and what it printed, recorded by `record-smoke.sh`. Nothing is committed for it, so it cannot reopen a review. If it fails the cause is fixed and it runs again, three times at most; a run that still fails is shown in the report and holds nothing up.
+- **The smoke test** runs once, before the review: the command and what it printed, recorded by `record-smoke.sh`. A failure is fixed and committed, and the review then covers that commit; it is tried three times at most, and a run that still fails is shown in the report and holds nothing up.
 
 ### What the reviewers can and cannot do
 
@@ -157,7 +159,7 @@ It applies to **feature branches only**: work committed directly to `main`, `mas
 | `test_command` | none | the command `record-tests.sh` runs; a change to it waits for a person's yes |
 | `headless_approval` | false | a run with no person present may stand in for the spec approval, recorded as accepted; read from the main line |
 
-Everything else is fixed: the tests run here on every branch, with a time limit of twice their last passing run and at least an hour; the proof runs on every risky change and wherever the person answered `Prove it`; the smoke test runs unless a person skips it; three fix rounds; the pull request ends with what exloom checked. A key from exloom 7.0 (`mandatory`, `ci`, `proof`, `risk` and the rest) is ignored, with the lines beneath it; `/exloom status` and `/exloom-setup` name each one they find. Any other unknown key or a bad value blocks the push. A repository with option files from exloom 6 (`.claude/exloom-*`) is stopped until `/exloom-setup` converts them.
+Everything else is fixed: the tests run here on every branch, with a time limit of twice their last passing run and at least an hour; the proof runs on every risky change and wherever the person answered `Prove it`; the smoke test runs unless a person skips it or only tests or docs changed; three fix rounds; the pull request ends with what exloom checked. A key from exloom 7.0 (`mandatory`, `ci`, `proof`, `risk` and the rest) is ignored, with the lines beneath it; `/exloom status` and `/exloom-setup` name each one they find. Any other unknown key or a bad value blocks the push. A repository with option files from exloom 6 (`.claude/exloom-*`) is stopped until `/exloom-setup` converts them.
 
 Pin `test_command` in every repo. Auto-detection guesses, and for some stacks the guess hangs or tests nothing:
 
@@ -179,6 +181,9 @@ The proof records one of these results, all shown in the report:
 - `NOT_TESTABLE`: every changed file is a style, asset, lockfile, dependency manifest, config file or document.
 - `TESTS_ONLY`: only tests changed.
 - `NO_NEW_BEHAVIOUR`, `NO_TEST_CHANGED`: no test changed.
+- `VOID`: the tests fail at the base already, so the runs cannot be compared.
+- `NOT_RUN`: the proof did not run to an end. When exloom cannot narrow to the changed tests it runs the whole suite, and stops each such run after 120 seconds.
+- `PROOF_ERROR`: without the change the tests stop on an error instead of failing an assertion, so nothing is shown.
 
 Where the proof is owed, anything but `PROVED`, `TESTS_ONLY` or `NOT_TESTABLE` needs a person's yes before the push.
 

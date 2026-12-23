@@ -17,7 +17,7 @@ At the start it asks up to six things: quick fix or not, the kind of work, when 
 
 ## What a push needs
 
-Three guarantees, each read from a recorded event: a person approved the spec, the final code was reviewed, the tests pass. A smoke test and a proof are optional, off unless the repository switched them on.
+Three guarantees, each read from a recorded event: a person approved the spec, the final code was reviewed, the tests pass. A risky change, or the answer `Prove it`, also needs the proof. The smoke test is recommended only when a screen changes and skipped when only tests or docs changed; a failure is fixed and committed, and the review then covers that commit.
 
 ## Review rounds
 

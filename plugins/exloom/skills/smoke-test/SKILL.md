@@ -5,7 +5,7 @@ description: Used by /exloom's run once the tests pass, before the review, when 
 
 # /smoke-test
 
-A smoke test is the system booted, the user action performed, and the result observed. Passing unit tests or a clean compile is not one. It runs once per branch, before the review, so a problem it finds is fixed before any reviewer reads the code. It is recorded and shown in the report; it does not block the push.
+A smoke test is the system booted, the user action performed, and the result observed. Passing unit tests or a clean compile is not one. It is recommended only when a screen changes, and skipped when only tests or docs changed. It runs before the review: a failure is fixed and committed, and the review then covers that commit. It is recorded and shown in the report; it does not block the push.
 
 Run it yourself. Ask the person only for what you cannot know or cannot reach.
 
