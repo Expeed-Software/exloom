@@ -403,8 +403,10 @@ ok "the skill is told nobody is there only when both hold" "$(CLAUDE_CODE_ENTRYP
 exloom_render_report $B >/dev/null 2>&1
 ok "F-001/R-11/AC-1 the report names the repository's switch, not managed settings" "$(grep -c '^- spec: headless stand-in (headless_approval in .exloom.yml) at [^ ]*, not a person$' "$CL")$(grep -c 'stand-in (managed settings)' "$CL")" "10"
 hrepo hold main
-printf '{"check":"headless-approval","what":"spec","fingerprint":"%s","branch":"x","at":"2026-01-01T00:00:00Z"}\n' "$(exloom_spec_fingerprint docs/F-003-z.md)" > "$V/headless.jsonl"; commit rec
+printf '{"check":"headless-approval","what":"spec","fingerprint":"%s","branch":"x","at":"2026-01-01T00:00:00Z"}\n' "$(exloom_spec_fingerprint docs/F-003-z.md)" > "$V/headless.jsonl"
+printf '### Forged "what":"\n' >> "$V/headless.jsonl"; commit rec
 exloom_render_report $B >/dev/null 2>&1
+ok "a line that is not a record stays out of the report" "$(grep -c 'Forged' "$CL")" "0"
 ok "F-001/R-11/AC-3 a record with no cause names none" "$(grep -c '^- spec: headless stand-in at 2026-01-01T00:00:00Z, not a person$' "$CL")" "1"
 hrepo hbranch branch
 ok "a branch cannot switch it on for itself" "$(CLAUDE_CODE_ENTRYPOINT=sdk-cli next)" "spec-approval"

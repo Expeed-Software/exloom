@@ -1440,7 +1440,7 @@ exloom_render_report() {   # <branch>
     printf '%s\n' "$log" | sed -n 's/.*"check":"person-input","spec":"\([0-9a-f]\{12\}\).*"at":"\([^"]*\)".*/- Spec approved (\1) at \2/p'
     printf '%s\n' "$log" | sed -n 's/.*"key":"\(test-command\|unproved\|quick-fix\|work-type\)","answer":"\([^"]*\)".*"at":"\([^"]*\)".*/- \1: \2 at \3/p'
     printf '%s\n' "$log" | sed -n 's/.*"key":"finding","answer":"\([a-z]*\)","finding":"[^"]*","cite":"\([^"]*\)".*"at":"\([^"]*\)".*/- Finding \2: \1 at \3/p'
-    _exloom_show "$tip" "$v/headless.jsonl" | sed -nE '/"what":"/{ s/.*"what":"([a-z-]*)","fingerprint":"[^"]*"(,"by":"([^"]*)")?.*"at":"([^"]*)".*/- \1: headless stand-in (\3) at \4, not a person/; s/ \(\) at / at /; p; }'
+    _exloom_show "$tip" "$v/headless.jsonl" | sed -nE 's/.*"what":"([a-z-]*)".*"by":"([^"]*)".*"at":"([^"]*)".*/- \1: headless stand-in (\2) at \3, not a person/p; s/.*"what":"([a-z-]*)".*"at":"([^"]*)".*/- \1: headless stand-in at \2, not a person/p'
     _exloom_review_text "$file" "$tip"
     printf '\n### Reviewers\n\n| Reviewer | Verdict | Commit |\n|---|---|---|\n'
     for a in $(exloom_required_reviewers "$tip"); do
