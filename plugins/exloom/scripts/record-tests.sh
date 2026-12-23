@@ -14,7 +14,7 @@ VDIR=".claude/reviews/${BRANCH}.verdicts"
 mkdir -p "$VDIR" || exit 2
 OUT="$(mktemp)"; OUT2="$(mktemp)"; WT="$ROOT.exloom-tests"; L="$(git rev-parse --absolute-git-dir)/exloom/tests.lock"; trap 'rm -f "$OUT" "$OUT2"; [[ -f "$L/$$" ]] && rm -rf "${L:?}"' EXIT   # kept for its packages; outside .git, where Jest finds no tests
 mkdir -p "${L%/*}"; { mkdir "$L" || { p="$(ls "$L" | head -1)"; ! kill -0 "${p:-none}" && rm -rf "${L:?}" && mkdir "$L"; }; } 2>/dev/null && : > "$L/$$" || { echo "record-tests.sh: another test run is using exloom's checkout" >&2; exit 2; }
-{ [[ "$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" -ef "$WT" ]] || { git worktree remove --force "$WT"; rm -rf "${WT:?}"; git worktree add -q --detach "$WT" "$HEAD_SHA"; }; } >/dev/null 2>&1 \
+{ [[ "$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" -ef "$WT" && "$(git -C "$WT" rev-parse --git-common-dir 2>/dev/null)" -ef "$(git rev-parse --git-common-dir)" ]] || { git worktree remove --force "$WT"; rm -rf "${WT:?}"; git worktree add -q --detach "$WT" "$HEAD_SHA"; }; } >/dev/null 2>&1 \
   || { echo "record-tests.sh: could not check out ${HEAD_SHA:0:12} to run the tests" >&2; exit 2; }
 LEFT="$(tr -d '\r' 2>/dev/null < "$VDIR/left-out.txt" | while IFS= read -r p; do [[ "$p" =~ ^[A-Za-z0-9_@+./-]+$ && -n "$(git ls-files --others -- "$p" 2>/dev/null | head -1)" ]] && printf '%s:%s ' "$p" "$(exloom_path_print "$p")"; done)"
 LAST="$(grep -F '"exit":0,' "$VDIR/tests.json" 2>/dev/null | tail -1 | sed -n 's/.*"secs":\([0-9]*\).*/\1/p')"
