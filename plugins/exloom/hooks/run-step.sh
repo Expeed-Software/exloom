@@ -23,8 +23,10 @@ B="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; [[ -n "$B" && "$B" != HEAD ]
 CL=".claude/reviews/$B.md"; V="$(exloom_verdict_dir "$CL")"; ROOT="${_DIR%/hooks}"
 
 _js() { printf '%s' "${1:-}" | LC_ALL=C tr -d '\000-\010\013\014\016-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/ /g' | awk 'NR>1{printf "\\n"} {sub(/\r$/,""); printf "%s", $0}'; }
-_fill() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":%s}}\n' "$1"; exit 0; }
 _deny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$(_js "$1")"; exit 0; }
+_fill() {   # an answer that is not valid JSON is refused, never left for the agent's own to stand
+  printf '%s' "$1" | python3 -I -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null || _deny "exloom could not build this step's answer"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":%s}}\n' "$1"; exit 0; }
 _in() {   # <field of tool_input>: a string or number, else empty
   if command -v jq >/dev/null 2>&1; then printf '%s' "$IN" | jq -r --arg k "$1" '.tool_input[$k] // empty | if type=="string" or type=="number" then tostring else empty end' 2>/dev/null | tr -d '\r'
   else printf '%s' "$IN" | K="$1" python3 -I -c 'import json,os,sys
@@ -40,13 +42,12 @@ for f in (json.load(sys.stdin).get("tool_input") or {}).get("findings") or []:
 }
 _trusted() { [[ $TRUSTED -eq 1 ]]; }   # this agent belongs to a run started from the shipped script
 
-case "$AT" in
-exloom:step-next)
+_next_json() {   # <tasks the run passed over>: the next step, as the run reads it
   _exloom_next_step_core "$B" 2>/dev/null; step="${_EXLOOM_STEP:-blocked}"   # in this shell: what it read is reused below
   tip="$(exloom_review_tip 2>/dev/null)"; head="$(git rev-parse HEAD)"; base="$(exloom_fork_point HEAD 2>/dev/null)"
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   plan="$(sed -n 's/^\*\*Plan:\*\*[[:space:]]*//p' "$CL" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
-  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; asked=""; skip=",$(_in task | tr -cd '0-9A-Za-z.,-'),"
+  task=""; title=""; treview=false; revs=""; finds=""; reason=""; round=0; asked=""; skip=",${1:-},"
   if [[ -f "$CL" ]]; then
     asked="$(tr -d '\r' < "$CL" | exloom_asked | cut -c1-500 | head -20)"
     exloom_task_review "$CL" "$tip" 2>/dev/null && treview=true
@@ -79,14 +80,19 @@ exloom:step-next)
   proof=false; if [[ "$step" == review && "$(exloom_risk "$tip" 2>/dev/null)" == risky* && "$(_exloom_person_choice "$CL" prove "$tip" 0)" != "Skip it" ]]; then   # owed proof runs alongside the review
     ps="$(_exloom_proof_line "$CL" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"; [[ -n "$ps" ]] && _exloom_same_code "$ps" "$tip" || proof=true
   fi
-  _fill "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds],\"suite\":$suite,\"proof\":$proof}"
+  printf '%s' "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds],\"suite\":$suite,\"proof\":$proof}"
+}
+
+case "$AT" in
+exloom:step-next)
+  _fill "$(_next_json "$(_in task | tr -cd '0-9A-Za-z.,-')")"
   ;;
 exloom:step-tests)
   from="$(git rev-parse --verify -q "$(_in from | tr -cd '0-9a-f')^{commit}" 2>/dev/null)"
   if [[ "$(_in proof)" == yes ]] && _trusted; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" 2>&1)"; rc=$?
   elif [[ -n "$from" ]] && _trusted && git merge-base --is-ancestor "$from" HEAD 2>/dev/null; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" --check --base "$from" 2>&1)"; rc=$?
   else out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?; fi
-  _fill "{\"passed\":$([[ $rc -eq 0 ]] && echo true || echo false),\"exit_code\":$rc,\"output\":\"$(_js "$(printf '%s\n' "$out" | tail -40 | cut -c1-400)")\"}"
+  _fill "{\"passed\":$([[ $rc -eq 0 ]] && echo true || echo false),\"exit_code\":$rc,\"output\":\"$(_js "$(printf '%s\n' "$out" | tail -40 | cut -c1-400)")\",\"next\":$(_next_json)}"
   ;;
 exloom:step-end)   # how the run ended, where a session that waits for it reads it
   st="$(_in status | tr -cd 'a-z')"; gd="$(git rev-parse --absolute-git-dir 2>/dev/null)"
@@ -110,7 +116,7 @@ exloom:step-commit)
       && note="committed .claude/reviews" || note="could not commit .claude/reviews"
   fi
   unset _EXLOOM_TIPC _EXLOOM_G_KEY _EXLOOM_RISK_KEY; _exloom_next_step_core "$B" 2>/dev/null; next="$_EXLOOM_STEP"   # computed here once, so what follows reuses it
-  _fill "{\"committed\":true,\"note\":\"$note\",\"step\":\"$next\",\"head\":\"$(git rev-parse HEAD)\",\"status\":\"$(_js "$(exloom_status_line "$B" "$next" 2>/dev/null)")\",\"summary\":\"$(_js "$(exloom_branch_summary "$B" 2>/dev/null)")\"}"
+  _fill "{\"committed\":true,\"note\":\"$note\",\"step\":\"$next\",\"head\":\"$(git rev-parse HEAD)\",\"status\":\"$(_js "$(exloom_status_line "$B" "$next" 2>/dev/null)")\",\"summary\":\"$(_js "$(exloom_branch_summary "$B" 2>/dev/null)")\",\"next\":$(_next_json)}"
   ;;
 exloom:planner)
   plan="$(_in plan | tr -d '\r' | tr '\\' '/')"; plan="${plan#./}"; status="$(_in status)"; rec=false

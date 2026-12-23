@@ -83,7 +83,7 @@ fi
 # Bare `.verdicts/` rather than the full `.claude/reviews/` prefix: an absolute
 # Windows path uses backslashes.
 # A run's transcript folder is what marks an agent as part of that run, so it is guarded as a record is.
-VERDICT_RE='\.verdicts([^A-Za-z0-9_-]|$)|\.git[/\\]+([^[:space:]]*[/\\]+)?exloom([^A-Za-z0-9_.-]|$)|\.claude[/\\]reviews[/\\].*\.state([^A-Za-z0-9]|$)|subagents[/\\]+workflows([^A-Za-z0-9_-]|$)|(^|[^A-Za-z0-9_])wf_[A-Za-z0-9]+-[A-Za-z0-9-]+|agent-[A-Za-z0-9_-]+\.jsonl'
+VERDICT_RE='\.verdicts([^A-Za-z0-9_-]|$)|\.exloom-tests([^A-Za-z0-9_-]|$)|\.git[/\\]+([^[:space:]]*[/\\]+)?exloom([^A-Za-z0-9_.-]|$)|\.claude[/\\]reviews[/\\].*\.state([^A-Za-z0-9]|$)|subagents[/\\]+workflows([^A-Za-z0-9_-]|$)|(^|[^A-Za-z0-9_])wf_[A-Za-z0-9]+-[A-Za-z0-9-]+|agent-[A-Za-z0-9_-]+\.jsonl'
 
 # A patch names its targets inside the file, not on the command line.
 _patch_writes_receipts() {
@@ -117,11 +117,7 @@ case "$TOOL" in
     SCAN_CMD="$(exloom_strip_heredocs "$CMD")"
     SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g")"
     SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E 's/(-m|--message=?)[[:space:]]*"[^"]*"//g')"
-    # Destroying the whole reviews tree names neither the verdicts directory nor
-    # the state file, so it needs its own arm. The verb must be in COMMAND
-    # position and the path must be named: a search whose pattern happens to be
-    # `rm` is read-only, and a bare-verb heuristic denies any command line that
-    # removes an unrelated file first.
+    # A command line that only reads, such as a search naming these files, is let through.
     if printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input|person[.]py' && ! _only_reads "$RAW_CMD"; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq 'record-tests[.]sh' \
@@ -139,7 +135,7 @@ case "$TOOL" in
     elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(apply|am)([[:space:]]|$)' \
          && _patch_writes_receipts "$SCAN_CMD"; then
       TARGET="$CMD"
-    elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+[^;&|]*(\.verdicts|\.claude|\.git)' \
+    elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+[^;&|]*(\.verdicts|\.claude|\.git|\.exloom-tests)' \
          && printf '%s' "$SCAN_CMD" | grep -Eq '>[>|]?[[:space:]]*[^[:space:]&/>]|>&[[:space:]]*[^[:space:]0-9-]|(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|sort[[:space:]]+[^|;]*-o'; then
       # After a cd into the receipts folder a relative write names no guarded path.
       TARGET="$CMD"

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# exloom — record-tests.sh: run the pinned test command once and record the result.
-# Writes .claude/reviews/<branch>.verdicts/tests.json (command, exit code, commit) and
-# tests.out (the last 60 lines). The push gate's "tests pass" guarantee reads only this.
+# exloom — record-tests.sh: runs the pinned test command and records the result in <branch>.verdicts/tests.json
+# and the last 60 lines in tests.out. The push gate's "tests pass" guarantee reads only this.
 set -u
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not in a git repository" >&2; exit 2; }
 cd "$ROOT" || exit 2
@@ -13,17 +12,18 @@ TESTCMD="$(exloom_test_command "$HEAD_SHA")"; RUNCMD="$(exloom_gradle_cached "$T
 exloom_work_is_dirty && { echo "record-tests.sh: there are uncommitted changes; commit them first, so the run is of the commit it is recorded against" >&2; exit 2; }
 VDIR=".claude/reviews/${BRANCH}.verdicts"
 mkdir -p "$VDIR" || exit 2
-OUT="$(mktemp)"; OUT2="$(mktemp)"; WT="$(mktemp -d)"   # the suite runs in its own checkout of the commit, so nothing done in this folder meanwhile can touch it
-trap 'rm -f "$OUT" "$OUT2"; git worktree remove --force "$WT" >/dev/null 2>&1; ( rm -rf "$WT" & ) >/dev/null 2>&1' EXIT
-git worktree add -q --detach "$WT" "$HEAD_SHA" >/dev/null 2>&1 || { echo "record-tests.sh: could not check out ${HEAD_SHA:0:12} to run the tests" >&2; exit 2; }
+OUT="$(mktemp)"; OUT2="$(mktemp)"; WT="$ROOT.exloom-tests"; L="$(git rev-parse --absolute-git-dir)/exloom/tests.lock"; trap 'rm -f "$OUT" "$OUT2"; [[ -f "$L/$$" ]] && rm -rf "${L:?}"' EXIT   # kept for its packages; outside .git, where Jest finds no tests
+mkdir -p "${L%/*}"; { mkdir "$L" || { p="$(ls "$L" | head -1)"; ! kill -0 "${p:-none}" && rm -rf "${L:?}" && mkdir "$L"; }; } 2>/dev/null && : > "$L/$$" || { echo "record-tests.sh: another test run is using exloom's checkout" >&2; exit 2; }
+{ [[ "$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" -ef "$WT" && "$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" -ef "$(git rev-parse --path-format=absolute --git-common-dir)" ]] || { git worktree remove --force "$WT"; rm -rf "${WT:?}"; git worktree add -q --detach "$WT" "$HEAD_SHA"; }; } >/dev/null 2>&1 \
+  || { echo "record-tests.sh: could not check out ${HEAD_SHA:0:12} to run the tests" >&2; exit 2; }
 LEFT="$(tr -d '\r' 2>/dev/null < "$VDIR/left-out.txt" | while IFS= read -r p; do [[ "$p" =~ ^[A-Za-z0-9_@+./-]+$ && -n "$(git ls-files --others -- "$p" 2>/dev/null | head -1)" ]] && printf '%s:%s ' "$p" "$(exloom_path_print "$p")"; done)"
 LAST="$(grep -F '"exit":0,' "$VDIR/tests.json" 2>/dev/null | tail -1 | sed -n 's/.*"secs":\([0-9]*\).*/\1/p')"
 LIMIT=$(( ${LAST:-0} * 2 )); (( LIMIT < 3600 )) && LIMIT=3600; (( LIMIT > 14000 )) && LIMIT=14000   # twice the last pass; the hook allows 14400
-TO="$(command -v timeout)"; _suite() { git -C "$WT" reset -q --hard && git -C "$WT" clean -qffd && ( cd "$WT" && ${TO:+timeout $LIMIT} bash -c "$RUNCMD" ) >"$1" 2>&1; }   # nothing a run leaves behind carries into the next
-T0=$SECONDS; _suite "$OUT"; rc=$?; HOW=""
+TO="$(command -v timeout)"; _suite() { git -C "$WT" checkout -q -f --detach "$2" && git -C "$WT" clean -qffdx -e node_modules -e .venv && ( cd "$WT" && ${TO:+timeout $LIMIT} bash -c "$RUNCMD" ) >"$1" 2>&1; }   # only installed packages carry over
+T0=$SECONDS; _suite "$OUT" "$HEAD_SHA"; rc=$?; HOW=""
 if (( rc != 0 && rc != 124 )); then   # a failure the change did not cause never reaches the builder
-  if _suite "$OUT2"; then rc=0; HOW="exloom: passed on a second run; the first failed"
-  elif BASE="$(exloom_fork_point "$HEAD_SHA" 2>/dev/null)" && git -C "$WT" checkout -q -f --detach "$BASE" 2>/dev/null && ! _suite "$OUT2"; then HOW="exloom: the tests fail at the base ${BASE:0:12} too, so this change did not cause it"; fi
+  if _suite "$OUT2" "$HEAD_SHA"; then rc=0; HOW="exloom: passed on a second run; the first failed"
+  elif BASE="$(exloom_fork_point "$HEAD_SHA" 2>/dev/null)" && ! _suite "$OUT2" "$BASE"; then HOW="exloom: the tests fail at the base ${BASE:0:12} too, so this change did not cause it"; fi
 fi
 [[ $rc -eq 124 ]] && printf '\nexloom: the tests were stopped after %s minutes, twice their last passing run or at least 60\n' "$(( LIMIT / 60 ))" >> "$OUT"
 { printf 'exloom ran: %s\n' "$RUNCMD"; tail -60 "$OUT" | tr -d '\r'; [[ -n "$HOW" ]] && echo "$HOW"; } > "$VDIR/tests.out"

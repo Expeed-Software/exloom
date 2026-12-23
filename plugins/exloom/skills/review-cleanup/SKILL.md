@@ -5,7 +5,7 @@ description: Find and archive orphaned review checklists in .claude/reviews/ who
 
 # /review-cleanup
 
-Archive checklists in `.claude/reviews/` whose branches are gone. Never touch a live branch's checklist, and never act without the user's choice. Outside a git repo, or with no `.claude/reviews/`, say so and stop.
+Archive checklists in `.claude/reviews/` whose branches are gone, only as the user chooses. With no `.claude/reviews/`, say so and stop.
 
 ## 1. Find the orphans
 
@@ -20,7 +20,7 @@ git show-ref --verify --quiet "refs/heads/<b>"
 git show-ref --verify --quiet "refs/remotes/origin/<b>"
 ```
 
-If a check fails for any reason other than a clean "not found", treat the branch as live.
+Any other failure than "not found" means live.
 
 ## 2. Report and ask
 
@@ -44,10 +44,11 @@ Load the library as `/exloom` does and run `exloom_merged_worktrees`: each line 
 
 ```bash
 git worktree remove "<path>"
+[ -d "<path>.exloom-tests" ] && git worktree remove --force "<path>.exloom-tests"
 git branch -d "<branch>"
 ```
 
-Never pass `--force`: a worktree with uncommitted changes is kept, and you say what is in it. If `git branch -d` refuses because the merge was a squash, ask once before `git branch -D`. Run this from the main checkout; a session inside the worktree cannot remove it.
+`--force` only for `.exloom-tests`, exloom's test checkout: a worktree with uncommitted changes is kept; say what is in it. If `git branch -d` refuses because the merge was a squash, ask once before `git branch -D`. Run this from the main checkout; a session inside the worktree cannot remove it.
 
 ## 4. Commit
 
