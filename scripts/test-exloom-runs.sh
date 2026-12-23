@@ -196,6 +196,10 @@ repo atbase; choose quick-fix Yes; xset test_command 'exit 3'; commit "pin a fai
 ok "a suite that fails at the base too is not passed" "$(tests; echo $?)" "3"
 ok "...and says the change did not cause it" "$(tail -1 "$V/tests.out" | sed 's/[0-9a-f]\{12\}/<sha>/')" "exloom: the tests fail at the base <sha> too, so this change did not cause it"
 ok "Git Bash's exported HOSTNAME does not reach the tests" "$(HOSTNAME=x bash -c '. "$1"; env | grep -c "^HOSTNAME="' _ "$X/hooks/lib.sh")" "$([[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && echo 0 || echo 1)"
+repo keep; choose quick-fix Yes; printf 'deps/\nleft.txt\n' > .gitignore; printf '[ -f deps/x ] && echo reused; [ -f stray ] && echo stray; mkdir -p deps; touch deps/x stray\n' > run-tests.sh; commit keep; tests
+code src/k.txt; tests
+ok "what the test command installed stays for the next run" "$(grep -c '^reused' "$V/tests.out")" "1"
+ok "...but no other file a run left behind carries over" "$(grep -c '^stray' "$V/tests.out")" "0"
 repo mine; choose quick-fix Yes; printf 'exit 4\n' > run-tests.sh; commit "break the tests"
 ok "a failure the branch caused goes to the builder as it is" "$(tests; echo $?; grep -c '^exloom: ' "$V/tests.out")" "4
 0"
@@ -586,7 +590,7 @@ ok "a builder in the run marks its task done" "$(step exloom:builder '{"task":"1
 commit
 ok "...and the next task is the second" "$(step exloom:step-next '{"step":"pending"}' | f task)" "2"
 ok "a task the run could not build is passed over, so the rest is built" "$(step exloom:step-next '{"step":"pending","task":"2"}' | f step)$(step exloom:step-next '{"step":"pending","task":"2"}' | f task)" "build"
-ok "...and the run tells a person of it at the end, never in between" "$(grep -c "n.step === 'build' && !n.task || n.step === 'push') && skipped.length) return stop('person', { ...n, step: 'blocked' }" "$X/workflows/run.js")$(grep -c "return stop('person', n, .task " "$X/workflows/run.js")" "10"
+ok "...and the run tells a person of it at the end, never in between" "$(grep -c "n.step === 'build' && !n.task || n.step === 'push') && (skipped.length || unconfirmed)) return stop('person', { ...n, step: 'blocked' }" "$X/workflows/run.js")$(grep -c "return stop('person', n, .task " "$X/workflows/run.js")" "10"
 
 printf '# plan 2\n\n### Task 1: new first\n\n### Task 2: new second\n' > docs/plan2.md; sed -i 's#^\*\*Plan:\*\* docs/plan.md#**Plan:** docs/plan2.md#' $CL; commit
 printf '1\n' > .claude/reviews/$B.tasks; commit
@@ -925,7 +929,7 @@ repo hand3; choose quick-fix Yes
 printf '\n## Instructions\n\n- Update the row for 71 in STATUS.md\n- Tests are named with the refs\n\n## Rulings\n' >> "$CL"; git add -A; git commit -qm cl
 code src/a.txt
 ok "the run is handed what the person asked for along with the work" "$(step exloom:step-next '{"step":"pending"}' | grep -c '"instructions":"- Update the row for 71 in STATUS.md\\n- Tests are named with the refs"')" "1"
-ok "the run checks it before the tests, and what it cannot confirm is reported, not a stop" "$(grep -c "askedChecked = true\|Not confirmed from the branch" "$X/workflows/run.js")$(grep -c "it is not done:" "$X/workflows/run.js")" "20"
+ok "the run checks it before the tests, and is never ready while any of it is undone" "$(grep -c "askedChecked = true" "$X/workflows/run.js")$(grep -c "Not confirmed from the branch" "$X/workflows/run.js")$(grep -c "(skipped.length || unconfirmed)" "$X/workflows/run.js")" "101"
 ok "no reviewer is handed it" "$(sed -n '/^function reviewPrompt/,/^}/p' "$X/workflows/run.js" | grep -c instructions)" "0"
 
 section "with nobody there the session waits for its job"
