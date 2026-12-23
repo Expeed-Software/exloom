@@ -26,7 +26,7 @@ _js() { printf '%s' "${1:-}" | LC_ALL=C tr -d '\000-\010\013-\037' | sed -e 's/\
 _deny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$(_js "$1")"; exit 0; }
 _fill() {   # an answer that is not valid JSON is refused, never left for the agent's own to stand
   local p t=(jq -es 'length==1')   # the first tool that runs decides: jq accepts what python refuses
-  for p in python3 python; do "$p" -I -c '' >/dev/null 2>&1 && { t=("$p" -I -c 'import json,sys; json.load(sys.stdin)'); break; }; done
+  for p in python3 python; do "$p" -I -c '' >/dev/null 2>&1 && { t=("$p" -I -X utf8 -c 'import json,sys; json.load(sys.stdin)'); break; }; done
   printf '%s' "$1" | "${t[@]}" >/dev/null 2>&1 || _deny "exloom could not build this step's answer"
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":%s}}\n' "$1"; exit 0; }
 _in() {   # <field of tool_input>: a string or number, else empty
