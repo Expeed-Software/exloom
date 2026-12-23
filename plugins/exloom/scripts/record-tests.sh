@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# exloom — record-tests.sh: run the pinned test command once and record the result.
-# Writes .claude/reviews/<branch>.verdicts/tests.json (command, exit code, commit) and
-# tests.out (the last 60 lines). The push gate's "tests pass" guarantee reads only this.
+# exloom — record-tests.sh: runs the pinned test command and records the result in <branch>.verdicts/tests.json
+# and the last 60 lines in tests.out. The push gate's "tests pass" guarantee reads only this.
 set -u
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not in a git repository" >&2; exit 2; }
 cd "$ROOT" || exit 2
@@ -13,9 +12,9 @@ TESTCMD="$(exloom_test_command "$HEAD_SHA")"; RUNCMD="$(exloom_gradle_cached "$T
 exloom_work_is_dirty && { echo "record-tests.sh: there are uncommitted changes; commit them first, so the run is of the commit it is recorded against" >&2; exit 2; }
 VDIR=".claude/reviews/${BRANCH}.verdicts"
 mkdir -p "$VDIR" || exit 2
-OUT="$(mktemp)"; OUT2="$(mktemp)"; WT="$(mktemp -d)"   # the suite runs in its own checkout of the commit, so nothing done in this folder meanwhile can touch it
-trap 'rm -f "$OUT" "$OUT2"; git worktree remove --force "$WT" >/dev/null 2>&1; ( rm -rf "$WT" & ) >/dev/null 2>&1' EXIT
-git worktree add -q --detach "$WT" "$HEAD_SHA" >/dev/null 2>&1 || { echo "record-tests.sh: could not check out ${HEAD_SHA:0:12} to run the tests" >&2; exit 2; }
+OUT="$(mktemp)"; OUT2="$(mktemp)"; WT="$(git rev-parse --absolute-git-dir)/exloom/tests"; trap 'rm -f "$OUT" "$OUT2"' EXIT   # exloom's own checkout, kept, so what its command installed stays
+{ [[ "$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" -ef "$WT" ]] && git -C "$WT" checkout -q -f --detach "$HEAD_SHA" || { git worktree remove --force "$WT"; rm -rf "${WT:?}"; mkdir -p "${WT%/*}" && git worktree add -q --detach "$WT" "$HEAD_SHA"; }; } >/dev/null 2>&1 \
+  || { echo "record-tests.sh: could not check out ${HEAD_SHA:0:12} to run the tests" >&2; exit 2; }
 LEFT="$(tr -d '\r' 2>/dev/null < "$VDIR/left-out.txt" | while IFS= read -r p; do [[ "$p" =~ ^[A-Za-z0-9_@+./-]+$ && -n "$(git ls-files --others -- "$p" 2>/dev/null | head -1)" ]] && printf '%s:%s ' "$p" "$(exloom_path_print "$p")"; done)"
 LAST="$(grep -F '"exit":0,' "$VDIR/tests.json" 2>/dev/null | tail -1 | sed -n 's/.*"secs":\([0-9]*\).*/\1/p')"
 LIMIT=$(( ${LAST:-0} * 2 )); (( LIMIT < 3600 )) && LIMIT=3600; (( LIMIT > 14000 )) && LIMIT=14000   # twice the last pass; the hook allows 14400

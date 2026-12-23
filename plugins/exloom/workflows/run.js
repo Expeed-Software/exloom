@@ -109,7 +109,8 @@ for (let i = 0; i < 120; i++) {
   if (repeats >= 2) return stop('stuck', n, `the step "${n.step}" did not move the branch forward: ${n.reason}`)
   if (proving && (PERSON.includes(n.step) || ['proof', 'push'].includes(n.step))) { await proving; last = ''; continue }
   if (PERSON.includes(n.step)) return { ...stop('person', n), findings: n.findings || [] }
-  if ((n.step === 'build' && !n.task || n.step === 'push') && skipped.length) return stop('person', { ...n, step: 'blocked' }, `the rest of the plan is built, but not:\n${skipped.map(s => `- task ${s.task}: ${s.note}`).join('\n')}`)
+  if (n.step === 'push' && unconfirmed) unconfirmed = (await notDone(n)) ?? '- the run could not check what the person asked for'   // never ready while something asked for is undone
+  if ((n.step === 'build' && !n.task || n.step === 'push') && (skipped.length || unconfirmed)) return stop('person', { ...n, step: 'blocked' }, `the rest is built, but not:\n${[...skipped.map(s => `- task ${s.task}: ${s.note}`), unconfirmed].filter(Boolean).join('\n')}`)
 
   if (n.step === 'commit') { await commit('Report'); continue }
   if (n.step === 'commit-work') {
@@ -201,7 +202,7 @@ for (let i = 0; i < 120; i++) {
     phase('Report')
     const c = await commit('Report')
     if (c && c.step && c.step !== 'push') { if (++notPushed > 3) return stop('stuck', n, `after the records were committed the next step is still ${c.step}, not push`); last = ''; continue }
-    const did = !n.instructions ? '' : `\nAsked along with the work:\n${n.instructions}` + (unconfirmed ? `\nNot confirmed from the branch, for the person to check:\n${unconfirmed}` : '')
+    const did = !n.instructions ? '' : `\nAsked along with the work, and done:\n${n.instructions}`
     return { status: 'ready', step: 'push', branch: n.branch, folder, reason: '', summary: (c ? c.summary : '') + did, line: c ? c.status : '' }
   }
   return stop('stuck', n, `exloom:run has no rule for the step "${n.step}"`)
