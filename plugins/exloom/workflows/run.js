@@ -146,7 +146,7 @@ for (let i = 0; i < 120; i++) {
     phase('Tests')
     const t = suiteFailed && suiteFailed.head === n.head ? suiteFailed : await tests()
     if (t && t.passed) { failedTests = 0; continue }
-    if (++failedTests > 3) return stop('person', n, `the pinned tests still fail after three attempts:\n${t ? t.output : ''}`)
+    if (++failedTests > 3 || (t && /fail at the base \S+ too/.test(t.output))) return stop('person', n, `the pinned tests fail and this branch did not fix them:\n${t ? t.output : ''}`)
     const b = await work(`The pinned test command failed on branch ${n.branch}. Its output ends:\n${t ? t.output : '(none)'}\n\nFind the cause, fix it and commit. If there are uncommitted changes, commit them first. Do not weaken or delete a test to make it pass.\nReturn task "".`,
       { agentType: 'exloom:builder', schema: BUILT, label: 'fix failing tests', phase: 'Tests' })
     if (!b || b.status !== 'done') return stop('person', n, `the pinned tests fail and could not be fixed: ${b ? b.note : ''}\n${t ? t.output : ''}`)

@@ -188,6 +188,17 @@ repo dirty; choose quick-fix Yes; code src/a.txt; printf 'edit\n' >> src/a.txt
 ok "a run over uncommitted changes is refused" "$(bash "$X/scripts/record-tests.sh" >/dev/null 2>&1; echo $?)" "2"
 ok "...and records nothing" "$(test -f "$V/tests.json" && echo yes || echo no)" "no"
 
+section "a test failure the change did not cause never reaches the builder"
+repo flaky; choose quick-fix Yes; printf 'f=%s; [ -f "$f" ] && exit 0; touch "$f"; exit 1\n' "$REG/.flaky" > run-tests.sh; rm -f "$REG/.flaky"; commit flaky
+ok "a suite that passes on a second run is recorded as passing" "$(tests; echo $?)" "0"
+ok "...and says the first run failed" "$(tail -1 "$V/tests.out")" "exloom: passed on a second run; the first failed"
+repo atbase; choose quick-fix Yes; xset test_command 'exit 3'; commit "pin a failing command"
+ok "a suite that fails at the base too is not passed" "$(tests; echo $?)" "3"
+ok "...and says the change did not cause it" "$(tail -1 "$V/tests.out" | sed 's/[0-9a-f]\{12\}/<sha>/')" "exloom: the tests fail at the base <sha> too, so this change did not cause it"
+repo mine; choose quick-fix Yes; printf 'exit 4\n' > run-tests.sh; commit "break the tests"
+ok "a failure the branch caused goes to the builder as it is" "$(tests; echo $?; grep -c '^exloom: ' "$V/tests.out")" "4
+0"
+
 section "the start questions are recorded from the person's click, recommended or not"
 repo start; git commit -q --allow-empty -m start
 ask "Is this a quick fix, on branch $B?" "No (Recommended)"
