@@ -8,6 +8,7 @@ OUT="$R/bench/results/$(git -C "$R" rev-parse HEAD:plugins/exloom).tsv"
 PY="${BENCH_PYTHON:-python}"; CLI="${BENCH_CLAUDE:-$(command -v claude)}"
 "$PY" -c 'import claude_agent_sdk' 2>/dev/null || { echo "bench: $PY needs claude-agent-sdk: pip install -r bench/requirements.txt" >&2; exit 1; }
 L="$(mktemp -d)"; mkdir -p "$R/bench/results"; : > "$OUT.part"
+git -C "$R" archive HEAD plugins/exloom | tar -x -C "$L" && PLUGIN="$L/plugins/exloom"   # a session under test cannot edit the code being measured
 while IFS=$'\t' read -r name src base most prompt; do
   [[ -z "$name" || "$name" == \#* ]] && continue
   printf '/exloom:exloom %s\n' "$prompt" > "$L/$name.prompt"

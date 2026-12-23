@@ -12,8 +12,8 @@ TESTCMD="$(exloom_test_command "$HEAD_SHA")"; RUNCMD="$(exloom_gradle_cached "$T
 exloom_work_is_dirty && { echo "record-tests.sh: there are uncommitted changes; commit them first, so the run is of the commit it is recorded against" >&2; exit 2; }
 VDIR=".claude/reviews/${BRANCH}.verdicts"
 mkdir -p "$VDIR" || exit 2
-OUT="$(mktemp)"; OUT2="$(mktemp)"; WT="$(git rev-parse --absolute-git-dir)/exloom/tests"; L="$WT.lock"; trap 'rm -f "$OUT" "$OUT2"; [[ -f "$L/$$" ]] && rm -rf "${L:?}"' EXIT   # exloom's own checkout, kept for its packages
-mkdir -p "${WT%/*}"; { mkdir "$L" || { p="$(ls "$L" | head -1)"; ! kill -0 "${p:-none}" && rm -rf "${L:?}" && mkdir "$L"; }; } 2>/dev/null && : > "$L/$$" || { echo "record-tests.sh: another test run is using exloom's checkout" >&2; exit 2; }
+OUT="$(mktemp)"; OUT2="$(mktemp)"; WT="$ROOT.exloom-tests"; L="$(git rev-parse --absolute-git-dir)/exloom/tests.lock"; trap 'rm -f "$OUT" "$OUT2"; [[ -f "$L/$$" ]] && rm -rf "${L:?}"' EXIT   # kept for its packages; outside .git, where Jest finds no tests
+mkdir -p "${L%/*}"; { mkdir "$L" || { p="$(ls "$L" | head -1)"; ! kill -0 "${p:-none}" && rm -rf "${L:?}" && mkdir "$L"; }; } 2>/dev/null && : > "$L/$$" || { echo "record-tests.sh: another test run is using exloom's checkout" >&2; exit 2; }
 { [[ "$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" -ef "$WT" ]] || { git worktree remove --force "$WT"; rm -rf "${WT:?}"; git worktree add -q --detach "$WT" "$HEAD_SHA"; }; } >/dev/null 2>&1 \
   || { echo "record-tests.sh: could not check out ${HEAD_SHA:0:12} to run the tests" >&2; exit 2; }
 LEFT="$(tr -d '\r' 2>/dev/null < "$VDIR/left-out.txt" | while IFS= read -r p; do [[ "$p" =~ ^[A-Za-z0-9_@+./-]+$ && -n "$(git ls-files --others -- "$p" 2>/dev/null | head -1)" ]] && printf '%s:%s ' "$p" "$(exloom_path_print "$p")"; done)"

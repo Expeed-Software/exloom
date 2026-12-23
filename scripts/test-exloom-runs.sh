@@ -196,10 +196,11 @@ repo atbase; choose quick-fix Yes; xset test_command 'exit 3'; commit "pin a fai
 ok "a suite that fails at the base too is not passed" "$(tests; echo $?)" "3"
 ok "...and says the change did not cause it" "$(tail -1 "$V/tests.out" | sed 's/[0-9a-f]\{12\}/<sha>/')" "exloom: the tests fail at the base <sha> too, so this change did not cause it"
 ok "Git Bash's exported HOSTNAME does not reach the tests" "$(HOSTNAME=x bash -c '. "$1"; env | grep -c "^HOSTNAME="' _ "$X/hooks/lib.sh")" "$([[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && echo 0 || echo 1)"
-repo keep; choose quick-fix Yes; printf 'node_modules/\nbuild/\n' > .gitignore; printf '[ -f node_modules/x ] && echo reused; [ -f stray ] && echo stray; [ -f build/y ] && echo built; mkdir -p node_modules build; touch node_modules/x stray build/y\n' > run-tests.sh; commit keep; tests
+repo keep; choose quick-fix Yes; printf 'node_modules/\nbuild/\n' > .gitignore; printf 'git rev-parse --show-toplevel; [ -f node_modules/x ] && echo reused; [ -f stray ] && echo stray; [ -f build/y ] && echo built; mkdir -p node_modules build; touch node_modules/x stray build/y\n' > run-tests.sh; commit keep; tests
 code src/k.txt; tests
 ok "installed packages stay for the next run" "$(grep -c '^reused' "$V/tests.out")" "1"
 ok "...but nothing else a run left behind carries over, ignored or not" "$(grep -c '^stray\|^built' "$V/tests.out")" "0"
+ok "the tests run outside .git, where Jest would find none" "$(grep -c '/keep\.exloom-tests$' "$V/tests.out")" "1"
 L="$(git rev-parse --absolute-git-dir)/exloom/tests.lock"; mkdir -p "$L"; : > "$L/$$"
 ok "a second test run at the same time is refused" "$(tests; echo $?)" "2"
 rm -f "$L/$$"; : > "$L/999999"
@@ -545,6 +546,9 @@ ok "the tests step runs the pinned command itself and reports that it passed" "$
 ok "...and the run is recorded against this commit" "$(grep -c "\"head\":\"$(git rev-parse HEAD)\"" $V/tests.json)" "1"
 printf 'exit 3\n' > run-tests.sh; commit
 ok "a failing command is reported as failed whatever the placeholder said" "$(step exloom:step-tests '{"passed":true}' | f passed)" "false"
+nx() { python3 -I -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["updatedInput"]["next"]["step"])' 2>&1 | tail -1; }
+ok "the tests step brings back the next step, as valid JSON" "$(step exloom:step-tests '{"passed":true}' | nx)" "$(step exloom:step-next '{"step":"pending"}' | f step)"
+ok "...and so does the commit step" "$(step exloom:step-commit '{"committed":false}' | nx)" "$(step exloom:step-next '{"step":"pending"}' | f step)"
 printf 'exit 0\n' > run-tests.sh; commit; tests
 ok "the review step names the reviewer and that it reads the whole branch" "$(step exloom:step-next '{"step":"pending"}' | grep -c '"step":"review".*"agent":"l1-reviewer","mode":"full"')" "1"
 
