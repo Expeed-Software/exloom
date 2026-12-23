@@ -148,7 +148,7 @@ Run `/exloom-setup` once: it pins and dry-runs the test command and checks that 
 
 **Per branch.** The first `/exloom` on a branch counts as a yes once the repository is set up; before that it asks "Use exloom on this branch?". A yes commits the branch's checklist, which is what the hooks read, so every later session on that branch behaves the same. A branch with no checklist is never gated. In a set-up repository the review records are guarded on every branch.
 
-The gate is not enforcement. It is hooks in the developer's own session, and `EXLOOM_REVIEW_SKIP=1` turns them off. What actually stops an unreviewed change from merging is CI and branch protection; the gate's job is to produce the evidence those checks can read.
+The gate is not enforcement. It is hooks in the developer's own session, and `EXLOOM_REVIEW_SKIP=1` turns off two of them: the push gate (`block-unverified-push.sh`) and the guard on hand-written records (`protect-verdicts.sh`). The other hooks keep running. What actually stops an unreviewed change from merging is CI and branch protection; the gate's job is to produce the evidence those checks can read.
 
 It applies to **feature branches only**: work committed directly to `main`, `master`, `dev` or `develop` is not gated, so start on a branch.
 
@@ -195,7 +195,7 @@ Where the proof is owed, anything but `PROVED`, `TESTS_ONLY` or `NOT_TESTABLE` n
 - A branch in flight keeps its recorded approvals and verdicts and continues from the step `/exloom` names.
 - 7.0 is the gate on the developer's machine. The check on the server, which reads the same committed records in CI, is planned as the first step of level 2 (see ROADMAP.md).
 
-Emergency bypass: `EXLOOM_REVIEW_SKIP=1` in your Claude Code session env. It is honoured unconditionally, and records itself in `.claude/reviews/<branch>.bypass.json` — commit that with the change so the bypass is findable afterwards.
+Emergency bypass: `EXLOOM_REVIEW_SKIP=1` in your Claude Code session env. Those two hooks honour it unconditionally, and it records itself in `.claude/reviews/<branch>.bypass.json` — commit that with the change so the bypass is findable afterwards.
 
 Runs with no one present: `headless_approval: true` in `.exloom.yml` lets a headless or SDK run (`claude -p`, CI) stand in for the spec approval and the test-command confirmation. It is read from the main line only, so it takes effect once merged, and it does nothing in a session where a person can be asked. An administrator can allow the same, for such runs only, for every repository on a machine with `"EXLOOM_HEADLESS_APPROVE": "1"` under `env` in Claude Code's managed settings (`managed-settings.json`, which only an administrator can write: `C:\Program Files\ClaudeCode\` on Windows, `/Library/Application Support/ClaudeCode/` on macOS, `/etc/claude-code/` on Linux). User or repository settings never count. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl` and the report shows the guarantee as accepted, not met, and names which of the two allowed it. It never stands in for accepting a finding or an unproved change. Such a run always goes the new-feature way, and the session waits for its job and ends with one line a caller can read: `exloom: ready, <branch>` or `exloom: needs a decision, <step>, <branch>`. A wrapper of your own that starts a job and ends its turn must set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, or Claude Code stops background work 10 minutes after the last turn.
 

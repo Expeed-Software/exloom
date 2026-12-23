@@ -28,7 +28,7 @@ If a quick fix turns out to matter, `/harden` recovers the spec from the diff an
 
 The first `/exloom` on a branch counts as a yes once the repository is set up; before that it asks "Use exloom on this branch?" A yes commits the branch's checklist, and that committed checklist is what every hook reads, so the answer holds for every later session on the branch. A branch with no checklist is not checked; in a set-up repository the review records are still guarded on every branch.
 
-This is not enforcement. It is hooks in the developer's own session, and `EXLOOM_REVIEW_SKIP=1` turns them off. What actually stops an unreviewed change from merging is CI and branch protection; the gate's job is to produce evidence those checks can read.
+This is not enforcement. It is hooks in the developer's own session, and `EXLOOM_REVIEW_SKIP=1` turns off two of them: the push gate (`block-unverified-push.sh`) and the guard on hand-written records (`protect-verdicts.sh`). The other hooks keep running. What actually stops an unreviewed change from merging is CI and branch protection; the gate's job is to produce evidence those checks can read.
 
 With no test command committed, the first `/exloom` on a branch pins one and asks the person to confirm it, in the same dialog as the spec approval. A repository that wants one command for everyone has its lead commit it once through `/exloom-setup`.
 

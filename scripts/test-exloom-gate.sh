@@ -1451,6 +1451,11 @@ for d in "$RDM" "$HIW" "$XR/skills/review-gate/SKILL.md" "$XR/skills/smoke-test/
      "$(grep -qE 'recommended only when a screen changes' "$d" && echo a)$(grep -qE 'skipped when only tests or docs changed' "$d" && echo b)$(grep -qE 'fixed and committed, and the review then covers that commit' "$d" && echo c)" "abc"
 done
 ok "F-001/R-15/AC-2 nothing says it runs on every branch or cannot reopen a review" "$(grep -lE 'Both run on every branch|cannot reopen a review|none of them can reopen a review' "$RDM" "$HIW" "$XR"/skills/*/SKILL.md | grep -c .)" "0"
+BYP="$(cd "$HOOKS_ABS" && grep -lF 'EXLOOM_REVIEW_SKIP:-0' *.sh | tr '\n' ' ')"
+ok "F-001/R-16/AC-2 two hooks honour the bypass" "$BYP" "block-unverified-push.sh protect-verdicts.sh "
+for d in "$RDM" "$HIW"; do
+  ok "F-001/R-16/AC-1 ${d#"$XR"/} names them and says the rest keep running" "$(for h in $BYP; do grep -qF "\`$h\`" "$d" && printf y; done)$(grep -qF 'The other hooks keep running' "$d" && printf y)$(grep -c 'turns them off' "$d")" "yyy0"
+done
 
 section "round-3 blockers: forgery, binding, writing ABOUT the guarded path"
 
