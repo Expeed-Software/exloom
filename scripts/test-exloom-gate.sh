@@ -1576,8 +1576,9 @@ ok "source changed with no test and the suite fails -> NOT PROVED" "$(prove "$B"
 
 # D. Docs-only changes have nothing to prove.
 proofrepo docsonly 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA"
-printf '# notes\n' > README.md
+printf '# notes\n' > README.md; git add -A >/dev/null 2>&1; git commit -qm notes >/dev/null 2>&1
 ok "docs-only change -> nothing to prove" "$(prove "$B")" "2"
+ok "F-001/R-1/AC-2 ...and that is recorded, so an owed proof is met" "$(proofres)" "NOT_TESTABLE"
 
 # E. The working tree must be untouched — everything runs in a throwaway worktree.
 cd "$REG/weak" || exit 1

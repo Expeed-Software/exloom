@@ -65,7 +65,7 @@ $ bash record-smoke.sh -- curl -s -XPOST localhost:8080/orders/quote -d '{"unitP
 {"error":"InvalidDiscount","gross":1,"discount":99}
 ```
 
-The proof and the smoke test are reports. Nothing is committed for them, so they cannot reopen a review. If run 2 had **passed**, the test does not test the change; the report would say `0 of 1 proved` and you would see that before the push, not a green tick.
+You had answered `Prove it` and `Run it`. If run 2 had **passed**, the test does not test the change, and you would be asked whether to ship without that proof.
 
 ## `review`
 

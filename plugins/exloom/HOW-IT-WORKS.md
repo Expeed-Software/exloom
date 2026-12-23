@@ -50,8 +50,8 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `review` | a required reviewer has not covered this code | the run dispatches L1, then the others with L1's findings. Past 2000 changed lines L1 reads the branch in parts, in parallel, and its review counts only when every part has a verdict. Each returns its verdict and a hook records it. A proof that is owed runs at the same time |
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim; the tests the fix touched run, then the same reviewer in verify mode, before the full suite |
 | `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket |
-| `proof` | a risky change has no proof run on this code | `scripts/prove-change-is-tested.sh` |
-| `accept-unproved` | the change is risky and no test is proved to catch it | one click: ship it anyway, or add a test |
+| `proof` | a risky change, or one where the person answered `Prove it`, has no proof run on this code | `scripts/prove-change-is-tested.sh` |
+| `accept-unproved` | a proof is owed and no test is proved to catch the change | one click: ship it anyway, or add a test |
 | `leftover` | the tests ran with an untracked file the builder called generated, and no person has left it out | one click per path, bound to its contents: leave it out of git, or commit or delete it |
 | `push` | the three guarantees hold | the gate lets it through |
 | `blocked` | a plan task could not be built (the rest is), or the gate cannot name a next step | read the reason it gives |
@@ -72,7 +72,7 @@ Tests, the smoke test and the proof commit no code, so none of them can reopen a
 
 ## The proof, and what it costs
 
-It runs on every risky change.
+It runs on every risky change, whatever was answered at the start, and on any change where the person answered `Prove it`.
 
 `prove-change-is-tested.sh` runs your tests at the base commit, then at the base with your tests added, then with change and tests together. If your tests pass without your change, they do not test it.
 
@@ -80,7 +80,7 @@ It runs **only the tests your diff touches**, which is why it takes seconds. Whe
 
 When your tests need code the change adds, they cannot build at the base. The proof then puts back one changed file at a time, largest first, keeping the rest: if the tests build and their report shows an assertion failing, the change is proved (`put-back`). Only when no file does that is it recorded as not applicable.
 
-It is a report: `n of m criteria proved`, in the checklist and the summary. It holds a push only for a risky change with nothing proved, and then only until a person says to ship it.
+It is a report: `n of m criteria proved`, in the checklist and the summary. It holds a push only where it is owed and nothing is proved, and then only until a person says to ship it.
 
 The **whole suite** is guarantee 3: `record-tests.sh` runs the pinned command on the committed code. It runs here on every branch, with a time limit of twice its last passing run and at least an hour; a run cut off by the limit is recorded as out of time, not failed. A plain Gradle 7.6+ test command runs with `--build-cache`, so a fresh job folder reuses compiled classes, and with `--rerun` after each test task, so no test result is ever taken from the cache.
 

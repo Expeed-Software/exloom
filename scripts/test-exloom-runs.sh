@@ -257,8 +257,8 @@ git checkout -q $B; git merge -q --no-edit main >/dev/null 2>&1; choose quick-fi
 ok "an exloom 7.0 ci setting does not stand in for a local run" "$(g G3)" "not met"
 
 section "risk decides the reviewers"
-repo noproof; choose quick-fix Yes; code src/routes/users.js 'requireAuth(req)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED
-ok "a risky change needs the proof in every repository" "$(next)" "proof"
+repo noproof; choose quick-fix Yes; choose prove "Skip it"; code src/routes/users.js 'requireAuth(req)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED
+ok "F-001/R-2/AC-1 a risky change needs the proof, Skip it or not" "$(g G3) $(next)" "not met proof"
 repo risk; choose quick-fix Yes; code src/a.txt
 ok "a small change gets one reviewer" "$(exloom_required_reviewers HEAD)" "l1-reviewer"
 ok "...and is normal" "$(exloom_risk HEAD)" "normal"
@@ -289,7 +289,9 @@ ok "the branch can be pushed" "$(next)" "push"
 code src/AuthService.java 'checkAuth(again)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_APPLICABLE
 ok "a yes covers only the code it was given for: a later fix asks again" "$(g G3)" "not met"
 ask "Prove a test catches the change, on branch $B?" "Skip it (Recommended)"
-ok "a person who chose to skip the proof at the start is not asked again" "$(g G3) $(next)" "accepted push"
+ok "F-001/R-2/AC-2 Skip it at the start does not waive the result" "$(g G3) $(next)" "not met accept-unproved"
+ask "Ship branch $B with no test proved to catch the change?" Yes
+ok "F-001/R-2/AC-2 ...only the Ship answer does" "$(g G3) $(next)" "accepted push"
 printf 'R-1 · event: WHEN a user signs in THE SYSTEM SHALL issue a JWT\n' > "$REG/spec-a.md"; printf 'R-1 · event: WHEN asked THE SYSTEM SHALL list sports\n' > "$REG/spec-b.md"
 ok "the proof is recommended from the spec: for auth, not for a plain listing" "$(exloom_prove_recommended "$REG/spec-a.md")|$(exloom_prove_recommended "$REG/spec-b.md")" "Prove it|Skip it"
 ok "...and the pull request note names who chose it" "$(exloom_pr_note "$B" | grep -c 'no test is proved to catch this change; t chose')" "1"
@@ -299,6 +301,15 @@ ok "the push step stops after three commits that do not lead to push" "$(grep -c
 ok "a run whose hooks do not answer names the Claude Code version exloom needs" "$(grep -c 'exloom needs Claude Code 2.1.353 or later' "$X/workflows/run.js")" "1"
 repo normalproof; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED; proof NOT_PROVED
 ok "on a normal change an unproved result does not block" "$(next)" "push"
+choose prove "Skip it"
+ok "F-001/R-1/AC-4 ...nor with Skip it" "$(g G3) $(next)" "met push"
+repo wantproof; choose quick-fix Yes; choose prove "Prove it"; code src/a.txt; tests; verdict l1-reviewer APPROVED
+ok "F-001/R-1/AC-1 Prove it makes a normal change owe the proof" "$(g G3) $(next)" "not met proof"
+proof NOT_PROVED
+ok "F-001/R-1/AC-2 ...and an unproved result waits for a person" "$(g G3) $(next)" "not met accept-unproved"
+proof TESTS_ONLY
+ok "F-001/R-1/AC-2 ...while a result that has nothing to prove meets it" "$(g G3) $(next)" "met push"
+ok "F-001/R-2/AC-3 both texts of the prove question say a risky change is proved anyway" "$(grep -c 'a risky change is proved anyway' "$X/skills/exloom/SKILL.md")" "2"
 
 section "documents are not code, and code is not a document because of its name"
 doc() { git checkout -q -B d/$RANDOM main; mkdir -p "$(dirname "$1")"; printf '%s\n' "${2:-x}" > "$1"; commit p; exloom_risk HEAD; }
@@ -551,6 +562,9 @@ ok "...and an agent of any other kind is left alone" "$(step general-purpose '{"
 code src/a.txt
 ok "the next step after the code is the review, with the full suite alongside" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f suite)" "review true"
 ok "...and no proof for a normal change" "$(step exloom:step-next '{"step":"pending"}' | f proof)" "false"
+choose prove "Prove it"
+ok "F-001/R-1/AC-3 ...unless the person answered Prove it" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f proof)" "review true"
+choose prove "Skip it"
 code src/routes/users.js 'requireAuth(req)'
 ok "a risky change starts its proof alongside the review" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f proof)" "review true"
 git reset -q --hard HEAD~1

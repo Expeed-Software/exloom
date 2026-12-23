@@ -333,7 +333,7 @@ if [[ -z "$SRC" && -n "$TST" ]]; then
   echo "TESTS_ONLY — only tests changed, so there is no source change to prove."
   exit 0
 fi
-[[ -n "$SRC" ]] || { echo "no source changes to prove (docs only)" >&2; exit 2; }
+[[ -n "$SRC" ]] || { _receipt_early NOT_TESTABLE docs-only; echo "no source changes to prove (docs only)" >&2; exit 2; }
 _all_not_testable=1
 while IFS= read -r f; do not_testable "$f" || { _all_not_testable=0; break; }; done <<< "$SRC"
 if [[ $_all_not_testable -eq 1 ]]; then
@@ -767,7 +767,7 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
   echo "     That earns the three-run proof, which is the strongest evidence here."
   echo "  2. If the change is PURELY ADDITIVE — a new API, a new control — then"
   echo "     no such interface exists and this proof cannot apply, however the"
-  echo "     test is written. On a risky change a person is asked whether to ship it."
+  echo "     test is written. Where a proof is owed a person is asked whether to ship it."
   echo
   echo "--- last 25 lines ---"; tail -25 "$WT/.exloom-out" 2>/dev/null
   exit 0
