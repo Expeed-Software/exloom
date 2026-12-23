@@ -16,10 +16,7 @@ if [[ -p /dev/stdin || ! -t 0 ]]; then
   IFS= read -r -d '' HOOK_INPUT || true
 fi
 
-# ---------- bypass ----------
-# Read the payload FIRST, so the receipt can name the tool that was let through.
-# A line saying only "a bypass happened" answers none of the questions a reader
-# of it will have.
+# Bypass: the payload is read first, so the receipt can name the tool that was let through.
 if [[ "${EXLOOM_REVIEW_SKIP:-0}" == "1" ]]; then
   # shellcheck source=/dev/null
   . "$SCRIPT_DIR/lib.sh"
@@ -238,10 +235,7 @@ Run /exloom: its push step commits it in one commit."
     # checklist against ITS tip, from the ref (its working tree isn't present).
     exloom_gate ".claude/reviews/${br}.md" "refs/heads/${br}" "push / open a PR for '$br'"
   fi
-  # Any non-zero result is a block, the round cap included. The cap does not get
-  # a softer exit code: an approve/cancel prompt cannot express two of its three
-  # answers, so it blocks like everything else and hands the session a question
-  # to put to the user.
+  # Any non-zero result blocks, the round cap included: an approve/cancel prompt cannot express its answers.
   case "$?" in 0) ;; *) exit 2 ;; esac
 done
 

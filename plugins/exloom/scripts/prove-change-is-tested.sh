@@ -416,20 +416,10 @@ CMD_BASE="$TESTCMD"; CMD_HEAD="$TESTCMD"
   [[ "$SELECTION_SOURCE" != fallback ]] && echo "selection: ${SELECTION:-none} (${SELECTION_SOURCE})"
 }
 
-# ---------- write the receipt ----------
-# Into the SAME protected directory as reviewer receipts, for the same reason:
-# protect-verdicts.sh denies writing there by hand, so this file is evidence that
-# the check ran, not an assertion that it did. Only this script writes it, and
-# the gate requires one covering the commit being shipped.
-#
-# Without a receipt this is a script somebody has to remember to run, which is
-# exactly the category of thing the gate exists to stop relying on.
+# The receipt goes in the protected verdicts folder, which nobody may write by hand, so it is evidence the check ran.
 
-# ---------- which acceptance criteria did the suite run? ----------
-# The ref goes in the test NAME, so one JUnit-XML parser covers every runner
-# instead of one annotation reader per framework. Both `F-012/R-3/AC-2` and
-# `F012_R3_AC2` are read, since a method name cannot contain `/` or `-`.
-# Only passing cases count.
+# Criteria refs are read from passing test names, F-012/R-3/AC-2 or F012_R3_AC2 (a method name cannot hold / or -),
+# so one JUnit parser covers every runner.
 _criteria_from_reports() {   # _criteria_from_reports <worktree>
   local wt="$1" reports=""
   if [[ -z "$reports" ]]; then
@@ -446,11 +436,8 @@ _criteria_from_reports() {   # _criteria_from_reports <worktree>
     ( cd "$wt" && printf '%s\n' "$reports" | PAIRS="${2:-}" python3 -I -X utf8 -c '
 import os, sys, re, xml.etree.ElementTree as ET
 REF = re.compile(r"F-?(\d+)[/_]R-?(\d+)[/_]AC-?(\d+)")
-# XXE and billion-laughs both need a DTD, and a JUnit report never has one, so
-# refusing any file that declares one closes both without needing defusedxml —
-# which cannot be assumed present on a developer machine or a CI image. These
-# files are normally written by the repo test runner, but a proof run parses
-# whatever is on disk, and that is not the same trust boundary.
+# XXE and billion-laughs both need a DTD and a JUnit report never has one, so a file declaring one is
+# refused; defusedxml cannot be assumed installed, and the reports on disk are not trusted.
 DTD = re.compile(rb"<!(DOCTYPE|ENTITY)", re.I)
 found = set()
 tests = {}
@@ -490,15 +477,7 @@ else:
   fi
 }
 
-# The receipt records HOW the result was reached, not only what it was. The three
-# outcomes are not equally strong claims, and a reader who cannot tell them apart
-# has a number without its units:
-#
-#   three-run       the tests ran without the change and failed. Strongest.
-#   put-back        the tests failed with one changed file put back and the rest kept.
-#   not-applicable  the tests cannot compile without the change, so the question
-#                   cannot be asked. Weakest: it shows the tests depend on the
-#                   change, not that they would notice it being wrong.
+# The receipt records how the result was reached: three-run (strongest), put-back, or not-applicable (weakest).
 _receipt() {
   local result="$1" method="${2:-three-run}" branch vdir head
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 0
@@ -546,16 +525,7 @@ if [[ "$SELECTION_SOURCE" == fallback && -n "$_chk_sel" ]] \
 fi
 
 
-# ---------- RUN 1: base source + base tests. MUST PASS. ----------
-# Without this control the whole check is meaningless, because "the tests failed
-# without the change" and "the tests cannot run here at all" look identical.
-# Every one of these produces a failure at base that proves nothing:
-#   - the new test references a symbol the change introduced, so it does not
-#     compile at base — the modal case for any change that adds a function;
-#   - `git worktree add` does not copy gitignored files, so node_modules, .venv,
-#     vendor and target are absent and every run fails on a missing dependency;
-#   - a broken runner, an OOM, a daemon crash, or a `--cmd` that always fails.
-# The control turns all of those into "the environment cannot run the suite".
+# Run 1, base source and base tests, must pass: else "fails without the change" and "cannot run here" look alike.
 if [[ -z "$TST" ]]; then
   git -C "$WT" checkout -q "$HEAD0" >/dev/null 2>&1 || { echo "worktree failed" >&2; exit 2; }
   _how="full-suite"
@@ -597,10 +567,8 @@ else
   echo "run 1/3: base source + base tests (control — must pass)…"
   _in_wt "$CMD_BASE" "$WT/.base-out"
   base_rc=$?
-  # An adapter builds commands for toolchains exloom cannot run, so one being
-  # wrong for a given project is a matter of when. That must cost minutes, not a
-  # blocked push: retry on the pinned suite before concluding anything, and if
-  # THAT passes, the narrowing was at fault and the whole run goes wide.
+  # A narrowed command is a guess at the project's toolchain: if it fails, retry on the pinned suite,
+  # and if that passes the narrowing was at fault and the whole run goes wide.
   if [[ $base_rc -ne 0 && "$SELECTION_SOURCE" != "fallback" ]]; then
     echo "run 1/3: the narrowed command did not pass here; retrying on the pinned suite…"
     _in_wt "$TESTCMD" "$WT/.base-out" wide
@@ -618,11 +586,8 @@ if [[ $base_rc -ne 0 ]]; then
   echo "Nothing can be concluded: a failure with your tests added would be"
   echo "indistinguishable from the environment simply not working here."
   echo
-  # A pinned command whose filter selects nothing at the base is a different
-  # problem from a missing dependency, and pointing at node_modules sends the
-  # reader to the wrong place. The usual cause is a committed command naming test
-  # classes another branch added: they do not exist at this base, so the filter
-  # matches nothing and the proof is void for every branch without them.
+  # A filter that selects nothing at the base usually names test classes another branch added;
+  # that is not a missing dependency, so the message must not point at node_modules.
   if grep -qiE 'No tests found for given includes|no tests (were )?found|matched no tests|ERROR: not found: |No test files found|no tests ran' \
        "$WT/.base-out" 2>/dev/null; then
     echo "The command's test FILTER matched nothing at the base commit — see below."
@@ -665,10 +630,8 @@ echo "run 2/3: base source + your $copied test file(s) (must fail)…"
 _in_wt "$CMD_HEAD" "$WT/.exloom-out"
 rc=$?
 
-# A criterion ref in a test name is a claim, and a test that passes against the
-# BASE source does not notice the change whatever it is called. Subtracting this
-# set from run 3's leaves the criteria the runs actually prove. Captured now,
-# because run 3 reuses this worktree and overwrites the reports.
+# Criteria whose tests pass on the base source do not notice the change; run 3's set minus this one is
+# what is proved. Read now, because run 3 overwrites the reports.
 CRITERIA_BASE_OK="$(_criteria_from_reports "$WT")"
 
 # 126/127 are "not executable" / "command not found" — a broken command, never a
@@ -693,11 +656,8 @@ if [[ $rc -eq 126 || $rc -eq 127 ]]; then
   exit 1
 fi
 
-# RUN 3: your change + your tests. MUST PASS.
-#
-# Catches a command that inverts on a test file's existence — `[ ! -e tests/t.sh ]`
-# passes runs 1 and 2 while testing nothing — and, on its own merit, tests that
-# do not pass on the change they were written for.
+# Run 3, your change and your tests, must pass: it catches a command that inverts on a test file's
+# existence, and tests that fail on the change they were written for.
 if [[ $rc -ne 0 ]]; then
   _stage_sources
   echo "run 3/3: your change + your tests (must pass)…"
@@ -743,11 +703,8 @@ if [[ $rc -ne 0 ]]; then
   fi
 fi
 
-# A BUILD failure proves only that the tests mention new code, not that they
-# assert anything about it — `typeof f === 'function'` yields PROVED purely
-# because `f` does not exist at base. Signatures cover the "symbol missing at
-# base" form per language. Do NOT add `no such file or directory`: that is a
-# normal assertion failure when a test checks for an output artifact.
+# A build failure proves only that the tests mention new code, not that they assert anything about it.
+# Do not add `no such file or directory` to _build_failed: that is a normal assertion on an output file.
 RUN2_VERDICT="unknown"
 if [[ $rc -ne 0 ]]; then
   _blob="$(_report_blob "$ADAPTER" "$WT/.exloom-out")"
@@ -791,12 +748,8 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
       exit 0
     fi
   done < <(printf '%s\n' "$SRC" | while IFS= read -r sf; do [[ -n "$sf" ]] && printf '%s\t%s\n' "$(git diff --numstat "$BASE" "$HEAD0" -- "$sf" | awk '{print $1+$2}')" "$sf"; done | sort -rn | head -5 | cut -f2-)
-  # NOT the same finding as "the tests passed without the change", and it must not
-  # produce the same result. That one says the tests are weak and is the author's
-  # to fix. This one says the question cannot be asked here, which is a property
-  # of additive code and not a defect. Reporting both as NOT_PROVED made a new
-  # class or a new endpoint indistinguishable from a vacuous test, and left the
-  # author with no exit but a bypass - which records less than this does.
+  # Not NOT_PROVED: tests that cannot build without additive code are not weak tests,
+  # the question simply cannot be asked here.
   CRITERIA_RAN="$(_criteria_from_reports "$WT")"
   _receipt NOT_APPLICABLE not-applicable
   echo

@@ -37,20 +37,14 @@ for f in "${FILES[@]}"; do
     fi
   done
 
-  # ---------- placeholders ----------
-  # The hard ones only. "appropriate" / "relevant" / "as needed" are judgement
-  # and belong in review, not here: they are legitimate English about half the
-  # time, and a linter that cries wolf on ordinary prose gets disabled.
+  # Hard placeholders only: words like "appropriate" are ordinary English half the time and belong in review.
   while IFS=: read -r n line; do
     [[ -n "$n" ]] || continue
     err "$f" "$n" "placeholder left in the document: $(printf '%s' "$line" | sed 's/^[[:space:]]*//' | cut -c1-60)"
   done < <(printf '%s\n' "$body" | grep -nE '\b(TBD|TODO|FIXME|\?\?\?)\b' || true)
 
-  # ---------- ref well-formedness and sequence ----------
-  # Requirements:  "R-<n> · <type>"   Criteria: "AC-<n> · <level>"
-  # Criteria are numbered within their requirement, so the counter resets at
-  # every R- line. A single flat counter across the document would report every
-  # spec with more than one requirement as broken.
+  # "R-<n> · <type>" and "AC-<n> · <level>"; criteria are numbered within their requirement,
+  # so the AC counter resets at every R- line.
   expect_r=1
   expect_ac=1
   seen_ac_for_current_r=0
@@ -107,15 +101,8 @@ for f in "${FILES[@]}"; do
     err "$f" 0 "no requirements — a spec with nothing to verify cannot be built against"
   fi
 
-  # ---------- every criterion needs a body ----------
-  # A criterion with no Given/When/Then is a heading, and a heading is not
-  # testable. Checked by counting: one Gherkin-ish block per AC line.
-  #
-  # CASE-SENSITIVE, and that is the whole trick. EARS writes the keyword in caps
-  # (`WHEN a discount is submitted THE SYSTEM SHALL …`) at column 0; Gherkin
-  # writes it in title case inside the criterion. Matching case-insensitively
-  # would count every requirement as its own criterion body, and a criterion
-  # reading only "It should work." would pass.
+  # Every criterion needs a When/Then body. Case-sensitive on purpose: EARS requirements write WHEN in caps,
+  # so a case-insensitive match would count each requirement as a criterion body.
   n_ac="$(printf '%s\n' "$body" | grep -cE '^[[:space:]]*AC-[0-9]' || true)"
   n_when="$(printf '%s\n' "$body" | grep -cE '^[[:space:]]*(When|Then)\b' || true)"
   if [[ "${n_ac:-0}" -gt 0 && "${n_when:-0}" -lt "${n_ac:-0}" ]]; then
@@ -129,14 +116,8 @@ for f in "${FILES[@]}"; do
     warn "$f" 0 "front matter says ${fref} but the filename is ${base} — refs are how everything downstream finds this spec"
   fi
 
-  # ---------- the negative space ----------
-  # `unwanted` requirements are mandatory for anything involving money,
-  # permissions, or data loss. Most defects live in the negative space, and most
-  # specs never go there.
-  #
-  # A WARN, not an error. Whether a spec that says "delete" is really about data
-  # loss is a judgement, and the cost of being wrong is a blocked spec that was
-  # fine — which is precisely how a check gets switched off.
+  # Money, permissions or data loss need an `unwanted` requirement. A warning, not an error: whether
+  # "delete" really means data loss is judgement, and a wrongly blocked spec gets the check switched off.
   if printf '%s\n' "$body" | grep -qiE '\b(payment|refund|invoice|charge|billing|price|discount|permission|role|tenant|authoris|authoriz|delete|deletion|purge|revoke)\b'; then
     if ! printf '%s\n' "$body" | grep -qE '^[[:space:]]*(IF|R-[0-9]+[[:space:]]*·[[:space:]]*unwanted)'; then
       warn "$f" 0 "mentions money, permissions or deletion but states no 'unwanted' (IF … THEN) requirement — most defects live in the negative space"

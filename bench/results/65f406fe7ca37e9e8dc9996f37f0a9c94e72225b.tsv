@@ -1,0 +1,8 @@
+remove-tests	d5026649b5151fb6f72abc599848d26af145de02	410s	9	12	G1 met, G2 met, G3 met · next: push	agents=9 asking=3 suites=1
+sport-by-id	d5026649b5151fb6f72abc599848d26af145de02	553s	11	14	G1 met, G2 met, G3 accepted · next: push	agents=11 asking=3 suites=1
+login-limit	3b836ef92ebb9fddf4874891b23e265979e6d1c4	869s	12	16	G1 met, G2 met, G3 met · next: push	agents=12 asking=3 suites=1
+squad-min	f70e58e3d5c8fc9fc0d6fcc8f9b843fd672972ee	1513s	11	14	G1 met, G2 met, G3 met · next: push	agents=11 asking=4 suites=1
+validator-cap	d7937e787df4aa17db57ec5e65b2640b84fe189b	428s	12	14	G1 met, G2 met, G3 accepted · next: push	agents=12 asking=3 suites=1
+policy-range	9910a890761e69bdc9c923326a9f7ca836eb4c76	502s	10	22	G1 met, G2 met, G3 met · next: push	agents=10 asking=3 suites=1
+paging-400	484444b92fd5dd2f3f6b996a5468718bb4d50a7d	514s	10	18	G1 met, G2 met, G3 met · next: push	agents=10 asking=3 suites=1
+sport-teams	df79b3f302bdd0fbfb4cd3f4fdc35cab2b57cad4	1550s	21	30	G1 met, G2 met, G3 accepted · next: push	agents=21 asking=7 suites=2

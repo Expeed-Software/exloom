@@ -13,8 +13,8 @@ const NEXT = obj({
   reviewers: { type: 'array', items: obj({ agent: str, mode: str, from: str }, ['agent', 'mode']) },
   findings: { type: 'array', items: obj({ agent: str, cite: str, severity: str, reason: str }, ['cite', 'reason']) },
 }, ['step'])
-const TESTS = obj({ passed: { type: 'boolean' }, exit_code: { type: 'integer' }, output: str, from: str, proof: str }, ['passed'])
-const COMMIT = obj({ committed: { type: 'boolean' }, note: str, step: str, head: str, status: str, summary: str }, ['committed'])
+const TESTS = obj({ passed: { type: 'boolean' }, exit_code: { type: 'integer' }, output: str, from: str, proof: str, next: { type: 'object' } }, ['passed'])
+const COMMIT = obj({ committed: { type: 'boolean' }, note: str, step: str, head: str, status: str, summary: str, next: { type: 'object' } }, ['committed'])
 const BUILT = obj({ task: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, commit: str, recorded: { type: 'boolean' } }, ['status', 'note'])
 const PLANNED = obj({ plan: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, recorded: { type: 'boolean' } }, ['plan', 'status', 'note'])
 const LEFT = obj({ status: { type: 'string', enum: ['done', 'blocked'] }, note: str, generated: str }, ['status', 'note', 'generated'])
@@ -37,6 +37,7 @@ const folder = args && typeof args === 'object' && typeof args.folder === 'strin
 const where = folder ? `\n\nThis job works in its own folder, ${folder}: a fresh checkout of the branch, where nothing is installed yet. Every command you run starts there. Install the project's dependencies before the first command that needs them.` : ''
 const work = (prompt, opts) => agent(prompt + where, opts)
 const skipped = []
+let ahead = null   // the next step, brought back by the agent that ran last, so no agent is started only to ask
 const next = () => agent(`Return the structured output with step "pending" and task "${skipped.map(s => s.task).join(',')}".`, { agentType: 'exloom:step-next', schema: NEXT, label: 'next step', effort: 'low' })
 const tests = () => agent('Return the structured output with passed false.', { agentType: 'exloom:step-tests', schema: TESTS, label: 'tests', phase: 'Tests', effort: 'low' })
 const commit = (phase) => agent('Return the structured output with committed false.', { agentType: 'exloom:step-commit', schema: COMMIT, label: 'commit records', phase, effort: 'low' })
@@ -74,8 +75,9 @@ async function buildTask(n) {
     if (!n.task) return stop('person', n, `the build is blocked: ${b ? b.note : 'the builder did not finish'}`)
     skipped.push({ task: n.task, note: b ? b.note : 'the builder did not finish' })
   }
+  let c = null
   if (b && b.status === 'done' && n.task) {
-    let c = await taskTests(n)
+    c = await taskTests(n)
     if (c && !c.passed) {
       const f = await work(`The tests task ${n.task} added or changed fail on branch ${n.branch}. Their output ends:\n${c.output}\n\nFind the cause, fix it and commit. Do not weaken or delete a test to make it pass.\nReturn task "".`, { agentType: 'exloom:builder', schema: BUILT, label: `task ${n.task} tests`, phase: 'Build' })
       if (f && f.commit) b.commit = f.commit
@@ -83,7 +85,7 @@ async function buildTask(n) {
     }
     if (!c || !c.passed) { skipped.push({ task: n.task, note: `its tests fail:\n${c ? c.output : '(no result)'}` }); return null }
   }
-  if (!b || b.status !== 'done' || !n.task || !n.task_review) return null
+  if (!b || b.status !== 'done' || !n.task || !n.task_review) { ahead = c && c.passed && c.next; return null }
   let v = await work(`Review task ${n.task} of ${n.plan}. Diff: git diff ${n.head}..${b.commit}\n\nReturn head ${b.commit}, mode full, task "${n.task}".`,
     { agentType: 'exloom:l1-reviewer', schema: VERDICT, label: `l1-reviewer task ${n.task}`, phase: 'Review' })
   for (let round = 1; v && v.verdict === 'REJECTED' && round <= 2; round++) {
@@ -101,7 +103,7 @@ async function main() {
 let askedChecked = false, unconfirmed = ''
 let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = '', suiteFailed = null, proving = null
 for (let i = 0; i < 120; i++) {
-  const n = await next()
+  const n = (!skipped.length && ahead) || await next(); ahead = null
   if (n && folder && n.folder !== folder) return stop('stuck', n, n.folder ? `this run was started for the folder ${folder} but its steps are read from ${n.folder}; run /exloom again` : RELOAD)
   if (!n || !n.step || n.step === 'pending') return stop('stuck', n, RELOAD)
   const key = `${n.step}|${n.head}|${n.task || ''}|${n.round || 0}`
@@ -109,9 +111,10 @@ for (let i = 0; i < 120; i++) {
   if (repeats >= 2) return stop('stuck', n, `the step "${n.step}" did not move the branch forward: ${n.reason}`)
   if (proving && (PERSON.includes(n.step) || ['proof', 'push'].includes(n.step))) { await proving; last = ''; continue }
   if (PERSON.includes(n.step)) return { ...stop('person', n), findings: n.findings || [] }
-  if ((n.step === 'build' && !n.task || n.step === 'push') && skipped.length) return stop('person', { ...n, step: 'blocked' }, `the rest of the plan is built, but not:\n${skipped.map(s => `- task ${s.task}: ${s.note}`).join('\n')}`)
+  if (n.step === 'push' && unconfirmed) unconfirmed = (await notDone(n)) ?? '- the run could not check what the person asked for'   // never ready while something asked for is undone
+  if ((n.step === 'build' && !n.task || n.step === 'push') && (skipped.length || unconfirmed)) return stop('person', { ...n, step: 'blocked' }, `the rest is built, but not:\n${[...skipped.map(s => `- task ${s.task}: ${s.note}`), unconfirmed].filter(Boolean).join('\n')}`)
 
-  if (n.step === 'commit') { await commit('Report'); continue }
+  if (n.step === 'commit') { ahead = ((await commit('Report')) || {}).next; continue }
   if (n.step === 'commit-work') {
     phase('Build')
     await work(`Commit the uncommitted changes on branch ${n.branch} that are outside .claude/reviews, staging files by name, with a message that says what they are. Run git status first. Every untracked file or folder is one of two things: work, which you commit, or something a tool generated (installed dependencies, package metadata, build output, caches, test reports), which you never commit and never add to .gitignore. Return in "generated" the path of each generated one as git status prints it, one per line, or an empty string when there is none; a person is then asked about each. ${NOBODY}`, { agentType: 'exloom:builder', schema: LEFT, label: 'commit work', phase: 'Build', effort: 'low' })
@@ -133,19 +136,19 @@ for (let i = 0; i < 120; i++) {
     askedChecked = true
     phase('Build')
     let open = await notDone(n)
+    const worked = !!open
     if (open) {
       await work(`On branch ${n.branch} the person asked for these along with the work, and they are not done:\n${open}\nDo each one you can and commit. Never edit .claude/reviews: a finding listed there is done once the code no longer has the problem. Say in note which you could not do, and why.\nReturn task "".`,
         { agentType: 'exloom:builder', schema: BUILT, label: 'what the person asked for', phase: 'Build' })
       open = await notDone(n)
     }
     unconfirmed = open === null ? '- the run could not check what the person asked for' : open
-    last = ''
-    continue
+    if (worked || unconfirmed) { last = ''; continue }   // nothing changed otherwise, so the step in hand still stands
   }
   if (n.step === 'tests') {
     phase('Tests')
     const t = suiteFailed && suiteFailed.head === n.head ? suiteFailed : await tests()
-    if (t && t.passed) { failedTests = 0; continue }
+    if (t && t.passed) { failedTests = 0; ahead = t !== suiteFailed && t.next; continue }
     if (++failedTests > 3 || (t && /fail at the base \S+ too/.test(t.output))) return stop('person', n, `the pinned tests fail and this branch did not fix them:\n${t ? t.output : ''}`)
     const b = await work(`The pinned test command failed on branch ${n.branch}. Its output ends:\n${t ? t.output : '(none)'}\n\nFind the cause, fix it and commit. If there are uncommitted changes, commit them first. Do not weaken or delete a test to make it pass.\nReturn task "".`,
       { agentType: 'exloom:builder', schema: BUILT, label: 'fix failing tests', phase: 'Tests' })
@@ -201,7 +204,7 @@ for (let i = 0; i < 120; i++) {
     phase('Report')
     const c = await commit('Report')
     if (c && c.step && c.step !== 'push') { if (++notPushed > 3) return stop('stuck', n, `after the records were committed the next step is still ${c.step}, not push`); last = ''; continue }
-    const did = !n.instructions ? '' : `\nAsked along with the work:\n${n.instructions}` + (unconfirmed ? `\nNot confirmed from the branch, for the person to check:\n${unconfirmed}` : '')
+    const did = !n.instructions ? '' : `\nAsked along with the work, and done:\n${n.instructions}`
     return { status: 'ready', step: 'push', branch: n.branch, folder, reason: '', summary: (c ? c.summary : '') + did, line: c ? c.status : '' }
   }
   return stop('stuck', n, `exloom:run has no rule for the step "${n.step}"`)
