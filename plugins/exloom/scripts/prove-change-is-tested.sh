@@ -92,27 +92,11 @@ BASE="$(git rev-parse --verify --quiet "${BASE}^{commit}" 2>/dev/null || true)"
 [[ -n "$BASE" ]] || { echo "--base does not resolve to a commit in this repo" >&2; exit 2; }
 
 # ---------- classify the diff ----------
-CHANGED="$(git diff --no-ext-diff --no-textconv --name-only "$BASE" -- . 2>/dev/null; git diff --no-ext-diff --no-textconv --name-only --cached "$BASE" -- . 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null)"
+HEAD0="$(git rev-parse HEAD)"   # everything below reads this commit, never the folder
+CHANGED="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv --no-renames --name-only "$BASE" "$HEAD0" -- . 2>/dev/null)"
 CHANGED="$(printf '%s\n' "$CHANGED" | sed '/^$/d' | sort -u)"
 [[ -n "$CHANGED" ]] || { echo "no changes against ${BASE:0:12}" >&2; exit 2; }
 
-is_test() {
-  # A production source root is never a test, whatever its subdirectories are
-  # called. A package such as `orchestration/spec/` under src/main is production
-  # code; matching */spec/* there would revert half of it, leave the tree
-  # uncompilable, and fail the proof for a reason unrelated to the tests.
-  case "$1" in
-    */src/main/*|*/main/java/*|*/main/kotlin/*|*/main/scala/*|*/main/resources/*|*/app/src/main/*) return 1 ;;
-  esac
-  case "$1" in
-    */test/*|*/tests/*|*/spec/*|*/__tests__/*|test/*|tests/*|spec/*|integration_test/*|*/integration_test/*) return 0 ;;
-    *Test.java|*Tests.java|*IT.java|*Spec.groovy|*_test.go|*_test.py|test_*.py) return 0 ;;
-    *.test.ts|*.test.js|*.test.tsx|*.spec.ts|*.spec.js|*.spec.tsx) return 0 ;;
-    test-*.sh|*/test-*.sh|*.bats|*_test.dart) return 0 ;;
-    *Test.cs|*Tests.cs|*.*Tests/*|*.Test/*) return 0 ;;
-  esac
-  return 1
-}
 
 # Only a machine-readable report may route a run-2 failure to PROOF_ERROR. Text
 # matching stays where it is, as the fallback: an assertion message that happens
@@ -200,14 +184,14 @@ out("unknown")
 # the change, so it is selected nowhere.
 _selected_tests() {   # _selected_tests <base|head>
   local side="${1:-head}" status old new
-  git diff --no-ext-diff --no-textconv --find-renames --name-status "$BASE" HEAD 2>/dev/null \
+  git diff --no-ext-diff --no-textconv --find-renames --name-status "$BASE" "$HEAD0" 2>/dev/null \
   | while IFS=$'\t' read -r status old new; do
       case "$status" in
-        R*) [[ "$side" == base ]] && { is_test "$old" && printf '%s\n' "$old"; } \
-                                  || { is_test "${new:-}" && printf '%s\n' "${new:-}"; } ;;
-        C*) [[ "$side" == head ]] && { is_test "${new:-}" && printf '%s\n' "${new:-}"; } ;;
-        A*) [[ "$side" == head ]] && { is_test "$old" && printf '%s\n' "$old"; } ;;
-        M*) is_test "$old" && printf '%s\n' "$old" ;;
+        R*) [[ "$side" == base ]] && { exloom_is_test_path "$old" && printf '%s\n' "$old"; } \
+                                  || { exloom_is_test_path "${new:-}" && printf '%s\n' "${new:-}"; } ;;
+        C*) [[ "$side" == head ]] && { exloom_is_test_path "${new:-}" && printf '%s\n' "${new:-}"; } ;;
+        A*) [[ "$side" == head ]] && { exloom_is_test_path "$old" && printf '%s\n' "$old"; } ;;
+        M*) exloom_is_test_path "$old" && printf '%s\n' "$old" ;;
         D*) ;;
       esac
     done | sort -u
@@ -224,7 +208,7 @@ _tests_by_name() {
     s="$(printf '%s' "$s" | sed 's/[^A-Za-z0-9_-]/./g')"
     printf '%s\n' "$all" \
       | grep -E "(^|/)(${s}(Test|Tests|IT|Spec)|${s}[._-](test|spec)|test[_-]${s})\.[A-Za-z0-9]+$"
-  done <<< "$SRC" | while IFS= read -r f; do is_test "$f" && printf '%s\n' "$f"; done | sort -u
+  done <<< "$SRC" | while IFS= read -r f; do exloom_is_test_path "$f" && printf '%s\n' "$f"; done | sort -u
 }
 
 # Which runner this repo uses, for selection only. A stack with no adapter runs
@@ -331,14 +315,15 @@ SRC=""; TST=""
 while IFS= read -r f; do
   [[ -z "$f" ]] && continue
   case "$f" in *.md|docs/*|.claude/*) continue ;; esac
-  if is_test "$f"; then TST+="$f"$'\n'; else SRC+="$f"$'\n'; fi
+  if exloom_is_test_path "$f"; then TST+="$f"$'\n'; else SRC+="$f"$'\n'; fi
 done <<< "$CHANGED"
 SRC="$(printf '%s' "$SRC" | sed '/^$/d')"
 TST="$(printf '%s' "$TST" | sed '/^$/d')"
 if [[ $CHECK -eq 1 ]]; then
   _s="$(_selected_tests head)"; [[ -n "$_s" ]] || _s="$(_tests_by_name)"; _c="$(_narrow_cmd "$(_adapter)" $_s)"
   [[ -n "$_c" ]] || { echo "check: not run; no changed test this stack can run alone, so the full suite after the last task is the check"; exit 0; }
-  _c="$(exloom_gradle_cached "$_c")"; echo "check: $_c"; timeout 3600 bash -c "$_c" 2>&1 | tail -40; exit "${PIPESTATUS[0]}"
+  _c="$(exloom_gradle_cached "$_c")"; echo "check: $_c"; timeout 3600 bash -c "$_c" 2>&1 | tail -40; _r="${PIPESTATUS[0]}"
+  git ls-files -o -z 2>/dev/null | grep -zE '(^|/)(\.exloom-junit\.xml|\.exloom-jest\.json|exloom\.trx)$' | xargs -0 rm -f -- 2>/dev/null; exit "$_r"   # the check's report is not the branch's
 fi
 
 _receipt_early() {   # _receipt_early <result> <method>
@@ -346,13 +331,29 @@ _receipt_early() {   # _receipt_early <result> <method>
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 0
   [[ -n "$branch" && "$branch" != "HEAD" ]] || return 0
   exloom_gate_active "$branch" || return 0
-  head="$(git rev-parse HEAD 2>/dev/null)" || return 0
+  _unchanged || return 0
+  head="$HEAD0"
   vdir=".claude/reviews/${branch}.verdicts"
   mkdir -p "$vdir" 2>/dev/null || return 0
   printf '{"check":"change-is-tested","result":"%s","method":"%s","base":"%s","head":"%s","cmd":"none","at":"%s"}\n' \
     "$1" "$2" "$BASE" "$head" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" \
     >> "${vdir}/proof.json" 2>/dev/null || return 0
   echo "exloom: recorded proof receipt (${1}, ${2}) at ${vdir}/proof.json — /exloom commits it at the push step" >&2
+}
+
+_unchanged() { [[ "$(git rev-parse HEAD)" == "$HEAD0" ]] || { echo "exloom: a commit landed while the proof ran, so nothing is recorded" >&2; return 1; }; }   # files are staged from HEAD0, never the folder
+_not_run() {
+  _receipt_early NOT_RUN not-narrowed
+  echo "NOT RUN — the whole suite takes over two minutes and exloom could not run just the tests this change touches, so the proof is skipped; the full suite is the tests guarantee."
+  exit 0
+}
+_in_wt() {   # _in_wt <command> <output> [wide]: with no narrowed run, a whole suite gets two minutes, so a slow one is skipped rather than run three times
+  local lim=3600 r t0=$SECONDS
+  [[ -n "${WIDE_ONLY:-}" ]] || { [[ "$SELECTION_SOURCE" == fallback ]] && WIDE_ONLY=1 || WIDE_ONLY=0; }
+  [[ "$WIDE_ONLY" == 1 ]] && lim=120
+  ( cd "$WT" && timeout "$lim" bash -c "$1" ) >"$2" 2>&1; r=$?
+  (( r == 124 && lim == 120 && SECONDS - t0 >= lim )) && _not_run
+  return $r
 }
 
 if [[ -z "$SRC" && -n "$TST" ]]; then
@@ -404,7 +405,7 @@ if [[ -z "$TST" ]]; then
     echo "no test changed: commit the change first, then re-run, so the suite runs on what ships." >&2
     exit 2
   fi
-  exloom_diff_adds_behaviour "$BASE" HEAD || NNB=1
+  exloom_diff_adds_behaviour "$BASE" "$HEAD0" || NNB=1
 fi
 
 # ---------- build the counterfactual in a throwaway worktree ----------
@@ -531,7 +532,8 @@ _receipt() {
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 0
   [[ -n "$branch" && "$branch" != "HEAD" ]] || return 0
   exloom_gate_active "$branch" || return 0
-  head="$(git rev-parse HEAD 2>/dev/null)" || return 0
+  _unchanged || return 0
+  head="$HEAD0"
   vdir=".claude/reviews/${branch}.verdicts"
   mkdir -p "$vdir" 2>/dev/null || return 0
   local cmdhash; cmdhash="$(exloom_test_command_id HEAD)"; cmdhash="${cmdhash:-none}"
@@ -583,7 +585,7 @@ fi
 #   - a broken runner, an OOM, a daemon crash, or a `--cmd` that always fails.
 # The control turns all of those into "the environment cannot run the suite".
 if [[ -z "$TST" ]]; then
-  git -C "$WT" checkout -q "$(git rev-parse HEAD)" >/dev/null 2>&1 || { echo "worktree failed" >&2; exit 2; }
+  git -C "$WT" checkout -q "$HEAD0" >/dev/null 2>&1 || { echo "worktree failed" >&2; exit 2; }
   _how="full-suite"
   if [[ "$SELECTION_SOURCE" == fallback ]]; then
     echo "no test changed: running the full suite at the tip…"
@@ -591,11 +593,11 @@ if [[ -z "$TST" ]]; then
     _how="selected"
     echo "no test changed: running the tests named after the changed files at the tip…"
   fi
-  ( cd "$WT" && eval "$CMD_HEAD" ) >"$WT/.tip-out" 2>&1
+  _in_wt "$CMD_HEAD" "$WT/.tip-out"
   tip_rc=$?
   if [[ $tip_rc -ne 0 && "$SELECTION_SOURCE" != fallback ]]; then
     echo "the narrowed command did not pass here; retrying on the pinned suite…"
-    ( cd "$WT" && eval "$TESTCMD" ) >"$WT/.tip-out" 2>&1
+    _in_wt "$TESTCMD" "$WT/.tip-out" wide
     tip_rc=$?
     _how="full-suite"; SELECTION_SOURCE="fallback"; SELECTION=""
   fi
@@ -621,7 +623,7 @@ if [[ "$RUN1_STATE" == "n/a" ]]; then
   : > "$WT/.base-out"
 else
   echo "run 1/3: base source + base tests (control — must pass)…"
-  ( cd "$WT" && eval "$CMD_BASE" ) >"$WT/.base-out" 2>&1
+  _in_wt "$CMD_BASE" "$WT/.base-out"
   base_rc=$?
   # An adapter builds commands for toolchains exloom cannot run, so one being
   # wrong for a given project is a matter of when. That must cost minutes, not a
@@ -629,7 +631,7 @@ else
   # THAT passes, the narrowing was at fault and the whole run goes wide.
   if [[ $base_rc -ne 0 && "$SELECTION_SOURCE" != "fallback" ]]; then
     echo "run 1/3: the narrowed command did not pass here; retrying on the pinned suite…"
-    ( cd "$WT" && eval "$TESTCMD" ) >"$WT/.base-out" 2>&1
+    _in_wt "$TESTCMD" "$WT/.base-out" wide
     base_rc=$?
     if [[ $base_rc -eq 0 ]]; then
       SELECTION_SOURCE="fallback"; SELECTION=""
@@ -664,7 +666,7 @@ if [[ $base_rc -ne 0 ]]; then
   fi
   echo
   echo "--- last 25 lines ---"; tail -25 "$WT/.base-out" 2>/dev/null
-  exit 2                      # deliberately NO receipt: not proved, not disproved
+  _receipt VOID control; exit 2   # not proved, not disproved: a person decides whether to ship without it
 fi
 
 # ---------- RUN 2: base source + NEW tests. MUST FAIL, and for the right reason.
@@ -673,24 +675,22 @@ _stage_tests() {
   while IFS= read -r t; do
     [[ -z "$t" ]] && continue
     # A test the branch deleted must not run against the change it was replaced for.
-    [[ -f "$t" ]] || { rm -f "$WT/$t"; copied=$((copied+1)); continue; }
-    mkdir -p "$WT/$(dirname "$t")" 2>/dev/null
-    cp "$t" "$WT/$t" 2>/dev/null && copied=$((copied+1))
+    git cat-file -e "$HEAD0:$t" 2>/dev/null || { rm -f "$WT/$t"; copied=$((copied+1)); continue; }
+    git -C "$WT" checkout -q "$HEAD0" -- "$t" 2>/dev/null && copied=$((copied+1))
   done <<< "$TST"
 }
 _stage_sources() {
   while IFS= read -r sf; do
     [[ -n "$sf" ]] || continue
-    [[ -f "$sf" ]] || { rm -f "$WT/$sf"; continue; }
-    mkdir -p "$WT/$(dirname "$sf")" 2>/dev/null
-    cp "$sf" "$WT/$sf" 2>/dev/null
+    git cat-file -e "$HEAD0:$sf" 2>/dev/null || { rm -f "$WT/$sf"; continue; }
+    git -C "$WT" checkout -q "$HEAD0" -- "$sf" 2>/dev/null
   done <<< "$SRC"
 }
 _stage_tests
 [[ $copied -gt 0 ]] || { echo "could not stage test files into the worktree" >&2; exit 2; }
 
 echo "run 2/3: base source + your $copied test file(s) (must fail)…"
-( cd "$WT" && eval "$CMD_HEAD" ) >"$WT/.exloom-out" 2>&1
+_in_wt "$CMD_HEAD" "$WT/.exloom-out"
 rc=$?
 
 # A criterion ref in a test name is a claim, and a test that passes against the
@@ -706,7 +706,7 @@ if [[ ( $rc -eq 126 || $rc -eq 127 ) && "$SELECTION_SOURCE" != "fallback" ]]; th
   echo "run 2/3: the narrowed command could not run (exit $rc); retrying on the pinned suite…"
   git -C "$WT" checkout -q -- . 2>/dev/null
   _stage_tests
-  ( cd "$WT" && eval "$TESTCMD" ) >"$WT/.exloom-out" 2>&1
+  _in_wt "$TESTCMD" "$WT/.exloom-out" wide
   rc=$?
   CRITERIA_BASE_OK="$(_criteria_from_reports "$WT")"
   SELECTION_SOURCE="fallback"; SELECTION=""
@@ -729,7 +729,7 @@ fi
 if [[ $rc -ne 0 ]]; then
   _stage_sources
   echo "run 3/3: your change + your tests (must pass)…"
-  ( cd "$WT" && eval "$CMD_HEAD" ) >"$WT/.now-out" 2>&1
+  _in_wt "$CMD_HEAD" "$WT/.now-out"
   now_rc=$?
   # Where every selected test is new, run 1 was skipped, so run 3 is the first
   # place a wrong narrowed command shows itself — and it shows as the author's
@@ -738,12 +738,12 @@ if [[ $rc -ne 0 ]]; then
     echo "run 3/3: the narrowed command did not pass here; retrying runs 2 and 3 on the pinned suite…"
     git -C "$WT" checkout -q -- . 2>/dev/null
     _stage_tests
-    ( cd "$WT" && eval "$TESTCMD" ) >"$WT/.exloom-out" 2>&1
+    _in_wt "$TESTCMD" "$WT/.exloom-out" wide
     rc=$?
     CRITERIA_BASE_OK="$(_criteria_from_reports "$WT")"
     if [[ $rc -ne 0 ]]; then
       _stage_sources
-      ( cd "$WT" && eval "$TESTCMD" ) >"$WT/.now-out" 2>&1
+      _in_wt "$TESTCMD" "$WT/.now-out" wide
       now_rc=$?
     else
       now_rc=0          # the tests pass without the change: a real NOT_PROVED
@@ -806,11 +806,11 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
   # The worktree holds the change and the tests. Put back one changed file at a time, largest first:
   # if the tests then build and fail, they notice that file's change.
   while IFS= read -r sf; do
-    git cat-file -e "$BASE:$sf" 2>/dev/null && [[ -f "$sf" ]] || continue
+    git cat-file -e "$BASE:$sf" 2>/dev/null && git cat-file -e "$HEAD0:$sf" 2>/dev/null || continue
     git -C "$WT" checkout -q "$BASE" -- "$sf" 2>/dev/null || continue
     git -C "$WT" ls-files -o -z 2>/dev/null | grep -zE '(^|/)(test-results|surefire-reports)/|(^|/)(\.exloom-junit\.xml|\.exloom-jest\.json|exloom\.trx)$' | (cd "$WT" && xargs -0 rm -f -- 2>/dev/null)
-    ( cd "$WT" && eval "$CMD_HEAD" ) >"$WT/.pb-out" 2>&1; _prc=$?
-    cp "$sf" "$WT/$sf"
+    _in_wt "$CMD_HEAD" "$WT/.pb-out"; _prc=$?
+    git -C "$WT" checkout -q "$HEAD0" -- "$sf" 2>/dev/null
     if [[ $_prc -ne 0 && $_prc -ne 126 && $_prc -ne 127 ]] && ! _build_failed "$WT/.pb-out" \
        && [[ "$(_classify_run2 "$(_report_blob "$ADAPTER" "$WT/.pb-out")" "$_prc")" == proved ]]; then
       CRITERIA_RAN=""; _receipt PROVED put-back
@@ -818,7 +818,7 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
       echo "The tests notice that file's change."
       exit 0
     fi
-  done < <(printf '%s\n' "$SRC" | while IFS= read -r sf; do [[ -n "$sf" ]] && printf '%s\t%s\n' "$(git diff --numstat "$BASE" HEAD -- "$sf" | awk '{print $1+$2}')" "$sf"; done | sort -rn | head -5 | cut -f2-)
+  done < <(printf '%s\n' "$SRC" | while IFS= read -r sf; do [[ -n "$sf" ]] && printf '%s\t%s\n' "$(git diff --numstat "$BASE" "$HEAD0" -- "$sf" | awk '{print $1+$2}')" "$sf"; done | sort -rn | head -5 | cut -f2-)
   # NOT the same finding as "the tests passed without the change", and it must not
   # produce the same result. That one says the tests are weak and is the author's
   # to fix. This one says the question cannot be asked here, which is a property

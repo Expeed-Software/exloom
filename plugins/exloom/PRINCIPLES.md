@@ -64,6 +64,7 @@ Pin test command `<exloom_test_command disk>` for branch <branch>?
 Pin test command `<the command>` for branch <branch>?
 Finding <cite> on branch <branch>?
 Ship branch <branch> with no test proved to catch the change?
+Prove a test catches the change, on branch <branch>?
 ```
 
 ### Ways a guarantee is met
