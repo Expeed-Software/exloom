@@ -19,17 +19,17 @@ LIMIT=$(( ${LAST:-0} * 2 )); (( LIMIT < 3600 )) && LIMIT=3600; (( LIMIT > 14000 
 TO="$(command -v timeout)"; _suite() {   # every run gets a fresh, full checkout of its commit, so nothing carries over from another
   local w; NOCO=1; w="$(mktemp -d)" && WTS+=("$w") && git -c core.sparseCheckout=false worktree add -q --detach "$w" "$2" >/dev/null 2>&1 || return 1
   NOCO=""; ( cd "$w" && ${TO:+timeout $LIMIT} bash -c "$RUNCMD" ) >"$1" 2>&1; }
-T0=$SECONDS; _suite "$OUT" "$HEAD_SHA"; rc=$?; HOW=""
+T0=$SECONDS; _suite "$OUT" "$HEAD_SHA"; rc=$?; HOW=""; RE=""
 [[ -n "$NOCO" ]] && { echo "record-tests.sh: could not check out ${HEAD_SHA:0:12} to run the tests" >&2; exit 2; }
 if (( rc != 0 && rc != 124 )); then   # a failure the change did not cause never reaches the builder
-  if _suite "$OUT2" "$HEAD_SHA"; then rc=0; HOW="exloom: passed on a second run; the first failed"
+  if _suite "$OUT2" "$HEAD_SHA"; then rc=0; RE=',"retried":true'; HOW="exloom: passed on a second run; the first failed"
   elif BASE="$(exloom_fork_point "$HEAD_SHA" 2>/dev/null)" && ! _suite "$OUT2" "$BASE" && [[ -z "$NOCO" ]]; then HOW="exloom: the tests fail at the base ${BASE:0:12} too, so this change did not cause it"; fi
 fi
 [[ $rc -eq 124 ]] && printf '\nexloom: the tests were stopped after %s minutes, twice their last passing run or at least 60\n' "$(( LIMIT / 60 ))" >> "$OUT"
 { printf 'exloom ran: %s\n' "$RUNCMD"; tail -60 "$OUT" | tr -d '\r'; [[ -n "$HOW" ]] && echo "$HOW"; } > "$VDIR/tests.out"
-printf '{"check":"tests","head":"%s","cmd":"%s","cmd_hash":"%s","exit":%s,"secs":%s,"output":"tests.out","at":"%s","left":"%s"}\n' \
+printf '{"check":"tests","head":"%s","cmd":"%s","cmd_hash":"%s","exit":%s,"secs":%s,"output":"tests.out","at":"%s","left":"%s"%s}\n' \
   "$HEAD_SHA" "$(printf '%s' "$TESTCMD" | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)" \
-  "$CMDID" "$rc" "$(( SECONDS - T0 ))" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" "$LEFT" >> "$VDIR/tests.json"
+  "$CMDID" "$rc" "$(( SECONDS - T0 ))" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" "$LEFT" "$RE" >> "$VDIR/tests.json"
 exloom_sync_receipts "$BRANCH"
 cat "$VDIR/tests.out"
 echo "exloom: recorded the test run (exit $rc) at ${HEAD_SHA:0:12} in $VDIR/tests.json" >&2

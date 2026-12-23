@@ -1390,8 +1390,9 @@ exloom_branch_summary() {   # <branch> [end-time]
     elif [[ "$wait" -gt 0 ]]; then dur="$dur ($(_exloom_minutes $(( (secs - wait) / 60 ))) working, $(_exloom_minutes $(( wait / 60 ))) waiting for a person)"; fi
   fi
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$cl" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
-  printf '%s · %s review pass(es) · %s · %s\n' "$dur" "$(exloom_round_count "$cl" "$tip")" \
-    "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "$(_exloom_proved_count "$cl" "$tip" "$spec")"
+  printf '%s · %s review pass(es) · %s · %s%s\n' "$dur" "$(exloom_round_count "$cl" "$tip")" \
+    "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "$(_exloom_proved_count "$cl" "$tip" "$spec")" \
+    "$([[ "$(_exloom_tests_line "$cl" "$tip")" == *'"retried":true'* ]] && printf ' · the tests passed on a second run after a failure')"
 }
 
 exloom_status_line() {   # <branch> [next step, when the caller already knows it]
@@ -1457,8 +1458,8 @@ exloom_render_report() {   # <branch>
     done
     printf '\n### Tests, smoke and proof\n\n'
     line="$(_exloom_tests_line "$file" "$tip")"
-    if [[ -n "$line" ]]; then printf -- '- Tests: `%s`, exit %s, at %s\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p')" \
-      "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{12\}\).*/\1/p')"
+    if [[ -n "$line" ]]; then printf -- '- Tests: `%s`, exit %s, at %s%s\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p')" \
+      "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{12\}\).*/\1/p')" "$([[ "$line" == *'"retried":true'* ]] && printf ', on a second run after a failure')"
     else printf -- '- Tests: none recorded\n'; fi
     line="$(_exloom_show "$tip" "$v/smoke.json" | tail -1)"
     if [[ -n "$line" ]]; then printf -- '- Smoke: `%s`, exit %s (output in smoke.out)\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p')" \

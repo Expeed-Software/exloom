@@ -87,7 +87,7 @@ When your tests need code the change adds, they cannot build at the base. The pr
 
 It is a report: `n of m criteria proved`, in the checklist and the summary. It holds a push only where it is owed and nothing is proved, and then only until a person says to ship it.
 
-The **whole suite** is guarantee 3: `record-tests.sh` runs the pinned command on the committed code. It runs here on every branch, with a time limit of twice its last passing run and at least an hour; a run cut off by the limit is recorded as out of time, not failed. A plain Gradle 7.6+ test command runs with `--build-cache`, so a fresh job folder reuses compiled classes, and with `--rerun` after each test task, so no test result is ever taken from the cache.
+The **whole suite** is guarantee 3: `record-tests.sh` runs the pinned command on the committed code. It runs here on every branch, with a time limit of twice its last passing run and at least an hour; a run cut off by the limit is recorded as out of time, not failed. A failed run is tried once more; when the second run passes, the record, the report and the branch summary say the tests passed on a second run after a failure. A plain Gradle 7.6+ test command runs with `--build-cache`, so a fresh job folder reuses compiled classes, and with `--rerun` after each test task, so no test result is ever taken from the cache.
 
 ## What it relies on in Claude Code
 

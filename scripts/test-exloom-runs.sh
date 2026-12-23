@@ -204,6 +204,11 @@ section "a test failure the change did not cause never reaches the builder"
 repo flaky; choose quick-fix Yes; printf 'f=%s; [ -f "$f" ] && exit 0; touch "$f"; exit 1\n' "$REG/.flaky" > run-tests.sh; rm -f "$REG/.flaky"; commit flaky
 ok "a suite that passes on a second run is recorded as passing" "$(tests; echo $?)" "0"
 ok "...and says the first run failed" "$(tail -1 "$V/tests.out")" "exloom: passed on a second run; the first failed"
+ok "F-001/R-8/AC-1 the record marks the second-run pass" "$(tail -1 "$V/tests.json" | grep -c '"exit":0,.*"retried":true')" "1"
+ok "F-001/R-8/AC-1 ...and the branch summary says it" "$(exloom_branch_summary $B | grep -c 'the tests passed on a second run after a failure')" "1"
+ok "F-001/R-8/AC-1 ...and so does the report's tests line" "$(exloom_render_report $B; grep -c '^- Tests: .*, on a second run after a failure$' "$CL")" "1"
+repo steady; choose quick-fix Yes; code src/a.txt; tests
+ok "F-001/R-8/AC-2 a first-run pass mentions no second run" "$(grep -c retried "$V/tests.json")$(exloom_branch_summary $B | grep -c 'second run')" "00"
 repo atbase; choose quick-fix Yes; xset test_command 'exit 3'; commit "pin a failing command"
 ok "a suite that fails at the base too is not passed" "$(tests; echo $?)" "3"
 ok "...and says the change did not cause it" "$(tail -1 "$V/tests.out" | sed 's/[0-9a-f]\{12\}/<sha>/')" "exloom: the tests fail at the base <sha> too, so this change did not cause it"
