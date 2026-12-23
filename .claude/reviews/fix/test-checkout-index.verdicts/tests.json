@@ -1,1 +1,2 @@
 {"check":"tests","head":"d554820126108ee97b281001e9b29687bc8315c0","cmd":"bash scripts/test-all.sh","cmd_hash":"ba076b823a3549dabdba6a64b26f0c5e7c7b1467","exit":1,"secs":712,"output":"tests.out","at":"2026-12-23T20:29:03Z","left":""}
+{"check":"tests","head":"17257d6edf3972f8cf2b3c6776db9a5a90d7abfb","cmd":"bash scripts/test-all.sh","cmd_hash":"ba076b823a3549dabdba6a64b26f0c5e7c7b1467","exit":0,"secs":220,"output":"tests.out","at":"2026-12-23T20:40:55Z","left":""}

@@ -1,8 +1,3 @@
 exloom ran: bash scripts/test-all.sh
 running in a Linux container (--native to run on this host)
----- FAILED: validate ----
----- FAILED: gate-86 ----
-  FAIL  the last release is there to compare with — got '', want 'yes'
-PASS=2 FAIL=1
-91 jobs, 2 failed, 1413 counted assertions passed, 215s
-exloom: the tests fail at the base 11da19beab5e too, so this change did not cause it
+91 jobs, 0 failed, 1414 counted assertions passed, 213s
