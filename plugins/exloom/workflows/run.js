@@ -136,14 +136,14 @@ for (let i = 0; i < 120; i++) {
     askedChecked = true
     phase('Build')
     let open = await notDone(n)
+    const worked = !!open
     if (open) {
       await work(`On branch ${n.branch} the person asked for these along with the work, and they are not done:\n${open}\nDo each one you can and commit. Never edit .claude/reviews: a finding listed there is done once the code no longer has the problem. Say in note which you could not do, and why.\nReturn task "".`,
         { agentType: 'exloom:builder', schema: BUILT, label: 'what the person asked for', phase: 'Build' })
       open = await notDone(n)
     }
     unconfirmed = open === null ? '- the run could not check what the person asked for' : open
-    last = ''
-    continue
+    if (worked || unconfirmed) { last = ''; continue }   // nothing changed otherwise, so the step in hand still stands
   }
   if (n.step === 'tests') {
     phase('Tests')
