@@ -3217,6 +3217,8 @@ for m in PUSHMSG VERMSG; do
   ok "$m: says only the user can choose the bypass" "$(grep -c 'Only the user can choose' <<< "${!m}")" "1"
   ok "$m: does not tell Claude to set the bypass" "$(grep -ciE 'set EXLOOM_REVIEW_SKIP=1 in your|"env"\), then retry' <<< "${!m}")" "0"
 done
+ok "F-001/R-10/AC-3 the refusal names the hook that writes records and the way to get one" "$(grep -c 'run-step.sh' <<< "$VERMSG")$(grep -c '/exloom:' <<< "$VERMSG")" "11"
+ok "F-001/R-10/AC-3 ...and does not say to dispatch a reviewer" "$(grep -ciE 'dispatch|exloom:l1-reviewer' <<< "$VERMSG")" "0"
 ok "no command or skill tells Claude to set the bypass itself" \
    "$(grep -rnE 'EXLOOM_REVIEW_SKIP.*settings\.json|settings\.json.*EXLOOM_REVIEW_SKIP' "$HOOKS_ABS/../skills" "$HOOKS_ABS/../agents" | grep -vc 'never set it yourself')" "0"
 

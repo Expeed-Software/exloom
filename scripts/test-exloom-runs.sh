@@ -454,7 +454,8 @@ ok "the test run may be piped to tail" "$(pv 'bash /p/scripts/record-tests.sh 2>
 ok "...and run after a cd" "$(pv 'cd /repo && bash /p/scripts/record-tests.sh')" "0"
 ok "...but not with a tool swapped in front" "$(pv 'PATH=/x:$PATH bash /p/scripts/record-tests.sh')" "2"
 ok "the recorder may be read" "$(pv 'cat scripts/record-verdict.sh')" "0"
-ok "...but not through git diff, which can run a configured program" "$(pv 'git diff -- scripts/record-verdict.sh')" "2"
+ok "F-001/R-10/AC-1 a chain of plain reads may name a recorder" "$(pv 'cd /repo && cat scripts/record-verdict.sh')$(pv 'git log --oneline -- scripts/record-verdict.sh')$(pv 'cd /repo; git show HEAD:scripts/record-verdict.sh | head -20')$(pv 'git diff -- scripts/record-verdict.sh')" "0000"
+ok "F-001/R-10/AC-2 a chain that also runs, writes or substitutes is refused" "$(pv 'cat scripts/record-verdict.sh && bash scripts/record-verdict.sh')$(pv 'cat scripts/record-verdict.sh > /tmp/x')$(pv 'cat scripts/record-verdict.sh | bash')$(pv 'cat $(echo scripts/record-verdict.sh)')$(pv 'git log --output=/tmp/x -- scripts/record-verdict.sh')$(pv "git log --out''put=/tmp/x -- scripts/record-verdict.sh")$(pv 'cat scripts/record-verdict.sh & bash x')" "2222222"
 ok "...and searched for, piped to head" "$(pv 'grep -rn record-verdict scripts | head')" "0"
 ok "the gate needs all three guarantees, each met or accepted" "$( exloom_guarantees() { printf 'G1\tmet\tx\t\n'; }; gate )" "2"
 

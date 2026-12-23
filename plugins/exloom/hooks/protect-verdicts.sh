@@ -42,14 +42,15 @@ fi
 
 _tool_input() { exloom_tool_input "$HOOK_INPUT" "$1"; }
 
-_only_reads() {   # one plain read, stage or commit, optionally piped to head, tail or wc
-  printf '%s' "$1" | grep -qE '^[[:space:]]*((cat|head|tail|wc|ls|grep|git[[:space:]]+(status|add|commit))([[:space:]][^;&|`$<>]*)?|sed[[:space:]]+-n[[:space:]]+[0-9]+(,[0-9]+)?p([[:space:]]+[A-Za-z0-9_./][A-Za-z0-9_./-]*)+)(\|[[:space:]]*(head|tail|wc)([[:space:]]+-[A-Za-z0-9]+)*([[:space:]]+[0-9]+)?[[:space:]]*)?$'
-}
-_runs_record_verdict() {   # the raw command: any mention that is not one plain read
-  local c="$1"
-  [[ "$c" == *record-verdict* ]] || return 1
-  [[ "$c" == *$'\n'* || "$c" == *$'\r'* ]] && return 0
-  ! _only_reads "$c"
+_only_reads() {   # every part, split at && ; and |, is a cd or a plain read; staging or committing only on its own
+  local s
+  [[ "$1" != *[$'\n\r']* ]] || return 1
+  printf '%s' "$1" | grep -qE '^[[:space:]]*git[[:space:]]+(add|commit)([[:space:]][^;&|`$<>]*)?$' && return 0
+  while IFS= read -r s; do
+    printf '%s\n' "$s" | grep -qE '^[[:space:]]*((cd|cat|head|tail|wc|ls|grep|git[[:space:]]+(status|log|show|diff))([[:space:]][^&`$<>]*)?|sed[[:space:]]+-n[[:space:]]+[0-9]+(,[0-9]+)?p([[:space:]]+[A-Za-z0-9_./][A-Za-z0-9_./-]*)+[[:space:]]*)$' || return 1
+    [[ "$s" =~ ^[[:space:]]*git[[:space:]] ]] && printf '%s' "$s" | tr -d "'\"\\\\" | grep -Eq -- '--ou|\{' && return 1
+  done < <(printf '%s\n' "$1" | awk '{gsub(/&&|;|\|/,"\n"); print}')
+  return 0
 }
 _writes_remote_refs() {   # the command names remote-tracking refs and some part of it is not a plain read
   local c n seg
@@ -68,17 +69,6 @@ _writes_remote_refs() {   # the command names remote-tracking refs and some part
   done < <(printf '%s\n' "$c" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
   return 1
 }
-if [[ "$TOOL" == "Bash" ]] && _runs_record_verdict "$(_tool_input command)"; then
-  _CALLER="$(exloom_json_field "$HOOK_INPUT" agent_type)"
-  REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-  cd "$REPO_ROOT" 2>/dev/null || exit 0
-  exloom_gate_active_anywhere || exit 0
-  printf '%s\n' 'exloom review gate: DENIED — no session or agent records a verdict by hand.' '' \
-    "Caller: ${_CALLER:-the authoring session}" '' \
-    'A reviewer returns its verdict to the exloom:run script, and a hook records it.' \
-    'Run /exloom, which starts that run.' >&2
-  exit 2
-fi
 
 # Bare `.verdicts/` rather than the full `.claude/reviews/` prefix: an absolute
 # Windows path uses backslashes.
@@ -118,7 +108,7 @@ case "$TOOL" in
     SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g")"
     SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E 's/(-m|--message=?)[[:space:]]*"[^"]*"//g')"
     # A command line that only reads, such as a search naming these files, is let through.
-    if printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input|person[.]py' && ! _only_reads "$RAW_CMD"; then
+    if { [[ "$RAW_CMD" == *record-verdict* ]] || printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input|person[.]py'; } && ! _only_reads "$RAW_CMD"; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq 'record-tests[.]sh' \
          && ! _only_reads "$RAW_CMD" \
@@ -169,21 +159,10 @@ elif printf '%s' "$TARGET" | grep -Eq '\.git[/\\]+([^[:space:]]*[/\\]+)?exloom([
 else exit 0; fi
 
 printf '%s\n' \
-  'exloom review gate: DENIED — cannot write a reviewer verdict receipt by hand.' \
-  '' \
-  "Target: ${TARGET}" \
-  '' \
-  'Receipts under .claude/reviews/<branch>.verdicts/ are written by the exloom' \
-  'PostToolUse hook when a reviewer subagent actually completes. They are the only' \
-  'review evidence the authoring session does not author, which is the entire reason' \
-  'the gate trusts them.' \
-  '' \
-  'To produce one, dispatch the reviewer for real:' \
-  '  exloom:l1-reviewer' \
-  '  exloom:adversarial-reviewer | exloom:security-auditor' \
-  '' \
-  'The push step of /exloom commits it with the checklist (git add/commit are not blocked).' \
-  '' \
+  'exloom review gate: DENIED — a review record is not written by hand.' '' \
+  "Target: ${TARGET}" '' \
+  "The hook run-step.sh writes the records for the run's agents. To get one, run" \
+  '/exloom: it starts that run and commits what it records.' '' \
   'Do not change any setting to get past this gate, and never set the bypass yourself.' \
   'Only the user can choose the emergency bypass: tell them they can set' \
   'EXLOOM_REVIEW_SKIP=1 under "env" in their own Claude Code settings.json. It records' \
