@@ -229,7 +229,7 @@ exloom_fork_point() {   # exloom_fork_point <tip>
   local cand mb dist best="" best_dist="" best_cand="" existing recorded=""
 
   recorded="$(exloom_recorded_base "$tip")"
-  existing="$(git for-each-ref --format='%(refname)' refs/remotes/origin refs/heads 2>/dev/null | sed -e 's#^refs/remotes/##' -e 's#^refs/##')"   # local branches as heads/<name>: a local origin/x is not the remote one
+  existing="$(git for-each-ref --format='%(if)%(symref)%(then)%(else)%(refname)%(end)' refs/remotes/origin refs/heads 2>/dev/null | sed -e '/^$/d' -e 's#^refs/remotes/##' -e 's#^refs/##')"   # no symbolic refs; local branches as heads/<name>, so a local origin/x is not the remote one
 
   if [[ -n "$recorded" ]]; then
     case "
