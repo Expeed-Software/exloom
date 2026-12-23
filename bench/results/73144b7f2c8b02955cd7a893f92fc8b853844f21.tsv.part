@@ -1,0 +1,3 @@
+remove-tests	7ee06ff7b4a82d44ba64baeb4964a0ee3bfacac9	401s	9	12	G1 met, G2 met, G3 met · next: push	agents=9 asking=3 suites=1
+sport-by-id	7ee06ff7b4a82d44ba64baeb4964a0ee3bfacac9	507s	11	14	G1 met, G2 met, G3 accepted · next: push	agents=11 asking=3 suites=1
+login-limit	3b836ef92ebb9fddf4874891b23e265979e6d1c4	840s	12	16	G1 met, G2 met, G3 met · next: push	agents=12 asking=3 suites=1
