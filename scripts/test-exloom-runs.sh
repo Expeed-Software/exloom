@@ -373,13 +373,18 @@ repo headless; mkdir -p docs; printf 'R-1 · event: WHEN x THE SYSTEM SHALL y\n\
 sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/F-003-z.md#' "$CL"; printf '\n## Spec review\n\nnone\n' >> "$CL"; commit spec
 ok "without the setting a person is needed" "$(next)" "spec-approval"
 printf '{"env":{"EXLOOM_HEADLESS_APPROVE":"1"}}' > "$REG/managed-settings.json"
-ok "with the managed setting the run carries on" "$(next)" "plan"
+ok "F-001/R-3/AC-1 managed settings do nothing where a person can be asked" "$(CLAUDE_CODE_ENTRYPOINT=cli next)|$(CLAUDE_CODE_ENTRYPOINT=cli g G1)|$([[ -f "$V/headless.jsonl" ]] && echo recorded || echo none)" "spec-approval|not met|none"
+export CLAUDE_CODE_ENTRYPOINT=sdk-cli
+ok "F-001/R-3/AC-2 with nobody there the run carries on" "$(next)" "plan"
 ok "G1 reads accepted, not met" "$(g G1)" "accepted"
 ok "the stand-in is recorded" "$(grep -c '"what":"spec"' "$V/headless.jsonl")" "1"
 sed -i 's#^\*\*Plan:\*\* none#**Plan:** docs/F-003-z.md#' "$CL"; code src/a.txt; tests
 for i in 1 2 3 4; do printf '{"agent":"l1-reviewer","key":"final","kind":"review","dispatch_head":"%s","at":"t"}\n' $i >> "$V/dispatches.jsonl"; done
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 ok "an open finding still waits for a person" "$(next)" "accept"
+commit rec; exloom_render_report $B >/dev/null 2>&1
+ok "F-001/R-11/AC-2 the report names managed settings" "$(grep -c '^- spec: headless stand-in (managed settings) at [^ ]*, not a person$' "$CL")" "1"
+unset CLAUDE_CODE_ENTRYPOINT
 rm -f "$REG/managed-settings.json"
 
 hrepo() {   # hrepo <name> <main|branch>: a spec waiting for approval, with headless_approval set there
@@ -395,6 +400,12 @@ ok "...recorded, and read as accepted" "$(export CLAUDE_CODE_ENTRYPOINT=sdk-cli;
 ok "...by name" "$(export CLAUDE_CODE_ENTRYPOINT=sdk-cli; exloom_guarantees "$CL" "$(exloom_review_tip)" | grep -c 'headless_approval in .exloom.yml')" "1"
 ok "a person's session afterwards still needs the click" "$(CLAUDE_CODE_ENTRYPOINT=cli g G1)" "not met"
 ok "the skill is told nobody is there only when both hold" "$(CLAUDE_CODE_ENTRYPOINT=sdk-cli exloom_unattended && echo y || echo n)$(CLAUDE_CODE_ENTRYPOINT=cli exloom_unattended && echo y || echo n)" "yn"
+exloom_render_report $B >/dev/null 2>&1
+ok "F-001/R-11/AC-1 the report names the repository's switch, not managed settings" "$(grep -c '^- spec: headless stand-in (headless_approval in .exloom.yml) at [^ ]*, not a person$' "$CL")$(grep -c 'stand-in (managed settings)' "$CL")" "10"
+hrepo hold main
+printf '{"check":"headless-approval","what":"spec","fingerprint":"%s","branch":"x","at":"2026-01-01T00:00:00Z"}\n' "$(exloom_spec_fingerprint docs/F-003-z.md)" > "$V/headless.jsonl"; commit rec
+exloom_render_report $B >/dev/null 2>&1
+ok "F-001/R-11/AC-3 a record with no cause names none" "$(grep -c '^- spec: headless stand-in at 2026-01-01T00:00:00Z, not a person$' "$CL")" "1"
 hrepo hbranch branch
 ok "a branch cannot switch it on for itself" "$(CLAUDE_CODE_ENTRYPOINT=sdk-cli next)" "spec-approval"
 

@@ -578,15 +578,15 @@ _exloom_managed_settings_path() {   # no environment variable or outside command
 
 exloom_set_up() { git cat-file -e "HEAD:$EXLOOM_POLICY_FILE" 2>/dev/null; }   # the repository's options are committed
 exloom_no_person() { case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) return 0 ;; esac; return 1; }   # a headless or SDK run
-exloom_unattended() { exloom_no_person && _exloom_headless_ok; }
+exloom_unattended() { _exloom_headless_ok; }
 
-# The repository's own switch counts only from its main line and only where nobody can be asked.
+# Only where nobody can be asked; the repository's own switch counts only from its main line.
 _exloom_headless_ok() {   # the managed file is read in bash alone, so no program found on PATH can answer for it
-  local f c; _EXLOOM_HEADLESS_BY="managed settings"
+  local f c; exloom_no_person || return 1; _EXLOOM_HEADLESS_BY="managed settings"
   f="$(_exloom_managed_settings_path)" && [[ -f "$f" ]] && c="$(<"$f")" \
     && [[ "$c" =~ \"EXLOOM_HEADLESS_APPROVE\"[[:space:]]*:[[:space:]]*\"1\" ]] && return 0
   _EXLOOM_HEADLESS_BY="headless_approval in .exloom.yml"
-  exloom_no_person && [[ "$(exloom_opt headless_approval base HEAD 2>/dev/null)" == true ]]
+  [[ "$(exloom_opt headless_approval base HEAD 2>/dev/null)" == true ]]
 }
 
 _exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>
@@ -594,7 +594,7 @@ _exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once t
   line="{\"check\":\"headless-approval\",\"what\":\"$3\",\"fingerprint\":\"$4\""
   MSYS_NO_PATHCONV=1 git show "$2:$v/headless.jsonl" 2>/dev/null | grep -qF "$line" && return 0
   mkdir -p "$v" 2>/dev/null; grep -qF "$line" "$v/headless.jsonl" 2>/dev/null \
-    || printf '%s,"branch":"%s","at":"%s"}\n' "$line" "$(exloom_branch_identity "$2")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$v/headless.jsonl"
+    || printf '%s,"by":"%s","branch":"%s","at":"%s"}\n' "$line" "$_EXLOOM_HEADLESS_BY" "$(exloom_branch_identity "$2")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$v/headless.jsonl"
   return 1
 }
 
@@ -1440,7 +1440,7 @@ exloom_render_report() {   # <branch>
     printf '%s\n' "$log" | sed -n 's/.*"check":"person-input","spec":"\([0-9a-f]\{12\}\).*"at":"\([^"]*\)".*/- Spec approved (\1) at \2/p'
     printf '%s\n' "$log" | sed -n 's/.*"key":"\(test-command\|unproved\|quick-fix\|work-type\)","answer":"\([^"]*\)".*"at":"\([^"]*\)".*/- \1: \2 at \3/p'
     printf '%s\n' "$log" | sed -n 's/.*"key":"finding","answer":"\([a-z]*\)","finding":"[^"]*","cite":"\([^"]*\)".*"at":"\([^"]*\)".*/- Finding \2: \1 at \3/p'
-    _exloom_show "$tip" "$v/headless.jsonl" | sed -n 's/.*"what":"\([a-z-]*\)".*"at":"\([^"]*\)".*/- \1: headless stand-in (managed settings) at \2, not a person/p'
+    _exloom_show "$tip" "$v/headless.jsonl" | sed -nE '/"what":"/{ s/.*"what":"([a-z-]*)","fingerprint":"[^"]*"(,"by":"([^"]*)")?.*"at":"([^"]*)".*/- \1: headless stand-in (\3) at \4, not a person/; s/ \(\) at / at /; p; }'
     _exloom_review_text "$file" "$tip"
     printf '\n### Reviewers\n\n| Reviewer | Verdict | Commit |\n|---|---|---|\n'
     for a in $(exloom_required_reviewers "$tip"); do
