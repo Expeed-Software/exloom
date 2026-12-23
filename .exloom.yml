@@ -1,76 +1,8 @@
 # exloom's options for this repository. Change them with /exloom-setup; exloom reads the committed file.
 version: 2
 
-# Gate every branch without asking, not only the branches where someone chose exloom.
-mandatory: false
-
 # The command that proves the tests pass, in single quotes ('' for a quote inside it).
 test_command: 'bash scripts/test-all.sh'
 
-# This repository has no tests to run.
-no_tests: false
-
-# Where the tests run when not on this machine: github, azure or none.
-# ci: github
-
-# Fix rounds after a rejected review before a person decides each open finding.
-max_rounds: 5
-
-# Offer the smoke test as the default at the start of a branch.
-smoke_test: false
-
 # A run with no person present may stand in for the spec approval. Read from the main branch only.
-headless_approval: false
-
-# Run a job in the session's own folder, one at a time, instead of in its own worktree.
-jobs_in_place: false
-
-# End a pull request with what exloom checked.
-pr_note: true
-
-# Branches treated like main, besides main, master, dev and develop.
-# protected_branches:
-#   - "release/*"
-
-# Branches exloom never gates.
-# skip_branches:
-#   - "dependabot/*"
-
-# Which code belongs to which reference docs folder. Leave out for the built-in map.
-# docs:
-#   - "docs/api: *routes/* *Controller.java"
-
-# File types that count as documentation, besides the usual ones.
-# doc_types:
-#   - "*.puml"
-
-# Proving that a test fails without the change. Off unless enabled.
-proof:
-  # Run the proof before the review.
-  enabled: false
-
-  # A command that runs only the named tests; {tests} is replaced.
-  # test_select: 'npm test -- {tests}'
-
-  # Where the test runner writes its JUnit report.
-  # test_report: build/test-results/**
-
-  # A command that exits 0 when a purely additive change is covered.
-  # mutation_command: 'npm run mutation'
-
-  # Paths that are tests, besides the usual ones.
-  # test_patterns:
-  #   - "*/checks/*"
-
-  # Paths no test can notice.
-  # not_testable_patterns:
-  #   - "*.generated.ts"
-
-# Paths that need a stricter review than exloom's built-in words would give them.
-# risk:
-#   security:
-#     paths:
-#       - "**/identity/**"
-#   risky:
-#     paths:
-#       - "**/integration/**"
+headless_approval: true
