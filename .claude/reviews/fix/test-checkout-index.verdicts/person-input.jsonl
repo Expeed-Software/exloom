@@ -1,0 +1,6 @@
+{"check":"person-choice","key":"work-type","answer":"Change to existing code","branch":"215af101c777a14ac3e0ba67d768415058f6fa06","asked":"2026-12-23T19:29:08Z","by":"Mahesh O A","at":"2026-12-23T19:29:36Z"}
+{"check":"person-choice","key":"quick-fix","answer":"Yes","branch":"215af101c777a14ac3e0ba67d768415058f6fa06","asked":"2026-12-23T19:29:08Z","by":"Mahesh O A","at":"2026-12-23T19:29:36Z"}
+{"check":"person-choice","key":"task-review","answer":"No","branch":"215af101c777a14ac3e0ba67d768415058f6fa06","asked":"2026-12-23T19:29:08Z","by":"Mahesh O A","at":"2026-12-23T19:29:36Z"}
+{"check":"person-choice","key":"prove","answer":"Prove it","branch":"215af101c777a14ac3e0ba67d768415058f6fa06","asked":"2026-12-23T19:29:08Z","by":"Mahesh O A","at":"2026-12-23T19:29:36Z"}
+{"check":"person-choice","key":"smoke","answer":"Waive it","branch":"215af101c777a14ac3e0ba67d768415058f6fa06","asked":"2026-12-23T19:29:43Z","by":"Mahesh O A","at":"2026-12-23T19:31:21Z"}
+{"check":"person-choice","key":"job-folder","answer":"Its own folder","branch":"215af101c777a14ac3e0ba67d768415058f6fa06","asked":"2026-12-23T19:29:43Z","by":"Mahesh O A","at":"2026-12-23T19:31:21Z"}
