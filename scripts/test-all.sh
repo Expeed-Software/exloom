@@ -21,8 +21,10 @@ if [[ $NATIVE -eq 0 && -z "${EXLOOM_IN_CONTAINER:-}" ]] && command -v docker >/d
      || docker build -q -t exloom-test scripts/test-image >/dev/null; then
     echo "running in a Linux container (--native to run on this host)"
     SRC="$(pwd -W 2>/dev/null || pwd)"
-    MSYS_NO_PATHCONV=1 exec docker run --rm -e EXLOOM_IN_CONTAINER=1 -v "$SRC:/src:ro" exloom-test \
+    GD="$(cd "$(git rev-parse --path-format=absolute --git-common-dir)" && { pwd -W 2>/dev/null || pwd; })"   # a worktree's .git names a host path the container cannot read
+    MSYS_NO_PATHCONV=1 exec docker run --rm -e EXLOOM_IN_CONTAINER=1 -e HEADSHA="$(git rev-parse HEAD)" -v "$SRC:/src:ro" -v "$GD:/gitdir:ro" exloom-test \
       bash -c 'cp -r /src /repo && cd /repo \
+        && { [ -d .git ] || { rm -f .git && cp -r /gitdir .git && git update-ref --no-deref HEAD "$HEADSHA" && git read-tree HEAD; }; } \
         && find . -path ./.git -prune -o -type f \( -name "*.sh" -o -name "*.md" -o -name "*.json" -o -name "*.yml" \) -exec sed -i "s/\r$//" {} + \
         && exec bash scripts/test-all.sh "$@"' _ "$@"
   fi
