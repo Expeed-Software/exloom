@@ -16,14 +16,14 @@ OUT="$(mktemp)"; OUT2="$(mktemp)"; WTS=(); trap 'rm -f "$OUT" "$OUT2"; for w in 
 LEFT="$(tr -d '\r' 2>/dev/null < "$VDIR/left-out.txt" | while IFS= read -r p; do [[ "$p" =~ ^[A-Za-z0-9_@+./-]+$ && -n "$(git ls-files --others -- "$p" 2>/dev/null | head -1)" ]] && printf '%s:%s ' "$p" "$(exloom_path_print "$p")"; done)"
 LAST="$(grep -F '"exit":0,' "$VDIR/tests.json" 2>/dev/null | tail -1 | sed -n 's/.*"secs":\([0-9]*\).*/\1/p')"
 LIMIT=$(( ${LAST:-0} * 2 )); (( LIMIT < 3600 )) && LIMIT=3600; (( LIMIT > 14000 )) && LIMIT=14000   # twice the last pass; the hook allows 14400
-TO="$(command -v timeout)"; _suite() {   # every run gets a fresh checkout of its commit, so nothing carries over from another
-  local w; w="$(mktemp -d)" && WTS+=("$w") && git worktree add -q --detach "$w" "$2" >/dev/null 2>&1 || return 125
-  ( cd "$w" && ${TO:+timeout $LIMIT} bash -c "$RUNCMD" ) >"$1" 2>&1; }
+TO="$(command -v timeout)"; _suite() {   # every run gets a fresh, full checkout of its commit, so nothing carries over from another
+  local w; NOCO=1; w="$(mktemp -d)" && WTS+=("$w") && git -c core.sparseCheckout=false worktree add -q --detach "$w" "$2" >/dev/null 2>&1 || return 1
+  NOCO=""; ( cd "$w" && ${TO:+timeout $LIMIT} bash -c "$RUNCMD" ) >"$1" 2>&1; }
 T0=$SECONDS; _suite "$OUT" "$HEAD_SHA"; rc=$?; HOW=""
-(( rc == 125 )) && { echo "record-tests.sh: could not check out ${HEAD_SHA:0:12} to run the tests" >&2; exit 2; }
+[[ -n "$NOCO" ]] && { echo "record-tests.sh: could not check out ${HEAD_SHA:0:12} to run the tests" >&2; exit 2; }
 if (( rc != 0 && rc != 124 )); then   # a failure the change did not cause never reaches the builder
   if _suite "$OUT2" "$HEAD_SHA"; then rc=0; HOW="exloom: passed on a second run; the first failed"
-  elif BASE="$(exloom_fork_point "$HEAD_SHA" 2>/dev/null)" && { _suite "$OUT2" "$BASE"; r=$?; (( r != 0 && r != 125 )); }; then HOW="exloom: the tests fail at the base ${BASE:0:12} too, so this change did not cause it"; fi
+  elif BASE="$(exloom_fork_point "$HEAD_SHA" 2>/dev/null)" && ! _suite "$OUT2" "$BASE" && [[ -z "$NOCO" ]]; then HOW="exloom: the tests fail at the base ${BASE:0:12} too, so this change did not cause it"; fi
 fi
 [[ $rc -eq 124 ]] && printf '\nexloom: the tests were stopped after %s minutes, twice their last passing run or at least 60\n' "$(( LIMIT / 60 ))" >> "$OUT"
 { printf 'exloom ran: %s\n' "$RUNCMD"; tail -60 "$OUT" | tr -d '\r'; [[ -n "$HOW" ]] && echo "$HOW"; } > "$VDIR/tests.out"
