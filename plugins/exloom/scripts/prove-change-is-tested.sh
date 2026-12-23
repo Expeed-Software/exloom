@@ -333,7 +333,10 @@ if [[ -z "$SRC" && -n "$TST" ]]; then
   echo "TESTS_ONLY — only tests changed, so there is no source change to prove."
   exit 0
 fi
-[[ -n "$SRC" ]] || { _receipt_early NOT_TESTABLE docs-only; echo "no source changes to prove (docs only)" >&2; exit 2; }
+if [[ -z "$SRC" ]]; then   # code under docs/ or .claude/ is not a document, so nothing vouches for it
+  _exloom_code_files "$BASE" "$HEAD0" "$(grep -v '^\.claude/reviews/' <<< "$CHANGED")" >/dev/null && _receipt_early NOT_RUN no-provable-source || _receipt_early NOT_TESTABLE docs-only
+  echo "no source changes to prove" >&2; exit 2
+fi
 _all_not_testable=1
 while IFS= read -r f; do not_testable "$f" || { _all_not_testable=0; break; }; done <<< "$SRC"
 if [[ $_all_not_testable -eq 1 ]]; then

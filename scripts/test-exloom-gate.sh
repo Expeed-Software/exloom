@@ -1579,6 +1579,10 @@ proofrepo docsonly 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA
 printf '# notes\n' > README.md; git add -A >/dev/null 2>&1; git commit -qm notes >/dev/null 2>&1
 ok "docs-only change -> nothing to prove" "$(prove "$B")" "2"
 ok "F-001/R-1/AC-2 ...and that is recorded, so an owed proof is met" "$(proofres)" "NOT_TESTABLE"
+for f in docs/auth/login.js .claude/settings.json; do
+  git checkout -q -B feat/proof "$B"; rm -rf .claude/reviews/feat/proof.verdicts; mkdir -p "$(dirname "$f")"; printf '{}\n' > "$f"; git add -A >/dev/null 2>&1; git commit -qm "$f" >/dev/null 2>&1
+  ok "F-001/R-1/AC-2 ...but $f is code, so a person decides" "$(prove "$B") $(proofres)" "2 NOT_RUN"
+done
 
 # E. The working tree must be untouched — everything runs in a throwaway worktree.
 cd "$REG/weak" || exit 1
