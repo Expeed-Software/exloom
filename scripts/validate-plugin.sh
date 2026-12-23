@@ -72,6 +72,16 @@ for plugin in $PLUGINS; do
     else
       echo "OK: plugin.json and marketplace.json both say $pv"
     fi
+    last="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null)"
+    if [ "$plugin" = exloom ] && [ -n "$last" ] && [ "v$pv" != "$last" ] && [ -f bench/tasks.tsv ]; then
+      res="bench/results/$(git rev-parse HEAD:plugins/$plugin 2>/dev/null).tsv"
+      want=$(grep -cv '^#' bench/tasks.tsv)
+      if [ -f "$res" ] && awk -F'\t' -v n="$want" '$3 > 0 && $3 <= $4 && $5 ~ /next: push$/ {ok++} END {exit ok != n}' "$res"; then
+        echo "OK: $pv was benchmarked on this code: $res"
+      else
+        fail "$plugin $pv: release needs bench/run.sh to pass every task within its limit on this exact plugin code"
+      fi
+    fi
   fi
 
   # 2. Every SKILL.md has valid frontmatter with name + description matching its folder

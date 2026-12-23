@@ -130,7 +130,7 @@ for f in "$HERE"/fixtures/repos/*.exloom.yml; do
   n="$(basename "$f" .exloom.yml)"
   polrepo "$(cat "$f")"
   git checkout -q main; git branch -q -D feat/x; git checkout -q -b feat/x
-  mkdir -p src/api .claude/reviews/feat; printf 'class OrderController {}\n' > src/api/OrderController.java
+  mkdir -p src/api .claude/reviews/feat; printf 'class OrderController { void checkAuth() {} }\n' > src/api/OrderController.java
   printf '# c\n' > .claude/reviews/feat/x.md
   git add -A >/dev/null 2>&1; git commit -qm work >/dev/null 2>&1
   unset _EXLOOM_POL_LOADED _EXLOOM_POL_HEAD _EXLOOM_FP _EXLOOM_FP_TIP
@@ -144,7 +144,7 @@ for f in "$HERE"/fixtures/repos/*.exloom.yml; do
   printf '{"check":"tests","head":"%s","cmd":"t","cmd_hash":"%s","exit":0,"secs":5,"output":"tests.out","at":"t","left":""}\n' "$TIP" "$(exloom_test_command_id HEAD)" > .claude/reviews/feat/x.verdicts/tests.json
   git add -A >/dev/null 2>&1; git commit -qm rec >/dev/null 2>&1; TIP="$(git rev-parse HEAD)"
   ok "$n: a risky change needs the proof, whatever proof.enabled said" "$(_exloom_g3 "$CL" "$TIP" | cut -f1,3)" "not met	proof"
-  ok "$n: and a second reviewer" "$(exloom_required_reviewers "$TIP")" "l1-reviewer adversarial-reviewer"
+  ok "$n: and both other reviewers" "$(exloom_required_reviewers "$TIP")" "l1-reviewer adversarial-reviewer security-auditor"
 done
 
 cd "$WORK" || exit 1

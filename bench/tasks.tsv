@@ -1,0 +1,4 @@
+# name	source repository	base	limit in seconds	what the person asks for
+remove-tests	D:/knfpl	origin/main	600	Remove these four tests, which are being retired: tests/controllers/loginMail.test.ts, tests/controllers/loginLimit.routes.test.ts, frontend/src/pages/Login.test.tsx, frontend/src/stores/authStore.test.ts.
+sport-by-id	D:/knfpl	origin/main	600	Add GET /api/sports/:id to src/controllers/sport.controller.ts: it returns one active sport with the same fields and auth as GET /api/sports, and 404 (the project's usual not-found error) when no active sport has that id. Cover it with a test.
+login-limit	E:/Projects/apptor/Apptor-ID/apptor-auth-server	origin/dev	1800	Lower the default limit on failed sign-ins from 10 to 5 within the same 15-minute window (abuse-protection login-failure-limit in AbuseProtectionConfig), so the sixth failed sign-in in that window is refused. Cover the new limit with a test.

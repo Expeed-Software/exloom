@@ -241,8 +241,7 @@ g2chk() {   # g2chk <checklist> <unused> <tip> [...]: 0 when the review guarante
 gatechk() { exloom_gate "$1" "$2" "${4:-check}"; }   # gatechk <checklist> <tip> <unused> <action>
 PRVS="$(cd "$(dirname "$LIB_ABS")/../scripts" && pwd)/prove-change-is-tested.sh"
 istest() {   # istest <path> -> test|source, using the script's own function
-  bash -c '. "$2"; set -u; '"$(sed -n '/^is_test() {/,/^}/p' "$PRVS")"'
-    is_test "$1" && echo test || echo source' _ "$1" "$LIB_ABS"
+  bash -c '. "$2"; set -u; exloom_is_test_path "$1" && echo test || echo source' _ "$1" "$LIB_ABS"
 }
 
 deny() { printf '%s' "$1" | bash "$HOOKS_ABS/protect-verdicts.sh" >/dev/null 2>&1; echo $?; }
@@ -443,10 +442,10 @@ git add -A; git commit -qm dedent
 ok "python de-indent moves a call out of a branch -> behavioural" \
    "$(exloom_diff_is_behavioural "$CB3" HEAD && echo yes || echo no)" "yes"
 
-printf 'security:\n  auth:\n    required: true\n' > src/cfg.yaml
+printf 'cache:\n  store:\n    required: true\n' > src/cfg.yaml
 git add -A; git commit -qm ybase
 CB4="$(git rev-parse HEAD)"
-printf 'security:\n  auth:\nrequired: true\n' > src/cfg.yaml
+printf 'cache:\n  store:\nrequired: true\n' > src/cfg.yaml
 git add -A; git commit -qm renest
 ok "yaml re-nest lifts a key out of its parent -> behavioural" \
    "$(exloom_diff_is_behavioural "$CB4" HEAD && echo yes || echo no)" "yes"
@@ -813,6 +812,14 @@ ok "genuine behavioural test -> PROVED" "$(prvrun "$PB")" "0"
 ok "--cmd false -> PROOF VOID" \
    "$(bash "$PRV" --base "$PB" --cmd false >/dev/null 2>&1; echo $?)" "2"
 
+prv voidrec
+printf 'g(){ return 0; }\n' > src/l.sh; printf '. ./missing/dep.sh\ng\n' > tests/t.sh
+git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1; PB="$(git rev-parse HEAD)"; git checkout -q -b feat/vr; optin
+printf 'g(){ return 1; }\n' > src/l.sh; printf '. ./missing/dep.sh\ng\n#\n' > tests/t.sh; git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
+prvrun "$PB" >/dev/null
+ok "a void proof is recorded, so a person decides instead of the run retrying it" \
+   "$(sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' .claude/reviews/feat/vr.verdicts/proof.json 2>/dev/null | tail -1)" "VOID"
+
 
 section "proof: run-2 classification comes from a structured report, never from text"
 
@@ -868,7 +875,7 @@ ok "a report from a PASSING run has no opinion" "$(cls "$RP/j-ok.xml" 0)" "unkno
 
 section "proof: the tests a run executes are the ones the diff touches"
 
-SELF="$(sed -n '/^is_test() {/,/^}/p' "$PRVS"; sed -n '/^_selected_tests() {/,/^}/p' "$PRVS")"
+SELF="$(sed -n '/^exloom_is_test_path() {/,/^}/p' "$LIB_ABS"; sed -n '/^_selected_tests() {/,/^}/p' "$PRVS")"
 sel() {   # sel <side> -> the selected paths for base or head
   bash -c 'set -u; '"$SELF"'
     _selected_tests "$1"' _ "$1"
@@ -885,7 +892,7 @@ printf 'echo brand new\n' > tests/fresh.sh
 git rm -q tests/gone.sh >/dev/null 2>&1
 git mv tests/moved.sh tests/renamed.sh >/dev/null 2>&1
 git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
-export BASE="$SB"
+export BASE="$SB" HEAD0="$(git rev-parse HEAD)"
 ok "a modified test is selected at head"   "$(sel head | grep -c '^tests/old.sh$')"     "1"
 ok "a new test is selected at head"        "$(sel head | grep -c '^tests/fresh.sh$')"   "1"
 ok "a new test is NOT selected at base"    "$(sel base | grep -c '^tests/fresh.sh$')"   "0"
@@ -1029,6 +1036,12 @@ ok "...nor the security auditor" \
 ok "...nor the spec reviewer" \
    "$(wt exloom:spec-reviewer 'git worktree add /tmp/spec HEAD')" "2"
 
+ok "a reader may not install packages or run the build or the tests" "$(for c in 'npm ci' 'cd x && npm ci --no-audit' 'CI=true npx jest --ci' './gradlew test' 'yarn' 'pytest -q' 'dotnet test a.sln' 'go test ./...'; do wt exloom:l1-reviewer "$c"; done | tr -d '\n')$(wt exloom:planner 'npm install')" "222222222"
+ok "...but may read them, and run a scanner" "$(for c in 'cat jest.config.js' 'grep -n jest package.json' 'npm audit --json' 'git log --oneline'; do wt exloom:security-auditor "$c"; done | tr -d '\n')" "0000"
+ok "the builder may install and run the tests it names" "$(for c in 'npm ci' 'npx jest tests/a.test.ts' 'cd x && npm --prefix frontend test -- src/Login.test.tsx' './gradlew test --tests com.a.LoginTest' 'pytest tests/test_login.py' 'go test ./a -run TestX'; do wt exloom:builder "$c"; done | tr -d '\n')" "000000"
+ok "...but never the whole suite" "$(for c in 'CI=true npx jest --ci' 'cd x && (npm ci && npm --prefix frontend test -- --watchAll=false)' './gradlew test' 'pytest -q' 'npm test'; do wt exloom:fixer "$c"; done | tr -d '\n')" "22222"
+ok "a reader is refused outside a gated folder too: a job works in its own folder" "$(cd "$(mktemp -d)" && wt exloom:planner 'npm ci')" "2"
+ok "...but not in the background" "$(python3 -c "import json; print(json.dumps({'hook_event_name':'PreToolUse','tool_name':'Bash','agent_type':'exloom:fixer','tool_input':{'command':'npx jest','run_in_background':True}}))" | bash "$GRS" >/dev/null 2>&1; echo $?)" "2"
 ok "the fixer may"            "$(wt exloom:fixer 'git worktree add /tmp/fix HEAD')" "0"
 ok "the session itself may"   "$(wt - 'git worktree add /tmp/mine HEAD')" "0"
 ok "a reviewer may still read a diff" \
@@ -1055,26 +1068,7 @@ print(json.dumps({'session_id':'s','hook_event_name':'PreToolUse','tool_name':'B
  'agent_id':'a1','agent_type':'exloom:l1-reviewer',
  'tool_input':{'command':'git worktree add /tmp/x HEAD'}}))" | bash "$GRS" 2>&1 | grep -c 'git show')" "1"
 
-# A sed-based JSON read is not a parser: it stops at the first quote, so an
-# escaped quote truncates the command and the rest escapes inspection. With no
-# parser the decision is made on the raw payload instead, which errs towards
-# refusing.
-RAWF="$(sed -n '/^_raw_names_reviewer() {/,/^}/p' "$HOOKS_ABS/guard-reviewer-shell.sh"; \
-        sed -n '/^_raw_adds_worktree() {/,/^}/p' "$HOOKS_ABS/guard-reviewer-shell.sh")"
-raw() {   # raw <payload-json> -> refuse|allow
-  bash -c 'set -u; HOOK_INPUT="$1"; '"$RAWF"'
-    _raw_names_reviewer && _raw_adds_worktree && echo refuse || echo allow' _ "$1"
-}
-ESCAPED='{"hook_event_name":"PreToolUse","tool_name":"Bash","agent_type":"exloom:l1-reviewer","tool_input":{"command":"git -C \"a\\\"b\" worktree add /tmp/wt"}}'
-ok "an escaped quote cannot hide a worktree add" "$(raw "$ESCAPED")" "refuse"
-ok "a reviewer reading a diff is still allowed" \
-   "$(raw '{"agent_type":"exloom:l1-reviewer","tool_input":{"command":"git diff a..b"}}')" "allow"
-ok "a worktree add by the session is allowed" \
-   "$(raw '{"tool_input":{"command":"git worktree add /tmp/x"}}')" "allow"
-ok "the fixer is allowed" \
-   "$(raw '{"agent_type":"exloom:fixer","tool_input":{"command":"git worktree add /tmp/x"}}')" "allow"
-ok "a reviewer removing a worktree is allowed" \
-   "$(raw '{"agent_type":"exloom:security-auditor","tool_input":{"command":"git worktree remove /tmp/x"}}')" "allow"
+ok "an escaped quote cannot hide a worktree add" "$(wt exloom:l1-reviewer 'git -C "a\"b" worktree add /tmp/wt')" "2"
 
 
 section "reviewers have no file-editing tools"
@@ -1250,6 +1244,12 @@ bash "$PROVE" --base "$NMB" >/dev/null 2>&1
 ok "with no way to narrow, the whole suite still runs" \
    "$(nmf selection_source; [[ -f "$REG/nm-plain.other" ]] && echo ran)" "fallback
 ran"
+nmrepo nm-slow; printf 'sleep 130\n' > tests/slow_test.sh; git add -A >/dev/null 2>&1; git commit -qm slow >/dev/null 2>&1
+bash "$PROVE" --base "$NMB" >/dev/null 2>&1
+ok "a whole suite that takes over two minutes is not run three times: the proof is skipped" "$(nmf result) $(nmf method)" "NOT_RUN not-narrowed"
+nmrepo nm-moved; printf 'git -C "%s" commit -q --allow-empty -m moved >/dev/null 2>&1; true\n' "$REG/nm-moved" > tests/zz_test.sh; git add -A >/dev/null 2>&1; git commit -qm moved >/dev/null 2>&1
+bash "$PROVE" --base "$NMB" >/dev/null 2>&1
+ok "a proof during which a commit landed records nothing" "$([[ -f "$NMJ" ]] && echo recorded || echo none)" "none"
 
 
 section "the proof narrows on Maven, Go and Cargo"
@@ -1304,7 +1304,7 @@ ok "...and not the rest of the suite"           "$([[ -f "$REG/sk-maven.other" ]
 
 skrepo sk-gradle gradle apps/api/src/test/java/x/CalcTest.java; skprove
 ok "gradle: the proof concludes PROVED"         "$(skf result)" "PROVED"
-ok "...running the test in its own module's task" "$(grep -cx -- 'gradlew :apps:api:test --tests CalcTest' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
+ok "...running the test in its own module's task" "$(grep -c -- '^gradlew :apps:api:test --tests CalcTest --build-cache --init-script ' "$SKLOG" | grep -qv '^0$' && echo yes)" "yes"
 
 skrepo sk-go go calc/calc_test.go; skprove
 ok "go: the proof concludes PROVED"             "$(skf result)" "PROVED"
@@ -1381,7 +1381,7 @@ GOT="$(cat "$XLM" "$SUP" | grep -oE '``[^`]+`[^`]+`[^`]*``|`[^`]*\?`|"[^"]*\?"' 
 ok "every question is listed"                  "$(unlisted "$GOT" "Questions")" ""
 GOT="$(grep -oE "printf '(met|accepted)\\\\t[^\\\\']*|how=\"[^\"]+\"" "$HOOKS_ABS/lib.sh" | sed -E "s/^printf '(met|accepted)\\\\t/\1\t/; s/^how=\"(.*)\"$/\1/")"
 ok "every way a guarantee is met is listed"    "$(unlisted "$GOT" "Ways a guarantee is met")" ""
-ok "...and the lists are not empty"            "$(plist "Settings" | grep -c .)$(plist "Questions" | grep -c . | sed 's/^0$/x/')" "312"
+ok "...and the lists are not empty"            "$(plist "Settings" | grep -c .)$(plist "Questions" | grep -c . | sed 's/^0$/x/')" "313"
 
 
 section "the docs describe the plugin that actually ships"
@@ -1543,6 +1543,7 @@ section "prove-change-is-tested (author-side, before review)"
 proofrepo good 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA"
 printf 'echo 5\n' > src/calc.sh
 printf 'v=$(bash src/calc.sh); [ "$v" = "5" ]\n' > tests/calc_test.sh
+git add -A >/dev/null 2>&1; git commit -qm change >/dev/null 2>&1
 ok "a test that notices the change -> PROVED" "$(prove "$B")" "0"
 ok "...and the PROVED receipt is actually written" "$(proofres)" "PROVED"
 
@@ -1551,8 +1552,20 @@ ok "...and the PROVED receipt is actually written" "$(proofres)" "PROVED"
 proofrepo weak 'v=$(bash src/calc.sh); [ -n "$v" ]' 'echo 4'; B="$BASESHA"
 printf 'echo 5\n' > src/calc.sh
 printf 'v=$(bash src/calc.sh); [ -n "$v" ]  # still only checks non-empty\n' > tests/calc_test.sh
+git add -A >/dev/null 2>&1; git commit -qm change >/dev/null 2>&1
 ok "a decorative assertion -> NOT PROVED" "$(prove "$B")" "1"
 ok "...and the receipt says NOT_PROVED, not nothing" "$(proofres)" "NOT_PROVED"
+printf '# edit\n' >> src/calc.sh; rm -f .claude/reviews/feat/proof.verdicts/proof.json
+printf 'v=$(bash src/calc.sh); [ "$v" = "5" ]\n' > tests/calc_test.sh
+prove "$B" >/dev/null 2>&1
+ok "a proof runs the commit, not uncommitted changes" "$(proofres)" "NOT_PROVED"
+git checkout -q "$B" -- src/calc.sh; rm -f .claude/reviews/feat/proof.verdicts/proof.json
+prove "$B" >/dev/null 2>&1
+ok "a source change undone in the folder is still proved as committed, never TESTS_ONLY" "$(proofres)" "NOT_PROVED"
+proofrepo moved 'v=$(bash src/calc.sh); [ -n "$v" ]' 'echo 4'; B="$BASESHA"
+git mv -q src/calc.sh tests/calc.sh >/dev/null 2>&1; git commit -qm move >/dev/null 2>&1
+prove "$B" >/dev/null 2>&1
+ok "a source file moved under tests/ is not a tests-only change" "$([[ "$(proofres)" == TESTS_ONLY ]] && echo tests-only || echo other)" "other"
 
 # C. Source changed, no test touched at all.
 proofrepo notest 'v=$(bash src/calc.sh); [ "$v" = "4" ]' 'echo 4'; B="$BASESHA"
@@ -1775,6 +1788,13 @@ ok "an unresolvable recorded base falls back" "$(exloom_fork_point HEAD)" "$FR_F
 unset _EXLOOM_FP _EXLOOM_FP_TIP
 ok "...and says so rather than failing silently" \
    "$(exloom_fork_point HEAD 2>&1 >/dev/null | grep -c 'not a ref here')" "1"
+unset _EXLOOM_FP _EXLOOM_FP_TIP
+ok "...and names the branch it used instead" \
+   "$(exloom_fork_point HEAD 2>&1 >/dev/null | grep -c "using the fork point with origin/main ($(git rev-parse --short "$FR_FORK")) as the base")" "1"
+printf '**Tier:** 1\n**Base branch:** main\n' > .claude/reviews/feat/rec.md
+git add -A >/dev/null 2>&1; git commit -qm localbase >/dev/null 2>&1
+unset _EXLOOM_FP _EXLOOM_FP_TIP
+ok "with a remote, a recorded local main is not the base" "$(exloom_fork_point HEAD 2>&1 >/dev/null | grep -c 'only an origin/ branch can be a base')" "1"
 
 # The template ships `auto`, meaning "derive it". It is deliberately not a
 # <placeholder>: leaving the base unstated is a valid end state, not a gap
@@ -1939,13 +1959,17 @@ ok "...and the message names the additive case and the way out" \
 section "a Gradle test run reuses compiled classes and still runs every test"
 subrepo gcache noorigin
 mkdir -p gradle/wrapper; printf 'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-bin.zip\n' > gradle/wrapper/gradle-wrapper.properties
-ok "a test task gets the build cache and --rerun" "$(exloom_gradle_cached './gradlew test')" "./gradlew test --rerun --build-cache"
-ok "...each test task, with its filter kept" "$(exloom_gradle_cached "./gradlew :a:test --tests 'x.Y' :b:integrationTest")" "./gradlew :a:test --rerun --tests 'x.Y' :b:integrationTest --rerun --build-cache"
-ok "a task that runs tests only as a dependency is left alone" "$(exloom_gradle_cached './gradlew build')" "./gradlew build"
+IS="$(cd "$HOOKS_ABS/../scripts" && pwd)/tests-always-run.gradle"; command -v cygpath >/dev/null 2>&1 && IS="$(cygpath -m "$IS")"
+ok "a Gradle run gets the build cache and the script that keeps every test task running" "$(exloom_gradle_cached './gradlew test')" "./gradlew test --build-cache --init-script '$IS'"
+ok "...whatever its tasks" "$(exloom_gradle_cached "./gradlew :a:test --tests x.Y build")" "./gradlew :a:test --tests x.Y build --build-cache --init-script '$IS'"
+ok "--rerun-tasks with a task that is not test is left alone" "$(exloom_gradle_cached './gradlew build --rerun-tasks')$(exloom_gradle_cached './gradlew lintTest --rerun-tasks')" "./gradlew build --rerun-tasks./gradlew lintTest --rerun-tasks"
+ok "--rerun-tasks on a module's test is dropped" "$(exloom_gradle_cached './gradlew :apps:api:test --rerun-tasks')" "./gradlew :apps:api:test --build-cache --init-script '$IS'"
+ok "a quoted test filter is kept" "$(exloom_gradle_cached "./gradlew test --tests 'x.Y'")" "./gradlew test --tests 'x.Y' --build-cache --init-script '$IS'"
+ok "an unbalanced quote or a comment is left alone" "$(exloom_gradle_cached "./gradlew test --tests 'x.Y")$(exloom_gradle_cached './gradlew test #x')" "./gradlew test --tests 'x.Y./gradlew test #x"
+ok "--rerun-tasks is dropped: every test task still runs, compiling is reused" "$(exloom_gradle_cached './gradlew test --rerun-tasks')" "./gradlew test --build-cache --init-script '$IS'"
 ok "a compound command is left alone" "$(exloom_gradle_cached './gradlew test && echo x')" "./gradlew test && echo x"
-ok "a command that already chooses is left alone" "$(exloom_gradle_cached './gradlew test --rerun-tasks')" "./gradlew test --rerun-tasks"
-printf 'distributionUrl=https\\://services.gradle.org/distributions/gradle-7.5-bin.zip\n' > gradle/wrapper/gradle-wrapper.properties
-ok "a wrapper older than 7.6 is left alone" "$(exloom_gradle_cached './gradlew test')" "./gradlew test"
+ok "a command that already sets the cache is left alone" "$(exloom_gradle_cached './gradlew test --build-cache')" "./gradlew test --build-cache"
+ok "the script marks every test task never up to date and never cached" "$(grep -c 'AbstractTestTask\|requested.contains(t.path)\|upToDateWhen { false }\|cacheIf { false }' "$HOOKS_ABS/../scripts/tests-always-run.gradle")" "3"
 
 section "a change whose tests need its new code is proved by putting back one file"
 subrepo putback noorigin
@@ -3270,7 +3294,7 @@ section "every hook reads the one shared gate check"
 
 ok "every hook and script that gates calls it" \
    "$(grep -rlE 'exloom_gate_active' "$HOOKS_ABS"/*.sh "$HOOKS_ABS"/../scripts/*.sh \
-      | wc -l | tr -d ' ')" "8"
+      | wc -l | tr -d ' ')" "7"
 
 # An ungated branch is never blocked, by any hook.
 pbwt() {   # pbwt — a reviewer trying to add a worktree
@@ -3293,7 +3317,7 @@ mkdir -p .claude/reviews/feat/plan.verdicts
 printf '{"agent":"l1-reviewer","head":"x","verdict":"APPROVED"}\n' > .claude/reviews/feat/plan.verdicts/l1-reviewer.json
 printf 'a\n' > src/a.go; git add -A >/dev/null 2>&1; git commit -qm a >/dev/null 2>&1
 ok "ungated: a push is not blocked"               "$(pbpush)" "0"
-ok "ungated: a reviewer may add a worktree"       "$(pbwt)" "0"
+ok "a reviewer is refused a worktree wherever its job runs" "$(pbwt)" "2"
 ok "ungated: a receipt may be deleted"            "$(pbrm)" "0"
 ok "ungated: the session-start note stays quiet"  "$(pbss)" "0"
 
@@ -3785,6 +3809,15 @@ ok "...while answers that only grow are not" "$(_exloom_receipts_rewound "$RWC" 
 git checkout -q main; git merge -q --no-ff feat/rw -m m >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 git checkout -q -B feat/rw main
 ok "a reused branch name does not inherit the answers merged from the old one" "$(exloom_work_type "$RWC" HEAD 1)" "new feature"
+
+section "exloom does not grow: no more words of instructions and no more lines of code than at the last release"
+RR="$(git -C "$HOOKS_ABS" rev-parse --show-toplevel)"; RT="$(git -C "$RR" describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null)"
+INS='^plugins/exloom/(skills/.*|agents/[^/]*|shared/[^/]*)\.md$'; CODE='^plugins/exloom/(hooks/[^/]*\.sh|scripts/[^/]*\.(sh|gradle)|workflows/[^/]*\.js)$'
+grow_now() { git -C "$RR" ls-files -co --exclude-standard | grep -E "$1" | (cd "$RR" && xargs cat) | wc "-$2" | tr -d ' '; }
+grow_then() { git -C "$RR" ls-tree -r --name-only "$RT" | grep -E "$1" | while IFS= read -r f; do git -C "$RR" show "$RT:$f"; done | wc "-$2" | tr -d ' '; }
+ok "the last release is there to compare with" "$([[ -n "$RT" ]] && echo yes)" "yes"
+ok "no more words of instructions than at $RT (only the repository owner raises this)" "$(a="$(grow_now "$INS" w)"; b="$(grow_then "$INS" w)"; (( a <= b )) && echo ok || echo "$a > $b")" "ok"
+ok "no more lines of code than at $RT (only the repository owner raises this)" "$(a="$(grow_now "$CODE" l)"; b="$(grow_then "$CODE" l)"; (( a <= b )) && echo ok || echo "$a > $b")" "ok"
 
 echo
 echo "PASS=$PASS FAIL=$FAIL"

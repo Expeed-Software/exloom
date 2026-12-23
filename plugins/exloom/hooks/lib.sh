@@ -7,6 +7,7 @@
 unset ${!_EXLOOM_@}
 EXLOOM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export GIT_NO_REPLACE_OBJECTS=1
+[[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]] && export -n HOSTNAME 2>/dev/null   # only Git Bash's login profile exports it; tests run as an IDE or CI would run them
 [[ -r "$EXLOOM_LIB_DIR/policy.sh" ]] && . "$EXLOOM_LIB_DIR/policy.sh"
 _EXLOOM_SCRATCH='\.playwright-mcp|\.superpowers|node_modules|\.pytest_cache|__pycache__|\.ruff_cache|\.venv|dist|build|\.gradle|bin|obj|\.dart_tool|\.angular|target|coverage|htmlcov|\.tox|\.nox|venv|\.eggs|\.mypy_cache|TestResults|\.next|\.nuxt|\.turbo|\.parcel-cache'
 _EXLOOM_SCRATCH_ANY='[^/ ]*\.egg-info|[^/ ]*\.dist-info|__pycache__|node_modules|\.pytest_cache|\.mypy_cache|\.ruff_cache'
@@ -226,10 +227,10 @@ exloom_fork_point() {   # exloom_fork_point <tip>
     printf '%s' "${_EXLOOM_FP_MSG[$i]:-}" >&2; printf '%s' "${_EXLOOM_FP[$i]}"; return 0
   done
 
-  local cand mb dist best="" best_dist="" existing recorded=""
+  local cand mb dist best="" best_dist="" best_cand="" existing recorded=""
 
   recorded="$(exloom_recorded_base "$tip")"
-  existing="$(git for-each-ref --format='%(refname:short)'                 refs/remotes/origin refs/heads 2>/dev/null)"
+  existing="$(git for-each-ref --format='%(if)%(symref)%(then)%(else)%(refname)%(end)' refs/remotes/origin refs/heads 2>/dev/null | sed -e '/^$/d' -e 's#^refs/remotes/##' -e 's#^refs/##')"   # no symbolic refs; local branches as heads/<name>, so a local origin/x is not the remote one
 
   if [[ -n "$recorded" ]]; then
     case "
@@ -237,6 +238,8 @@ ${existing}
 " in
       *"
 ${recorded}
+"*|*"
+heads/${recorded}
 "*) ;;
       *) msg+="exloom: the checklist records base branch '${recorded}', which is not a ref here - deriving from the built-in candidates instead"$'\n'
          recorded="" ;;
@@ -248,7 +251,7 @@ ${recorded}
     elif [[ "$recorded" != origin/* ]] && printf '%s\n' "$existing" | grep -q '^origin/'; then
       msg+="exloom: the checklist records base branch '${recorded}'; with a remote, only an origin/ branch can be a base - deriving from the built-in candidates instead"$'\n'
       recorded=""
-    elif printf '%s\n' "$existing" | grep -qxE '(origin/)?(main|master|dev|develop|development|trunk)' \
+    elif printf '%s\n' "$existing" | grep -qxE '(origin/|heads/)?(main|master|dev|develop|development|trunk)' \
          && ! _EXLOOM_FP_NOREC=1 exloom_is_protected_branch "${recorded#origin/}"; then
       msg+="exloom: the checklist records base branch '${recorded}', which is not main, master, dev or develop - deriving from the built-in candidates instead"$'\n'
       recorded=""
@@ -262,17 +265,18 @@ ${recorded}
       cands="main master dev develop development trunk"
     fi
     for cand in $cands; do
+      local ref="refs/heads/$cand" seen="heads/$cand"; [[ "$cand" == origin/* ]] && ref="refs/remotes/$cand" seen="$cand"
       case "
 ${existing}
 " in *"
-${cand}
+${seen}
 "*) ;; *) continue ;; esac
-      mb="$(git merge-base "$tip" "$cand" 2>/dev/null)" || continue
+      mb="$(git merge-base "$tip" "$ref" 2>/dev/null)" || continue
       [[ -n "$mb" ]] || continue
       dist="$(git rev-list --count "${mb}..${tip}" 2>/dev/null)" || continue
       [[ "$dist" =~ ^[0-9]+$ ]] || continue
       if [[ -z "$best_dist" || "$dist" -lt "$best_dist" ]]; then
-        best="$mb"; best_dist="$dist"
+        best="$mb"; best_dist="$dist"; best_cand="$cand"
         [[ "$dist" -eq 0 ]] && break
       fi
     done
@@ -280,6 +284,7 @@ ${cand}
   done
   [[ -n "$best" ]] || { printf '%s' "$msg" >&2; return 1; }
   [[ "$pass" == "local" ]] && msg+="exloom: no origin/ base branch here; deriving from a local branch, which may be nearer HEAD than the real base"$'\n'
+  [[ -n "$msg" ]] && msg+="exloom: using the fork point with ${best_cand} ($(git rev-parse --short "$best" 2>/dev/null)) as the base"$'\n'
   if [[ -n "$sha" ]]; then i=$(( ${_EXLOOM_FP_NEXT:-0} % 6 )); _EXLOOM_FP_NEXT=$(( i + 1 )); _EXLOOM_FP_TIP[$i]="$key"; _EXLOOM_FP[$i]="$best"; _EXLOOM_FP_MSG[$i]="$msg"; fi
   printf '%s' "$msg" >&2; printf '%s' "$best"
 }
@@ -620,7 +625,7 @@ exloom_review_tip() {
   [[ -z "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]] && { git rev-parse HEAD; return 0; }
   idx="$(mktemp)" || { git rev-parse HEAD; return 0; }
   if GIT_INDEX_FILE="$idx" git read-tree HEAD 2>/dev/null \
-     && GIT_INDEX_FILE="$idx" git add -A -- ':/.claude/reviews' 2>/dev/null \
+     && GIT_INDEX_FILE="$idx" git add -A -- ':/.claude/reviews' ':(top,exclude,glob).claude/reviews/**/*.pending' 2>/dev/null \
      && tree="$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null)" \
      && tip="$(GIT_AUTHOR_NAME=exloom GIT_AUTHOR_EMAIL=exloom@localhost GIT_COMMITTER_NAME=exloom GIT_COMMITTER_EMAIL=exloom@localhost \
                git -c commit.gpgsign=false commit-tree "$tree" -p HEAD -m "exloom: uncommitted review evidence" 2>/dev/null)"; then
@@ -646,7 +651,7 @@ exloom_receipt_mirror() {   # <branch>
   id="$(exloom_branch_identity "refs/heads/$1" 2>/dev/null)"; [[ -n "$id" ]] || return 1
   printf '%s/exloom/%s/%s.verdicts' "$g" "$id" "$1"
 }
-_exloom_rewritable_receipt() { case "$1" in smoke.out|tests.out|*/smoke.out|*/tests.out) return 0 ;; esac; return 1; }
+_exloom_rewritable_receipt() { case "$1" in smoke.out|tests.out|*/smoke.out|*/tests.out|*.pending) return 0 ;; esac; return 1; }   # a .pending file is an open question, never evidence
 _exloom_is_prefix() {   # <a> <b>: a is a prefix of b, line-end CRs ignored
   local x y n r; x="$(mktemp)" && y="$(mktemp)" || return 1
   awk '{sub(/\r$/,"")}1' < "$1" > "$x" 2>/dev/null; awk '{sub(/\r$/,"")}1' < "$2" > "$y" 2>/dev/null
@@ -719,7 +724,7 @@ _exloom_needs_spec() {   # <checklist> <tip>
   ! exloom_quick_fix "$1" "$2" && [[ "$(exloom_work_type "$1" "$2" 0)" == "new feature" ]]
 }
 
-_EXLOOM_SEC_RE='(^|[^a-z])auth([^a-z]|$|entic|oriz|z|n)|oauth|tenant|secret|crypto|jwt|api[-_]?key|(^|[^a-z])(security|password|credential|encrypt|cipher)|(^|[^a-z])(rbac|acl|sso|saml|oidc|iam)([^a-z]|$)'
+_EXLOOM_SEC_RE='(^|[^a-z])auth([^a-z]|$|entic|oriz|z|n)|oauth|tenant|secret|crypto|jwt|api[-_]?key|(^|[^a-z])(security|password|credential|encrypt|cipher|permission|lockout|brute)|(^|[^a-z])(log[-_ ]?ins?|sign[-_ ]?(in|on)s?|rbac|acl|sso|saml|oidc|iam)([^a-z]|$)'
 # Prints "normal", "risky" or "risky security"; every reason, joined by "; ", in _EXLOOM_RISK_REASONS. 1 = no base found.
 _exloom_settings_changed() {   # <base> <tip>: an option differs; a first test command is not a change
   local a b
@@ -732,30 +737,67 @@ _exloom_settings_changed() {   # <base> <tip>: an option differs; a first test c
   [[ "$a" == *$'\n'"test_command	"* || "$a" == "test_command	"* ]] || b="$(printf '%s\n' "$b" | grep -v '^test_command	')"
   [[ "$a" != "$b" ]]
 }
-exloom_risk() {   # <tip> [from]: the risk of the branch, or of what changed since <from>
-  local tip="$1" base files n level=normal why=""
+exloom_is_test_path() {   # <path>: a test or its setup; a production source root never is
+  case "$1" in */src/main/*|*/main/java/*|*/main/kotlin/*|*/main/scala/*|*/main/resources/*|*/app/src/main/*) return 1 ;; esac
+  case "$1" in
+    */test/*|*/tests/*|*/spec/*|*/__tests__/*|test/*|tests/*|spec/*|integration_test/*|*/integration_test/*|e2e/*|*/e2e/*) return 0 ;;
+    *Test.java|*Tests.java|*IT.java|*Spec.groovy|*_test.go|*_test.py|test_*.py|*Test.cs|*Tests.cs|*.*Tests/*|*.Test/*) return 0 ;;
+    *.test.ts|*.test.js|*.test.tsx|*.spec.ts|*.spec.js|*.spec.tsx|test-*.sh|*/test-*.sh|*.bats|*_test.dart) return 0 ;;
+    playwright.config.*|*/playwright.config.*|jest.config.*|*/jest.config.*|vitest.config.*|*/vitest.config.*) return 0 ;;
+  esac
+  return 1
+}
+_exloom_named_test() {   # <path>: its own name marks it a test or a test runner's setup; a folder alone never does, a production root never is
+  case "/$1" in */src/main/*|*/main/java/*|*/main/kotlin/*|*/main/scala/*|*/main/resources/*) return 1 ;; esac
+  case "${1##*/}" in
+    *_test.go|*.bats) return 0 ;;
+    *Test.java|*Tests.java|*IT.java|*Spec.groovy|*_test.py|test_*.py|*_spec.rb|*Test.cs|*Tests.cs|*_test.dart|test-*.sh)
+      case "/$1" in */test/*|*/tests/*|*/spec/*|*/__tests__/*|*/integration_test/*|*.Tests/*|*.Test/*) return 0 ;; esac ;;
+    *.test.[jt]s|*.test.[jt]sx|*.spec.[jt]s|*.spec.[jt]sx|*.test.m[jt]s|*.spec.m[jt]s|playwright.config.*|jest.config.*|vitest.config.*) return 0 ;;
+  esac
+  return 1
+}
+_exloom_task_risk() {   # stdin: a spec or change note. Its requirements, else its whole text, decide
+  local t req
+  t="$(tr -d '\r')"; req="$(printf '%s\n' "$t" | awk '/^R-[0-9]+/ { h=1; print; next } /^[[:space:]]*$/ { h=0 } h')"
+  [[ -n "$req" ]] || req="$t"
+  if printf '%s\n' "$req" | tr '[:upper:]' '[:lower:]' | grep -Eq "$_EXLOOM_SEC_RE"; then printf 'risky security'
+  elif printf '%s\n' "$req" | grep -Eq '^R-[0-9]+[[:space:]]*·[[:space:]]*unwanted|^[[:space:]]*IF '; then printf risky
+  else printf normal; fi
+}
+exloom_prove_recommended() { [[ "$(_exloom_task_risk < "$1" 2>/dev/null)" == risky* ]] && printf 'Prove it' || printf 'Skip it'; }   # <spec>
+_exloom_code_files() {   # <base> <tip> <changed files>: those that are neither a document nor named a test
+  { printf '%s\n' "$3" | grep '^\.claude/'
+    printf '%s\n' "$3" | grep -v '^\.claude/' | grep -viE '^$|\.md$|(^|/)README(\.(md|txt|rst|adoc))?$|^docs/.*\.(mmd|txt|adoc|rst|png|jpe?g|svg|pdf|drawio)$' \
+      | while IFS= read -r f; do _exloom_named_test "$f" || printf '%s\n' "$f"; done; } | grep .
+}
+exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alone are normal; else the changed code, raised by the task
+  local tip="$1" base files code cl spec t level=normal why="" key
   base="${2:-$(exloom_fork_point "$tip" 2>/dev/null)}"; [[ -n "$base" ]] || return 1
-  files="$(git diff --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
+  key="$(git rev-parse -q --verify "$tip^{commit}" 2>/dev/null)|$base"   # a primed answer for the same commits is reused
+  [[ "${_EXLOOM_RISK_KEY:-}" == "$key" ]] && { _EXLOOM_RISK_REASONS="$_EXLOOM_RISK_WHY"; printf '%s' "$_EXLOOM_RISK_VAL"; return 0; }
+  files="$(git -c core.quotepath=false diff --no-renames --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
   _exloom_settings_changed "$base" "$tip" || files="$(printf '%s\n' "$files" | grep -vxF '.exloom.yml')"
-  printf '%s\n' "$files" | grep -v '^\.claude/' | grep -qviE '^$|\.md$|(^|/)README(\.(md|txt|rst|adoc))?$|^docs/.*\.(mmd|txt|adoc|rst|png|jpe?g|svg|pdf|drawio)$' \
-    || printf '%s\n' "$files" | grep -q '^\.claude/' || { _EXLOOM_RISK_REASONS=""; printf normal; return 0; }
-  _hit() { printf '%s\n' "$files" | grep -Eim1 -- "$1"; }
+  code="$(_exloom_code_files "$base" "$tip" "$files")"
   _sec() { level="risky security"; why="${why:+$why; }$1"; }
   _risky() { [[ "$level" == normal ]] && level=risky; why="${why:+$why; }$1"; }
-  printf '%s\n' "$files" | sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' -e 's/\([A-Z]\)\([A-Z][a-z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]' | grep -Eq "$_EXLOOM_SEC_RE" \
-    && _sec "auth, tenancy, secrets or crypto"
-  [[ -n "$(_hit '(^|/)(migrations?|liquibase|flyway|changesets?)(/|$)|db/changelog')" ]] && _sec "data migration"
-  [[ -n "$(_hit '(^|/)\.claude/exloom-|^\.exloom\.yml$')" ]] && _sec "changes exloom's own settings"
-  [[ -n "$(_hit '(^|/)(deployment|deploy|k8s|kubernetes|helm|docker)(/|$)|docker-compose|Dockerfile')" ]] && _risky "deployment surface"
-  [[ -n "$(_hit 'controller|(^|/)routes?[/.]|(^|/)api[/.]|endpoint|resolver')" ]] && _risky "API or route surface"
-  if [[ "$level" == normal ]]; then
-    n="$(printf '%s\n' "$files" | awk '$0 != "" && $0 != ".gitignore" && !($0 ~ /\.md$/ && $0 !~ /^\.claude\//)' | grep -c . || true)"
-    [[ "${n:-0}" -ge 5 ]] && _risky "${n} files changed"
-  fi
-  if [[ "$level" != *security* && -n "$files" ]] && exloom_security_surface "$base" "$tip"; then
-    level="risky security"; why="${why:+$why; }a dependency manifest or a deserialization entry point"
-  fi
-  _EXLOOM_RISK_REASONS="$why"
+  exloom_security_surface "$base" "$tip" && _sec "a dependency manifest or a deserialization entry point"
+  [[ -n "$code" ]] || { _EXLOOM_RISK_REASONS="$why"; _EXLOOM_RISK_KEY="$key"; _EXLOOM_RISK_WHY="$why"; _EXLOOM_RISK_VAL="$level"; printf '%s' "$level"; return 0; }
+  printf '%s\n' "$code" | grep -Eqi '(^|/)(migrations?|liquibase|flyway|changesets?)(/|$)|db/changelog' && _sec "data migration"
+  printf '%s\n' "$code" | grep -Eq '(^|/)\.claude/exloom-|^\.exloom\.yml$' && _sec "changes exloom's own settings"
+  printf '%s\n' "$code" | grep -Eq '(^|/)\.gitattributes$' && _sec "changes how git shows files"
+  cl="$(git diff --no-ext-diff --name-only --diff-filter=A "$(exloom_fork_point "$tip" 2>/dev/null)" "$tip" -- '.claude/reviews/*.md' 2>/dev/null | head -1)"
+  spec="$([[ -n "$cl" ]] && _exloom_show "$tip" "$cl" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
+  t="$([[ -n "$spec" && "$spec" != none ]] && _exloom_show "$tip" "$spec")"
+  for t in "$t" "$([[ -n "$cl" ]] && _exloom_show "$tip" "$cl" | tr -d '\r' | exloom_asked)"; do   # the spec, and what was asked beyond it
+    case "$([[ -n "$t" ]] && printf '%s\n' "$t" | _exloom_task_risk)" in
+      "risky security") _sec "the task is about auth, secrets, permissions or crypto" ;;
+      risky) _risky "the task guards against a harmful outcome" ;;
+    esac
+  done
+  printf '%s\n' "$code" | while IFS= read -r f; do git diff --text --no-ext-diff --no-textconv -U0 "$base" "$tip" -- "$f" 2>/dev/null; done | LC_ALL=C awk '/^diff --git /{h=0} /^@@/{h=1} h && /^(@@|[+-])/' \
+    | LC_ALL=C sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C grep -Eq "$_EXLOOM_SEC_RE" && _sec "the changed code touches auth, secrets or crypto"
+  _EXLOOM_RISK_REASONS="$why"; _EXLOOM_RISK_KEY="$key"; _EXLOOM_RISK_WHY="$why"; _EXLOOM_RISK_VAL="$level"
   printf '%s' "$level"
 }
 
@@ -783,22 +825,19 @@ _exloom_last_verdict() {   # <checklist> <tip> <agent>
   printf '%s %s %s' "$kind" "$sha" "$(printf '%s' "$last" | sed -n 's/.*"at":"\([^"]*\)".*/\1/p')"
 }
 
-exloom_gradle_cached() {   # <command>: a plain Gradle 7.6+ run of test tasks reuses compiled classes; --rerun makes every test task still run
-  local c="$1" a t skip=0 out maj min tasks=0
-  [[ "$c" =~ ^(\./)?gradlew[[:space:]] && "$c" != *[\;\&\|\`\$\<\>\(\)]* && "$c" != *rerun* && "$c" != *build-cache* ]] || { printf '%s' "$c"; return 0; }
-  read -r maj min <<< "$(sed -n 's/.*gradle-\([0-9]*\)\.\([0-9]*\).*/\1 \2/p' gradle/wrapper/gradle-wrapper.properties 2>/dev/null | head -1)"
-  [[ "$maj" =~ ^[0-9]+$ && "$min" =~ ^[0-9]+$ ]] && (( maj > 7 || (maj == 7 && min >= 6) )) || { printf '%s' "$c"; return 0; }
-  read -ra a <<< "$c"; out="${a[0]}"
-  for t in "${a[@]:1}"; do
-    out="$out $t"
-    if (( skip )); then skip=0; continue; fi
-    case "$t" in
-      --tests|-x|--exclude-task|-p|--project-dir) skip=1 ;;
-      -*) ;;
-      *) [[ "$t" =~ (^|:)[A-Za-z]*[tT]est$ ]] || { printf '%s' "$c"; return 0; }; out="$out --rerun"; tasks=1 ;;
-    esac
-  done
-  if (( tasks )); then printf '%s --build-cache' "$out"; else printf '%s' "$c"; fi
+exloom_gradle_cached() {   # <command>: a plain Gradle run reuses compiled classes from the build cache; the init script keeps every test task from being skipped or cached
+  local c="$1" sd t skip=0
+  if [[ " $c " == *" --rerun-tasks "* ]]; then   # dropped only when every task named is test, which the init script makes run anyway
+    for t in $c; do
+      if (( skip )); then skip=0; continue; fi
+      case "$t" in gradlew|./gradlew|--rerun-tasks) ;; --tests|-x|--exclude-task|-p|--project-dir) skip=1 ;; -*) ;; *) [[ "$t" =~ ^(:[A-Za-z0-9_.-]+)*:?test$ ]] || { printf '%s' "$1"; return 0; } ;; esac
+    done
+    c="$(printf ' %s ' "$c" | sed 's/ --rerun-tasks / /g; s/^ *//; s/ *$//')"
+  fi
+  sd="$(cd "$EXLOOM_LIB_DIR/../scripts" 2>/dev/null && pwd)/tests-always-run.gradle"; command -v cygpath >/dev/null 2>&1 && sd="$(cygpath -m "$sd")"
+  [[ "$c" =~ ^(\./)?gradlew[[:space:]] && "$c" != *[\;\&\|\`\$\<\>\(\)\"\#\\]* && $(( $(printf '%s' "$c" | tr -cd "'" | wc -c) % 2 )) -eq 0 && "$c" != *build-cache* && "$c" != *init-script* && -f "$sd" && "$sd" != *[\'\ ]* ]] \
+    || { printf '%s' "$1"; return 0; }
+  printf "%s --build-cache --init-script '%s'" "$c" "$sd"
 }
 
 exloom_review_parts() {   # <base> <tip>: one part per line, paths tab-separated, each under 2000 changed lines; nothing when one part holds them
@@ -900,8 +939,10 @@ _exloom_tests_line() {   # <checklist> <tip>: the last run of the command pinned
 }
 _exloom_proof_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -F '"result":' | tail -1; }
 
-exloom_smoke_wanted() {   # <checklist> <tip>: unless the person chose to skip it at the start
-  [[ "$(_exloom_person_choice "$1" smoke "$2" 0)" != "Waive it" ]]
+exloom_smoke_wanted() {   # <checklist> <tip>: unless the person chose to skip it, or the change has no app code to start
+  local base
+  [[ "$(_exloom_person_choice "$1" smoke "$2" 0)" != "Waive it" ]] && base="$(exloom_fork_point "$2" 2>/dev/null)" || return 1
+  [[ -z "$base" ]] || _exloom_code_files "$base" "$2" "$(git -c core.quotepath=false diff --no-renames --no-ext-diff --no-textconv --name-only "$base" "$2" -- . ':(exclude).claude' 2>/dev/null)" >/dev/null
 }
 _exloom_smoke_done() {   # <checklist> <tip>: the last smoke run was of this code; a failed one is reported, not run again
   local line sha; line="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
@@ -946,7 +987,9 @@ _exloom_g3() {   # <checklist> <tip>
       printf 'not met\t%s with %s there, which is not in git and no person has left out\t%s\n' "$how" "${p%%:*}" "$([[ "$(exloom_path_print "${p%%:*}" 2>/dev/null)" == "${p#*:}" ]] && echo leftover || echo tests)"; return 1
     done
   fi
-  if [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* ]]; then
+  if [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* && "$(_exloom_person_choice "$1" prove "$2" 0)" == "Skip it" ]]; then
+    accepted=1; how="${how}; a person accepted that no test is proved to catch the change"
+  elif [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* ]]; then
     line="$(_exloom_proof_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
     res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
     [[ -n "$sha" && "$line" == *"\"base\":\"$(exloom_fork_point "$2" 2>/dev/null)\""* ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this risky change has no proof run on this code\tproof\n' "$how"; return 1; }
@@ -966,7 +1009,7 @@ _exloom_prime() {   # [tip]
   local w t
   exloom_fork_point HEAD >/dev/null 2>&1; exloom_branch_identity HEAD >/dev/null 2>&1
   [[ -z "${1:-}" ]] || { exloom_fork_point "$1" >/dev/null 2>&1; exloom_branch_identity "$1" >/dev/null 2>&1; }
-  _exloom_head_fast
+  _exloom_head_fast; exloom_risk "${1:-HEAD}" >/dev/null 2>&1
   for w in "$(exloom_fork_point "${1:-HEAD}" 2>/dev/null)" "$_EXLOOM_HEAD" "${1:-}"; do
     [[ "$w" =~ ^[0-9a-f]{40}$ ]] || continue
     _exloom_cfg_load "$w"; [[ -z "$_EXLOOM_CFGT_VAL" ]] || _exloom_cfg_parse "$_EXLOOM_CFGT_VAL" >/dev/null 2>&1
@@ -1049,7 +1092,7 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
   wtype="$(exloom_work_type "$cl" "$tip" 0)"
   if ! exloom_quick_fix "$cl" "$tip" && [[ "$wtype" != "bug fix" ]]; then
     [[ -n "$spec" && "$spec" != none && -f "$spec" ]] || { _EXLOOM_STEP=spec; return 0; }
-    if ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$' && _exloom_no_code_yet "$spec" "$plan"; then _EXLOOM_STEP=spec-review; return 0; fi
+    if [[ "$wtype" == "new feature" ]] && ! tr -d '\r' < "$cl" | grep -qE '^## Spec review[[:space:]]*$' && _exloom_no_code_yet "$spec" "$plan"; then _EXLOOM_STEP=spec-review; return 0; fi
     if [[ "$wtype" == "new feature" ]] && ! tr -d '\r' < "$spec" | grep -qE '^## Design[[:space:]]*$' && ! _exloom_person_spoke_after "$cl" "$tip" 0 "$spec"; then
       _EXLOOM_STEP=design; return 0
     fi
@@ -1068,8 +1111,8 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
   if ! printf '%s\n' "$g" | grep -q $'^G3\tnot met\t.*\ttests$' && exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then _EXLOOM_STEP=smoke; return 0; fi
   printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { _EXLOOM_STEP=push; return 0; }
   step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4=="tests"{print $4; exit}')"
-  [[ "$step" == tests ]] && printf '%s\n' "$g" | grep -qE $'^G2\tnot met\t.*\treview$' \
-    && [[ "$(_exloom_last_verdict "$cl" "$tip" l1-reviewer)" == REJECTED* ]] && step=review   # a fix is verified before the full suite runs again
+  [[ "$step" == tests ]] && r="$(printf '%s\n' "$g" | awk -F'\t' '$1=="G2" && $2=="not met" && $4 ~ /^(review|fix)$/{print $4}')" \
+    && [[ -n "$r" ]] && step="$r"   # the full suite runs alongside a full review, and once more after the fixes are approved
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4 !~ /^(accept|leftover|test-command|spec-approval)/{print $4; exit}')"   # work before questions
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met"{print $4; exit}')"
   _EXLOOM_STEP="${step:-blocked}"
@@ -1121,7 +1164,7 @@ _exloom_elsewhere() {   # <branch>
   w="$(_exloom_worktree_of "$1")"; [[ -n "$w" && -d "$w" ]] && printf '%s' "$w"
 }
 _exloom_there() {   # <folder> <function> [args]: run it in that folder
-  ( cd "$1" 2>/dev/null || exit 1; unset _EXLOOM_POL_LOADED _EXLOOM_FP _EXLOOM_FP_TIP _EXLOOM_BI_KEY _EXLOOM_TIPC _EXLOOM_G_KEY; shift; "$@" )
+  ( cd "$1" 2>/dev/null || exit 1; unset _EXLOOM_POL_LOADED _EXLOOM_FP _EXLOOM_FP_TIP _EXLOOM_BI_KEY _EXLOOM_TIPC _EXLOOM_G_KEY _EXLOOM_RISK_KEY; shift; "$@" )
 }
 _exloom_worktree_of() { _exloom_worktrees | awk -F'\t' -v b="$1" '$2==b {print $1; exit}'; }   # <branch>
 
@@ -1302,8 +1345,8 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
       [[ -z "$built" ]] || printf '\n### What was built\n\n%s\n' "$built"
       line="$(_exloom_show "$tip" "$v/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
       [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed -E 's/ *$//; s/(authorization[=: ]+)[^ ]+( +[^ "'"'"']+)?/\1***/Ig; s/(^| )-u[= ]*[^ ]+/\1-u ***/g; s/(^| )--user[= ]+[^ ]+/\1--user ***/g; s/(token|key|secret|passw[a-z]*|auth[a-z]*|bearer)([=: ]+)[^ ]+/\1\2***/Ig; s#://[^/@ ]*@#://***@#g')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
-      look="$( exloom_smoke_wanted "$cl" "$tip" || printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
-        [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$(_exloom_by "$log" "\"key\":\"unproved\",\"answer\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\"" | sed 's/ on .*//')"
+      look="$( [[ "$(_exloom_person_choice "$cl" smoke "$tip" 0)" != "Waive it" ]] || printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
+        [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$( { _exloom_by "$log" "\"key\":\"unproved\",\"answer\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\""; _exloom_by "$log" '"key":"prove","answer":"Skip it"'; } | head -1 | sed 's/ on .*//')"
         for ag in $(exloom_required_reviewers "$tip"); do _exloom_standing_findings "$cl" "$tip" "$ag" | awk -F'\t' '$6==1'; done | while IFS=$'\t' read -r ag f fp _ why _; do
           printf -- '- **Accepted by a person:** `%s`: %s (%s). %s\n' "$f" "$why" "$ag" "$(printf '%s\n' "$log" | grep -F "\"finding\":\"$fp\"" | tail -1 | sed -n 's/.*"answer":"ticket".*"by":"\([^"]*\)".*/\1 chose to fix it later, with a ticket./p; s/.*"answer":"accept".*"by":"\([^"]*\)".*/\1 chose "not a real problem"./p')"
         done
@@ -1320,8 +1363,8 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
   } | sed 's/l1-reviewer/code review/g; s/adversarial-reviewer/adversarial review/g; s/security-auditor/security review/g'
 }
 # A line added below the generated report, under no heading, is read as an instruction: it is not lost.
-exloom_stray() {   # <checklist>: lines below the generated report and under no heading
-  tr -d '\r' < "$1" 2>/dev/null | awk '/^<!-- \/exloom:report -->/{on=1; next} /^<!-- exloom:report|^## /{on=0} on && NF'
+exloom_asked() {   # stdin: a checklist. What was asked beyond the spec: its Instructions, and lines under no heading below the report
+  awk '/^## Instructions[[:space:]]*$|^<!-- \/exloom:report -->/{on=1; next} /^<!-- exloom:report|^## /{on=0} on && NF'
 }
 exloom_branch_summary() {   # <branch> [end-time]
   local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_branch_summary "$@"; return; }
@@ -1358,13 +1401,13 @@ exloom_branch_summary() {   # <branch> [end-time]
     "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "$(_exloom_proved_count "$cl" "$tip" "$spec")"
 }
 
-exloom_status_line() {   # <branch>
+exloom_status_line() {   # <branch> [next step, when the caller already knows it]
   local _w; _w="$(_exloom_elsewhere "$1")" && { _exloom_there "$_w" exloom_status_line "$@"; return; }
   local cl=".claude/reviews/$1.md" tip tasks
   tip="$(exloom_review_tip 2>/dev/null)"; tasks="$(exloom_task_progress "$1")"
   printf '%s%s · review %s/%s · %s · next: %s\n' "$(exloom_risk HEAD 2>/dev/null || echo 'base unknown')" "${tasks:+ · task $tasks}" \
     "$(exloom_round_count "$cl" "$tip")" 3 \
-    "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "$(exloom_next_step "$1")"
+    "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "${2:-$(exloom_next_step "$1")}"
 }
 
 # Writes .claude/reviews/<branch>.md. The part above the report marker is the person's; the block below it is rebuilt from the records.

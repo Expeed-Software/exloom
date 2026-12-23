@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Runs each task in bench/tasks.tsv through /exloom, a scripted person taking every recommended answer
+# in a throwaway clone, and records the time and the final status for this plugin tree.
+set -u
+R="$(cd "$(dirname "$0")/.." && pwd)"; PLUGIN="$R/plugins/exloom"
+[[ -z "$(git -C "$R" status --porcelain -- plugins/exloom)" ]] || { echo "bench: commit plugins/exloom first; the record is named by its tree" >&2; exit 1; }
+OUT="$R/bench/results/$(git -C "$R" rev-parse HEAD:plugins/exloom).tsv"
+PY="${BENCH_PYTHON:-python}"; CLI="${BENCH_CLAUDE:-$(command -v claude)}"
+"$PY" -c 'import claude_agent_sdk' 2>/dev/null || { echo "bench: $PY needs claude-agent-sdk: pip install -r bench/requirements.txt" >&2; exit 1; }
+L="$(mktemp -d)"; mkdir -p "$R/bench/results"; : > "$OUT.part"
+while IFS=$'\t' read -r name src base limit prompt; do
+  [[ -z "$name" || "$name" == \#* ]] && continue
+  printf '/exloom:exloom %s\n' "$prompt" > "$L/$name.prompt"
+  t0=$(date +%s)
+  "$PY" "$R/bench/person.py" "$src" "$base" "$name" "$PLUGIN" "$L/$name.prompt" "$L/$name.log" "$CLI" > "$L/$name.out" 2> "$L/$name.err"
+  st="$(grep -o 'G1 [a-z]*, G2 [a-z]*, G3 [a-z]* · next: [a-z-]*' "$L/$name.log" 2>/dev/null | tail -1)"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$(head -1 "$L/$name.out" | cut -d' ' -f1)" "$(( $(date +%s) - t0 ))" "$limit" "${st:-no status}" | tee -a "$OUT.part"
+done < "$R/bench/tasks.tsv"
+mv "$OUT.part" "$OUT"; echo "bench: $OUT; logs in $L"
