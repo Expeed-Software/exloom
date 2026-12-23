@@ -609,6 +609,12 @@ ok "...and leaves no report file in the folder" "$([[ -e .exloom-jest.json ]] &&
 printf '#!/bin/sh\nexit 0\n' > node_modules/.bin/jest
 ok "...and pass when they pass" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "true"
 ok "...writing no proof record" "$([[ -f $V/proof.json ]] && echo yes || echo no)" "no"
+printf '#!/bin/sh\nexit 1\n' > node_modules/.bin/jest; mkdir -p frontend/node_modules/.bin; printf '{"devDependencies":{"vitest":"2"}}\n' > frontend/package.json
+printf '#!/bin/sh\nexit 0\n' > frontend/node_modules/.bin/vitest; chmod +x frontend/node_modules/.bin/vitest; commit; TF="$(git rev-parse HEAD)"; code frontend/src/b.test.ts
+ok "a test in a folder with its own setup runs with that folder's tool" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | grep -c "check: cd 'frontend' && ./node_modules/.bin/vitest run .* 'src/b.test.ts'")" "1"
+ok "...and passes when it passes" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "true"
+code src/c.test.js
+ok "tests of two folders each run with their own tool, and either failing fails the check" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | f passed)" "false"
 step exloom:step-tests '{"passed":false,"proof":"yes"}' t1 >/dev/null
 ok "the proof is run by the hook, not by an agent" "$([[ -f $V/proof.json ]] && echo yes || echo no)" "yes"
 ok "outside a run the full command runs instead" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" zz | grep -c 'check:')" "0"

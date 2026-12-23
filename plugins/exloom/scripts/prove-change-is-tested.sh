@@ -1,42 +1,8 @@
 #!/usr/bin/env bash
-# exloom — prove-change-is-tested.sh
-#
-# Answers one question mechanically, before review:
-#
-#     If I take my source change away and keep my tests, do my tests fail?
-#
-# If they still pass, the tests do not test the change.
-#
-# NOT A SANDBOX. It runs in a throwaway `git worktree`, which protects your working tree and
-# nothing else: the test command runs with your full filesystem, network and credential access.
-#
-# Usage:
-#   bash prove-change-is-tested.sh [--base <ref>] [--cmd "<test command>"]
-#
-#   --base  what to compare against (default: merge-base with the upstream
-#           default branch, else HEAD~1)
-#   --cmd   the test command (default: auto-detected, see below)
-#
-# The one repository option it reads is test_command, in .exloom.yml.
-#
-# Three results, and they are not the same claim:
-#
-#   PROVED              removing the change makes the tests fail. Strongest.
-#   NOT_APPLICABLE      the tests do not compile without the change, so the
-#                       question cannot be asked. Recorded, not waived - the
-#                       receipt carries method=not-applicable and the gate says
-#                       so on every push. Weakest of the three.
-#   NO_NEW_BEHAVIOUR    no test changed and the diff adds no behavioural source
-#                       line (a deletion); the full suite passes at the tip.
-#
-# NOT_PROVED is reserved for the actual finding: the tests ran without the change
-# and passed anyway. Reporting an additive change as NOT_PROVED made a new class
-# indistinguishable from a vacuous test, and left the author no exit but a bypass.
-#
-# Exit codes:
-#   0  proved or not applicable (all recorded on the receipt)
-#   1  NOT proved: tests still pass without the change  <-- the finding
-#   2  could not run (no test command, no changed sources, worktree failure)
+# exloom — prove-change-is-tested.sh [--base <ref>] [--cmd "<test command>"] [--check --base <ref>]
+# Takes the source change away, keeps the tests, and records whether they then fail.
+# NOT A SANDBOX: a throwaway worktree protects the working tree only; the tests run with full access.
+# Exit 0 proved or recorded as not provable, 1 the tests pass without the change, 2 could not run.
 
 set -u
 
@@ -57,18 +23,7 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not a git repo" >
 cd "$ROOT" || exit 2
 
 # ---------- base ----------
-# THE NEAREST CANDIDATE, not the first that resolves. Same rule as the gate's
-# exloom_fork_point, and the same reason: where main is a release branch and dev
-# the branch work merges into, taking main puts the whole release gap in the diff
-# and the "base" becomes a commit from months ago.
-#
-# Duplicated here rather than sourced, because this script runs standalone and
-# from a repo that has no exloom hooks installed. Keep the two in step.
-#
-# A wrong base is not a small error: it can sit hundreds of commits back, so the
-# test class under review does not exist there at all, the control run reports
-# "No tests found", and the proof is VOID with a message that blames the test
-# filter instead.
+# The nearest candidate, as exloom_fork_point picks it: a far base puts a whole release gap in the diff.
 [[ -n "$BASE" ]] || BASE="$(exloom_fork_point HEAD 2>/dev/null || true)"
 if [[ -z "$BASE" ]]; then
   _best=""; _best_dist=""
@@ -211,9 +166,10 @@ _tests_by_name() {
   done <<< "$SRC" | while IFS= read -r f; do exloom_is_test_path "$f" && printf '%s\n' "$f"; done | sort -u
 }
 
-# Which runner this repo uses, for selection only. A stack with no adapter runs
+# Which runner a folder uses, for selection only. A stack with no adapter runs
 # the whole suite exactly as before.
-_adapter() {
+_adapter() { ( cd "${1:-.}" 2>/dev/null && _adapter_here ); }
+_adapter_here() {
   if   [[ -f gradlew || -f build.gradle || -f build.gradle.kts ]]; then echo gradle
   elif [[ -f package.json ]] && grep -q '"vitest"' package.json 2>/dev/null; then echo vitest
   elif [[ -f package.json ]]; then echo jest
@@ -225,6 +181,22 @@ _adapter() {
   elif [[ -f Cargo.toml ]]; then echo cargo
   else echo none
   fi
+}
+
+_proj() {   # _proj <path>: the nearest folder above it with its own test setup; Gradle and Maven modules run from the root
+  local d="${1%/*}"; [[ "$d" == "$1" || "$ADAPTER" == gradle || "$ADAPTER" == maven ]] && d=.
+  while [[ "$d" != . && "$(_adapter "$d")" == none ]]; do [[ "$d" == */* ]] && d="${d%/*}" || d=.; done
+  printf '%s' "$d"
+}
+
+_narrow() {   # _narrow <paths…>: each test is run by the tool of its own folder; empty when one cannot be narrowed
+  local p d c out="" n=0 sel
+  for d in $(for p; do _proj "$p"; echo; done | sort -u); do
+    sel=(); for p; do [[ "$(_proj "$p")" == "$d" ]] && sel+=("${p#"$d"/}"); done
+    c="$(cd "$d" && _narrow_cmd "$(_adapter_here)" "${sel[@]}")"; [[ -n "$c" ]] || return 0
+    [[ "$d" == . ]] || c="cd '$d' && $c"; out="$out(${c}) || x=1; "; n=$((n + 1))
+  done
+  (( n == 1 )) && printf '%s' "$c" || printf 'x=0; %sexit $x' "$out"
 }
 
 # The FQN a JUnit selector needs, from the file's own package declaration.
@@ -294,8 +266,7 @@ _report_blob() {   # _report_blob <adapter> <stdout-file>
   case "$a" in
     gradle)  find "$WT" -path '*/test-results/*' -name '*.xml' -exec cat {} + >> "$blob" 2>/dev/null ;;
     maven)   find "$WT" -path '*/surefire-reports/*' -name '*.xml' -exec cat {} + >> "$blob" 2>/dev/null ;;
-    pytest)  cat "$WT/.exloom-junit.xml" >> "$blob" 2>/dev/null ;;
-    jest|vitest) cat "$WT/.exloom-jest.json" >> "$blob" 2>/dev/null ;;
+    pytest|jest|vitest) find "$WT" \( -name .exloom-junit.xml -o -name .exloom-jest.json \) -not -path '*/node_modules/*' -exec cat {} + >> "$blob" 2>/dev/null ;;
     dotnet)  find "$WT" -name 'exloom.trx' -exec cat {} + >> "$blob" 2>/dev/null ;;
     flutter) cat "$out" >> "$blob" 2>/dev/null ;;
   esac
@@ -320,7 +291,7 @@ done <<< "$CHANGED"
 SRC="$(printf '%s' "$SRC" | sed '/^$/d')"
 TST="$(printf '%s' "$TST" | sed '/^$/d')"
 if [[ $CHECK -eq 1 ]]; then
-  _s="$(_selected_tests head)"; [[ -n "$_s" ]] || _s="$(_tests_by_name)"; _c="$(_narrow_cmd "$(_adapter)" $_s)"
+  _s="$(_selected_tests head)"; [[ -n "$_s" ]] || _s="$(_tests_by_name)"; ADAPTER="$(_adapter)"; _c="$(_narrow $_s)"
   [[ -n "$_c" ]] || { echo "check: not run; no changed test this stack can run alone, so the full suite after the last task is the check"; exit 0; }
   _c="$(exloom_gradle_cached "$_c")"; echo "check: $_c"; timeout 3600 bash -c "$_c" 2>&1 | tail -40; _r="${PIPESTATUS[0]}"
   git ls-files -o -z 2>/dev/null | grep -zE '(^|/)(\.exloom-junit\.xml|\.exloom-jest\.json|exloom\.trx)$' | xargs -0 rm -f -- 2>/dev/null; exit "$_r"   # the check's report is not the branch's
@@ -429,10 +400,10 @@ CMD_BASE="$TESTCMD"; CMD_HEAD="$TESTCMD"
     [[ -n "$_sel_head" ]] && _named=1
   fi
   if [[ -n "$_sel_head" ]]; then
-    _nh="$(_narrow_cmd "$ADAPTER" $_sel_head)"
+    _nh="$(_narrow $_sel_head)"
     if [[ -n "$_nh" ]]; then
       CMD_HEAD="$_nh"
-      [[ -n "$_sel_base" ]] && CMD_BASE="$(_narrow_cmd "$ADAPTER" $_sel_base)" || CMD_BASE=""
+      [[ -n "$_sel_base" ]] && CMD_BASE="$(_narrow $_sel_base)" || CMD_BASE=""
       SELECTION_SOURCE="diff"
     fi
   fi
