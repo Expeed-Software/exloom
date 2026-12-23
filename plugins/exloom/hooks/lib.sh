@@ -311,15 +311,6 @@ exloom_ignored_settings() {   # exloom_ignored_settings <branch>
     | git check-ignore --no-index --stdin 2>/dev/null
 }
 
-_exloom_only_reference_docs() {   # stdin: changed paths; true when every one is a document under docs/
-  local f
-  while IFS= read -r f; do
-    [[ -z "$f" ]] && continue
-    [[ "$f" == docs/* ]] || return 1
-    case "${f,,}" in *.md|*.mmd|*.adoc|*.rst|*.doc|*.docx|*.xls|*.xlsx|*.ppt|*.pptx|*.pdf|*.drawio|*.png|*.jpg|*.jpeg|*.svg) ;; *) return 1 ;; esac
-  done
-}
-
 exloom_bypass_receipt() {
   local action="${1:-unknown}" root branch sha who when file
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
@@ -455,18 +446,18 @@ exloom_diff_adds_behaviour() {   # exloom_diff_adds_behaviour <from> <to>
 exloom_diff_is_behavioural() {
   local from="$1" to="$2" files f ext body line stripped marker rest
 
-  if git diff --no-ext-diff --no-textconv --numstat "$from" "$to" -- . ':(exclude).claude/reviews' 2>/dev/null \
+  if git diff --no-ext-diff --no-textconv --numstat "$from" "$to" -- . ':(exclude).claude/reviews' "${@:3}" 2>/dev/null \
      | grep -qE '^-[[:space:]]+-[[:space:]]'; then
     return 0
   fi
   local meta_re='^(old mode|new mode|rename from|rename to|deleted file|new file) '
   [[ -n "${_EXLOOM_ADDED_ONLY:-}" ]] && meta_re='^(old mode|new mode|rename from|rename to|new file) '
-  if git diff --no-ext-diff --no-textconv --no-color "$from" "$to" -- . ':(exclude).claude/reviews' 2>/dev/null \
+  if git diff --no-ext-diff --no-textconv --no-color "$from" "$to" -- . ':(exclude).claude/reviews' "${@:3}" 2>/dev/null \
      | grep -qE "$meta_re"; then
     return 0
   fi
 
-  files="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv --name-only "$from" "$to" -- . ':(exclude).claude/reviews' 2>/dev/null)"
+  files="$(git -c core.quotepath=false diff --no-ext-diff --no-textconv --name-only "$from" "$to" -- . ':(exclude).claude/reviews' "${@:3}" 2>/dev/null)"
   [[ -n "$files" ]] || return 1
 
   while IFS= read -r f; do
@@ -703,19 +694,14 @@ _exloom_receipts_rewound() {   # <checklist> <tip>; prints the first receipt cut
 
 _exloom_show() { MSYS_NO_PATHCONV=1 git show "$1:$2" 2>/dev/null | tr -d '\r'; }   # <commit> <path>
 
-# Same code: since <reviewed> only reference documents changed, or nothing that can change behaviour. Merging the base in is not a change.
+# Same code: since <reviewed> only Markdown under docs/ or comments changed. Merging the base in is not a change.
 _exloom_same_tree() {   # <reviewed sha> <tip>: nothing outside the review records changed, documents included
   git cat-file -e "$1^{commit}" 2>/dev/null || return 1
   git diff --quiet --no-ext-diff --no-textconv "$(exloom_own_base "$1" "$2")" "$2" -- . ':(exclude).claude/reviews' 2>/dev/null
 }
 _exloom_same_code() {   # <reviewed sha> <tip>
-  local own changed
   git cat-file -e "$1^{commit}" 2>/dev/null || return 1
-  own="$(exloom_own_base "$1" "$2")"
-  changed="$(git diff --no-ext-diff --no-textconv --name-only "$own" "$2" -- . ':(exclude).claude/reviews' 2>/dev/null | grep -viE '\.(md|mmd)$')"
-  [[ -z "$changed" ]] && return 0
-  printf '%s\n' "$changed" | _exloom_only_reference_docs "$1" && return 0
-  ! exloom_diff_is_behavioural "$own" "$2"
+  ! exloom_diff_is_behavioural "$(exloom_own_base "$1" "$2")" "$2" ':(top,exclude,glob,icase)docs/**/*.md'
 }
 
 exloom_quick_fix() { [[ "$(_exloom_person_choice "$1" quick-fix "$2" 0)" == Yes ]]; }   # <checklist> <tip>

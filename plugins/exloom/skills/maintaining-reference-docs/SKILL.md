@@ -18,7 +18,7 @@ Reference docs describe the system as it is. This skill says how to write them f
 
 A repository that already keeps its docs elsewhere keeps them there; write into its folders, matching their headings.
 
-A commit that touches only document files under `docs/` keeps an earlier review approval. An OpenAPI or SQL file there is code and needs review.
+A commit that touches only Markdown files under `docs/` keeps an earlier review approval. Any other file there, a diagram included, needs review.
 
 ## Writing derived docs
 

@@ -147,14 +147,26 @@ ok "the report shows G2 as accepted" "$(grep -c 'The final code was reviewed: ac
 section "an approval covers the code it saw"
 repo cover; choose quick-fix Yes; code src/a.txt; tests; verdict l1-reviewer APPROVED
 ok "approved code is ready" "$(next)" "push"
-printf 'note\n' > NOTES.md; commit docs
-ok "a Markdown-only commit keeps the approval" "$(g G2)" "met"
+mkdir -p docs; printf 'note\n' > docs/notes.md; commit docs
+ok "Markdown under docs/ alone keeps the approval" "$(g G2)" "met"
 git checkout -q main; printf 'y\n' > src/other.txt; commit "main moves"; git update-ref refs/remotes/origin/main HEAD
 git checkout -q $B; git merge -q --no-edit main >/dev/null 2>&1
 ok "merging the base in keeps the approval" "$(g G2)" "met"
 code src/a.txt more
 ok "a code change after the approval loses it" "$(g G2)" "not met"
 ok "...and the tests must run again" "$(g G3)" "not met"
+
+section "what a later commit may change and keep the review and the tests"
+kept() { printf '%s|%s' "$(g G2)" "$(g G3)"; }
+repo samecode; choose quick-fix Yes; mkdir -p docs; printf '# d\n' > docs/a.md; printf '// one\nint x;\n' > src/A.java; commit work
+tests; verdict l1-reviewer APPROVED; commit records; KEEP="$(git rev-parse HEAD)"
+ok "reviewed and tested to begin with" "$(kept)" "met|met"
+printf '# d2\n' > docs/a.md; printf '# new\n' > docs/b.md; printf '// two\nint x;\n' > src/A.java; commit both
+ok "F-001/R-5/AC-3 Markdown under docs/ and a comment together keep both" "$(kept)" "met|met"
+git reset -q --hard "$KEEP"; printf 'more\n' > NOTES.md; commit notes
+ok "F-001/R-5/AC-1 Markdown outside docs/ ends both" "$(kept)" "not met|not met"
+git reset -q --hard "$KEEP"; printf 'graph\n' > docs/a.mmd; commit diagram
+ok "F-001/R-5/AC-2 a file under docs/ that is not Markdown ends both" "$(kept)" "not met|not met"
 
 section "a rejection at a commit is not overturned by a second run there"
 repo overturn; choose quick-fix Yes; code src/a.txt; tests

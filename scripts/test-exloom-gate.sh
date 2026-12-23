@@ -2913,7 +2913,7 @@ printf '{"check":"change-is-tested","result":"PROVED","head":"%s"}\n' "$(git rev
 printf '{"check":"smoke","method":"agent-run","head":"%s","cmd":"x","exit":0,"output":"smoke.out","at":"n"}\n' "$(git rev-parse HEAD)" > "$MMV/smoke.json"
 mmcommit receipts
 mmmain src/main.go
-ok "a merge of main alone keeps the approval: nothing to re-review, no round spent" \
+ok "F-001/R-5/AC-4 a merge of main alone keeps the approval: nothing to re-review, no round spent" \
    "$(g2chk "$MMC" 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
 printf 'a1\na2\n' > src/a.go; mmcommit own
 ok "...but the branch's own change after it still needs review" \
@@ -2956,8 +2956,8 @@ for rdf in docs/api/openapi.yaml docs/db/seed.sql docs/architecture/run.sh docs/
 done
 for rdf in docs/db/schema.mmd docs/db/Guide.DOCX docs/data-model/fields.xlsx docs/architecture/overview.pdf; do
   git reset -q --hard "$RDOK"; mkdir -p "$(dirname "$rdf")"; printf 'doc\n' > "$rdf"; rdcommit doc
-  ok "a document in a doc folder does not: $rdf" \
-     "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "0"
+  ok "F-001/R-5/AC-2 a document that is not Markdown needs review again: $rdf" \
+     "$(g2chk .claude/reviews/feat/plan.md 1 HEAD "$(git rev-parse HEAD)" test >/dev/null 2>&1; echo $?)" "2"
 done
 
 section "a team adds its own document types"

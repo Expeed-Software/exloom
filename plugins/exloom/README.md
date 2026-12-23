@@ -230,7 +230,7 @@ Every loop is bounded:
 - **A separate fixer** makes the smallest fix at the cited line.
 - **No code counts without its review.** Tests, the proof and the smoke test commit nothing; a fix is verified by the reviewer that found the problem, and the full suite runs at the last commit.
 - **Merging main costs no review.** A merge of the base branch alone keeps the L1 approval and the test result.
-- **A doc the change makes untrue is updated with it.** The builder does it and the review checks it, for any doc in the repository. A commit touching only document files under `docs/` (`.md`, `.mmd`, `.adoc`, `.rst`, Office files, `.pdf`, `.drawio`, images) keeps the L1 approval; anything else there, such as an OpenAPI or SQL file, needs review.
+- **A doc the change makes untrue is updated with it.** The builder does it and the review checks it, for any doc in the repository. A later commit keeps the review and the test result only when it changes nothing but Markdown files under `docs/`, comments, or both. Any other change, a README or a diagram included, is reviewed and tested again. A comment counts only when it is the whole line, and never in a shell script.
 - **The pull request says what was checked.** It opens with ready or not ready, a table of the three checks with who approved and when, why the change got the reviews it did, what was built, what was seen when the app ran, and only what a reviewer should look at: skips, accepted findings, assumptions, choices the build made, and problems found in code the branch did not change.
 - **Tags are not branches.** `git push origin v1.0.0` for an existing tag, and `git push --tags`, push no branch code and are not gated.
 
