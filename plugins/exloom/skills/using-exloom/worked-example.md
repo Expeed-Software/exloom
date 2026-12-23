@@ -12,7 +12,7 @@ You are on `dev`. You run `/exloom`. Everything below is what it does, in the or
 
 ## `init`, `commit`
 
-`/review-init` writes and commits `.claude/reviews/fix/1042-negative-discount.md`. Then one dialog, three questions, each with a recommended option marked:
+`/review-init` writes and commits `.claude/reviews/fix/1042-negative-discount.md`. Then the start questions, three of them here:
 
 > Is this a quick fix, on branch fix/1042-negative-discount? — **No (Recommended)**
 > What kind of work is branch fix/1042-negative-discount? — **New feature**

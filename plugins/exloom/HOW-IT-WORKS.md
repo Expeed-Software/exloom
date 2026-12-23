@@ -2,7 +2,7 @@
 
 The README's quick start is two commands. This page is what `/exloom` does underneath.
 
-## Four questions when a branch starts
+## Up to six questions when a branch starts
 
 `/exloom` asks them in one dialog. Each shows a recommended option, and only the person's click counts.
 
@@ -11,8 +11,9 @@ The README's quick start is two commands. This page is what `/exloom` does under
 | **Is this a quick fix?** | Yes skips the spec and the plan. The review and the tests are the same |
 | **What kind of work is this?** | **New feature**: the full flow below. **Bug fix**: `exloom:fixing-bugs` — reproduce it, commit the failing test with the fix; no spec, no plan. **Change to existing code**: a short change note instead of a spec; a plan only when there is more than one task |
 | **Review after each task, or once at the end?** | Once at the end (recommended): one review of the whole branch. After each task: L1 also reviews each plan task as it lands |
-| **Run the app once before review?** | Run it (recommended): after the tests pass, the change is started and used once, and the result is recorded. Skip it: that step is skipped, and the record says so |
+| **Run the app once before review?** | Skip it (recommended unless a screen changes): only the automated tests run, and the record says so. Run it: after the tests pass the change is started and used once, and the result is recorded |
 | **Build in its own folder?** | Its own folder: the job gets a worktree beside the repository, and another feature can start here meanwhile. This folder: one job at a time |
+| **Prove a test catches the change?** | Asked here for a bug fix or a quick fix, with the spec approval for a new feature, and not for a change to existing code. Prove it: the tests are rerun without the change to show they catch it. Skip it: only a risky change is proved |
 
 How deep the review goes is not a question. The **risk** is derived from the diff and the spec. A normal change gets L1; the rest get more:
 
@@ -40,7 +41,7 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | Step | What it means | Run |
 |---|---|---|
 | `branch` | you are on a protected branch | `exloom:isolating-execution` |
-| `init` | no checklist yet | `/review-init`, then the four start questions |
+| `init` | no checklist yet | `/review-init`, then the start questions |
 | `commit` | the new checklist is uncommitted | commit it |
 | `commit-work` | real work is uncommitted. Untracked tool scratch — `node_modules/`, `.gradle/`, `.playwright-mcp/` and a dozen more — is passed over and named, never committed for you | commit it |
 | `spec` | a feature or a change needs one | `exloom:brainstorming` |

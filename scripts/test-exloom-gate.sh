@@ -1426,6 +1426,13 @@ for d in "$RDM" "$HIW" "$XR/skills/review-complete/SKILL.md" "$XR/skills/review-
      "$(grep -E '^\| *risky( security)?: ' "$d" | sed -E 's/^\| *risky( security)?: *//; s/ *\|.*//' | awk '{gsub(/; /,"\n"); print}' | sort -u)" "$RSN"
   ok "F-001/R-7/AC-1 ...and mentions no deployment surface or number of files" "$(grep -ciE 'deployment surface|five or more' "$d")" "0"
 done
+INITQ="$(grep '^| `init` |' "$XR/skills/exloom/SKILL.md" | grep -oE '`[^`]*branch <branch>\?`' | sort -u | grep -c .)"
+HOWQ="$(awk '/^## .*questions when a branch starts/{h=1; next} /^## /{h=0} h && /^\| \*\*/' "$HIW")"
+ok "F-001/R-13/AC-1 HOW-IT-WORKS lists as many start questions as the skill asks" "$(grep -c . <<< "$HOWQ")" "$INITQ"
+ok "F-001/R-13/AC-1 ...the prove question among them" "$(grep -c 'Prove a test catches the change?' <<< "$HOWQ")" "1"
+ok "F-001/R-13/AC-1 ...and both documents give that number" "$INITQ $(grep -c '^## Up to six questions when a branch starts' "$HIW")$(grep -c 'asks up to six things' "$XR/skills/using-exloom/SKILL.md")" "6 11"
+SN="$(sed -nE 's/.*as `\/exloom-setup` step ([0-9]+) does.*/\1/p' "$XR/skills/exloom/SKILL.md" | head -1)"
+ok "F-001/R-13/AC-2 the /exloom-setup step the skill names pins the test command" "$(grep -c "^## $SN\. The test command" "$XR/skills/exloom-setup/SKILL.md")" "1"
 
 section "round-3 blockers: forgery, binding, writing ABOUT the guarded path"
 

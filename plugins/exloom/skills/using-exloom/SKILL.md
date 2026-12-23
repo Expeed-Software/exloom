@@ -13,7 +13,7 @@ exloom produces evidence that transfers between people — a spec, a plan, a rec
 
 In order: `branch`, `init`, `spec`, `spec-approval`, `plan`, `build`, `tests`, `review`, `fix`, `push`. The `/exloom` skill says what each step does.
 
-At the start it asks four things in one dialog: is this a quick fix, what kind of work it is, whether to review each task, and whether to run or waive the smoke test. After the spec is approved the rest is a job in its own worktree, so another feature can be started while it is built. A quick fix or a bug fix skips `spec` and `plan`. If a quick fix turns out to matter, `/harden` recovers the spec from the diff.
+At the start it asks up to six things: quick fix or not, the kind of work, when to review, whether to run the app, where to build, and whether to prove the tests (for a feature, with the spec approval). After the spec is approved the rest is a job in its own worktree, so another feature can be started while it is built. A quick fix or a bug fix skips `spec` and `plan`. If a quick fix turns out to matter, `/harden` recovers the spec from the diff.
 
 ## What a push needs
 
