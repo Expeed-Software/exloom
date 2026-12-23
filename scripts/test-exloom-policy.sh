@@ -105,7 +105,13 @@ rmdir sub/deep sub
 ok "an uncommitted option is not an option" "$(exloom_test_command HEAD)" ""
 ok "a bad value is refused and the file is left alone" "$(bash "$CFG" set headless_approval maybe >/dev/null 2>&1; echo "$?$(exloom_opt headless_approval disk)")" "2false"
 ok "a retired option cannot be set" "$(bash "$CFG" set mandatory true >/dev/null 2>&1; echo $?)" "2"
-ok "show prints both" "$(bash "$CFG" show | cut -f1 | tr '\n' ' ')" "test_command headless_approval "
+ok "F-001/R-9/AC-2 show prints both options and no ignored key" "$(bash "$CFG" show | cut -f1 | tr '\n' ' ')" "test_command headless_approval "
+cp .exloom.yml "$REG/clean.yml"
+printf '\nrisk:\n  - api\n  - routes\nproof: off\nrisk:\n  - more\n' >> .exloom.yml
+ok "F-001/R-9/AC-1 each ignored key is named once" "$(bash "$CFG" show | sed -n 's/^ignored	//p' | tr '\n' ' ')" "risk proof "
+ok "F-001/R-9/AC-1 ...and the options are shown as before" "$(bash "$CFG" show | grep -v '^ignored' | cut -f1 | tr '\n' ' ')$(bash "$CFG" show | sed -n 's/^test_command	//p')" "test_command headless_approval npm test"
+cp "$REG/clean.yml" .exloom.yml
+ok "F-001/R-17/AC-2 this repository's own file holds no ignored key" "$(cd "$HERE/.." && bash "$CFG" show | grep -c '^ignored')" "0"
 
 echo "== option files from exloom 6 are converted, never read =="
 

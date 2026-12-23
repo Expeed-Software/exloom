@@ -157,7 +157,7 @@ It applies to **feature branches only**: work committed directly to `main`, `mas
 | `test_command` | none | the command `record-tests.sh` runs; a change to it waits for a person's yes |
 | `headless_approval` | false | a run with no person present may stand in for the spec approval, recorded as accepted; read from the main line |
 
-Everything else is fixed: the tests run here on every branch, with a time limit of twice their last passing run and at least an hour; the proof runs on every risky change and wherever the person answered `Prove it`; the smoke test runs unless a person skips it; three fix rounds; the pull request ends with what exloom checked. A key from exloom 7.0 (`mandatory`, `ci`, `proof`, `risk` and the rest) is ignored, with the lines beneath it. Any other unknown key or a bad value blocks the push. A repository with option files from exloom 6 (`.claude/exloom-*`) is stopped until `/exloom-setup` converts them.
+Everything else is fixed: the tests run here on every branch, with a time limit of twice their last passing run and at least an hour; the proof runs on every risky change and wherever the person answered `Prove it`; the smoke test runs unless a person skips it; three fix rounds; the pull request ends with what exloom checked. A key from exloom 7.0 (`mandatory`, `ci`, `proof`, `risk` and the rest) is ignored, with the lines beneath it; `/exloom status` and `/exloom-setup` name each one they find. Any other unknown key or a bad value blocks the push. A repository with option files from exloom 6 (`.claude/exloom-*`) is stopped until `/exloom-setup` converts them.
 
 Pin `test_command` in every repo. Auto-detection guesses, and for some stacks the guess hangs or tests nothing:
 

@@ -47,8 +47,7 @@ not demand a general fix. Fixing the instance and tracking the class in a ticket
 is a normal answer.
 
 If you find yourself enforcing something the gate does not ask for, stop.
-Self-imposed process is the most common cause of a branch that will not
-converge, and it is invisible in the checklist afterwards.
+Self-imposed process is why branches do not converge.
 
 ## Why the work type is asked and the risk is derived
 

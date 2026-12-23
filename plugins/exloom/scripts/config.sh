@@ -32,7 +32,8 @@ _write() {
 
 case "${1:-}" in
   init) [[ -f "$F" ]] && { echo "config.sh: $F already exists" >&2; exit 0; }; _write; echo "config.sh: wrote $F" ;;
-  show) _load; printf 'test_command\t%s\nheadless_approval\t%s\n' "${TC:-(none)}" "$HA" ;;
+  show) _load; printf 'test_command\t%s\nheadless_approval\t%s\n' "${TC:-(none)}" "$HA"
+    for k in ${_EXLOOM_CFG_IGN:-}; do printf 'ignored\t%s\n' "$k"; done ;;
   set)
     _load
     case "${2:-}" in

@@ -16,7 +16,7 @@ B="$(git rev-parse --abbrev-ref HEAD)"; CL=".claude/reviews/$B.md"
 
 If `exloom_hooks_are_crlf`, stop: tell the user to run `claude plugin update exloom@exloom`, never to change their git config.
 
-**`/exloom status`:** run `exloom_status_line "$B"; exloom_jobs; exloom_config show`; print them as tables and stop.
+**`/exloom status`:** run `exloom_status_line "$B"; exloom_jobs; exloom_config show`; print them as tables, naming each `ignored` key, and stop.
 
 Otherwise, if `exloom_workflows_off` prints anything or you have no Workflow tool, print `exloom_workflows_help` and stop. Run `exloom_next_step "$B"` and act on it, then run it again. Stop at `push`, at a question only the person can answer, or when a step repeats unchanged. Then print `exloom_status_line "$B"`.
 
