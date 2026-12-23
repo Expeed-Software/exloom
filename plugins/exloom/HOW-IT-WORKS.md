@@ -14,7 +14,12 @@ The README's quick start is two commands. This page is what `/exloom` does under
 | **Run the app once before review?** | Run it (recommended): after the tests pass, the change is started and used once, and the result is recorded. Skip it: that step is skipped, and the record says so |
 | **Build in its own folder?** | Its own folder: the job gets a worktree beside the repository, and another feature can start here meanwhile. This folder: one job at a time |
 
-How deep the review goes is not a question. The **risk** is derived from the diff: a normal change gets L1; an API, route or deployment surface, or five or more files, adds the adversarial reviewer; auth, tenancy, secrets, crypto, a migration, a dependency or exloom's own settings adds the security auditor.
+How deep the review goes is not a question. The **risk** is derived from the diff and the spec. A normal change gets L1; the rest get more:
+
+| Change | Adds |
+|---|---|
+| risky: changes an HTTP route or API endpoint; the task guards against a harmful outcome | the adversarial reviewer |
+| risky security: a dependency manifest or a deserialization entry point; data migration; changes exloom's own settings; changes how git shows files; the task is about auth, secrets, permissions or crypto; the changed code touches auth, secrets or crypto | the adversarial reviewer and the security auditor |
 
 If a quick fix turns out to matter, `/harden` recovers the spec from the diff and the person approves it.
 

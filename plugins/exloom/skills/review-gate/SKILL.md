@@ -26,8 +26,8 @@ Every one is read from a recorded event: a person's click, a reviewer's verdict 
 | Change | Reviewers |
 |---|---|
 | normal | L1 |
-| risky: an API, route or deployment surface, or five or more files | L1 + adversarial |
-| risky security: auth, tenancy, secrets, crypto, a migration, a dependency manifest, a deserialization entry point, exloom's own settings | L1 + adversarial + security |
+| risky: changes an HTTP route or API endpoint; the task guards against a harmful outcome | L1 + adversarial |
+| risky security: a dependency manifest or a deserialization entry point; data migration; changes exloom's own settings; changes how git shows files; the task is about auth, secrets, permissions or crypto; the changed code touches auth, secrets or crypto | L1 + adversarial + security |
 
 ## The proof and the smoke test
 

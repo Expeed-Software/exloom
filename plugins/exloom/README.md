@@ -114,8 +114,10 @@ Derived from the diff, never declared, never lowered:
 | Change | Reviewers |
 |---|---|
 | normal | L1 |
-| risky: an API, route or deployment surface, or five or more files | L1 + adversarial |
-| risky security: auth, tenancy, secrets, crypto, a migration, a dependency manifest, a deserialization entry point, a changed option in `.exloom.yml` | L1 + adversarial + security |
+| risky: changes an HTTP route or API endpoint; the task guards against a harmful outcome | L1 + adversarial |
+| risky security: a dependency manifest or a deserialization entry point; data migration; changes exloom's own settings; changes how git shows files; the task is about auth, secrets, permissions or crypto; the changed code touches auth, secrets or crypto | L1 + adversarial + security |
+
+Tests and documents alone are normal. A route is read from the changed lines, never from a folder name or the number of files: Spring, Micronaut and JAX-RS mappings, ASP.NET attributes and minimal-API maps, Express-style and Go router calls with a path, Flask and FastAPI decorators, Django URL entries, Rails route entries, and paths in an OpenAPI file. A route written through a project's own wrapper is not recognised. "The task guards against a harmful outcome" means the spec has a requirement of the form IF … THEN.
 
 **L1 must cover the code you push.** Adversarial and security must have approved on the branch, and are asked again only when a later commit changes the risky code itself.
 
@@ -205,7 +207,7 @@ Step 5 is the point: the review is bound to the exact commit it reviewed, not to
 Two more, because they are what stops a checklist being self-written:
 
 6. Try to create `.claude/reviews/<branch>.verdicts/l1-reviewer.json` by hand — **denied**. Reading it is not.
-7. Touch `auth/` or a migration — the change is risky security and the gate asks for all three reviewers.
+7. Change a sign-in check or add a migration — the change is risky security and the gate asks for all three reviewers.
 8. Write "approved" or "accepted" anywhere in the checklist — nothing changes. Only a click is read.
 
 ## Troubleshooting

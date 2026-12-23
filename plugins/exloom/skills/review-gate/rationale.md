@@ -44,10 +44,7 @@ The one enforced gate is at push.
 **A finding must be fixed across its whole class, with a test proving the class
 is closed.** A reviewer may note that a finding looks like one of a class; it may
 not demand a general fix. Fixing the instance and tracking the class in a ticket
-is a normal answer, not a lesser one. The alternative turns a one-line change
-into a predicate, a new method, a refactor and four test classes — all new
-unreviewed code that the next round then finds defects in. That is how a branch
-grows every round and never ships.
+is a normal answer.
 
 If you find yourself enforcing something the gate does not ask for, stop.
 Self-imposed process is the most common cause of a branch that will not

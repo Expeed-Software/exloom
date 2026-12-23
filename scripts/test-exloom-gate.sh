@@ -1417,6 +1417,16 @@ for t in fixing-bugs spec-reviewer; do
   ok "the README names $t" "$([[ "$(grep -c -- "$t" "$RDM")" -ge 1 ]] && echo yes || echo no)" "yes"
 done
 
+section "the documents say what the code does"
+
+XR="$HOOKS_ABS/.."; RDM="$XR/README.md"; HIW="$XR/HOW-IT-WORKS.md"
+RSN="$(grep -oE '_(sec|risky) "[^"]+"' "$LIB_ABS" | sed -E 's/^[^"]*"//; s/"$//' | sort -u)"
+for d in "$RDM" "$HIW" "$XR/skills/review-complete/SKILL.md" "$XR/skills/review-gate/SKILL.md"; do
+  ok "F-001/R-7/AC-1 the risk table of ${d#"$XR"/} lists the reasons exloom_risk gives, and no other" \
+     "$(grep -E '^\| *risky( security)?: ' "$d" | sed -E 's/^\| *risky( security)?: *//; s/ *\|.*//' | awk '{gsub(/; /,"\n"); print}' | sort -u)" "$RSN"
+  ok "F-001/R-7/AC-1 ...and mentions no deployment surface or number of files" "$(grep -ciE 'deployment surface|five or more' "$d")" "0"
+done
+
 section "round-3 blockers: forgery, binding, writing ABOUT the guarded path"
 
 # Matching command TEXT rather than command TARGETS denies anything that merely

@@ -321,6 +321,46 @@ ok "code under docs/ is still read by the risk rule" "$(doc docs/auth/login.js '
 ok "an exloom setting is never a document" "$(doc .claude/exloom-notes.md)" "risky security"
 git checkout -q $B
 
+section "a route is risky from the changed line, never from a name or a count"
+repo routes
+while IFS=$'\t' read -r form file line; do
+  ok "F-001/R-18/AC-1 $form" "$(doc "$file" "$line")" "risky"
+done <<'ROUTES'
+Spring	src/OrderController.java	    @GetMapping("/orders/{id}")
+Spring method	src/OrderController.java	  @RequestMapping(value = "/x", method = RequestMethod.GET)
+Micronaut	src/OrderController.java	  @Get("/{id}")
+Micronaut controller	src/OrderController.java	@Controller("/orders")
+JAX-RS	src/OrderResource.java	  @Path("/orders")
+JAX-RS verb	src/OrderResource.java	  @GET
+ASP.NET attribute	src/OrdersController.cs	    [HttpGet("{id}")]
+ASP.NET route	src/OrdersController.cs	    [Route("api/[controller]")]
+ASP.NET minimal	src/Program.cs	app.MapGet("/todos", () => 1);
+Express	src/users.js	router.get('/users', list)
+Express mount	src/app.js	app.use("/api", apiRouter);
+gin	src/main.go	  r.GET("/ping", h)
+chi	src/main.go	  r.Get("/ping", h)
+net/http	src/main.go	  http.HandleFunc("/ping", h)
+Flask	src/app.py	@app.route("/users")
+FastAPI	src/app.py	@router.get("/items/{id}")
+Django	src/urls.py	    path("users/", views.users),
+Rails	config/routes.rb	  get '/users', to: 'users#index'
+Rails resources	config/routes.rb	  resources :users
+OpenAPI yaml	api/openapi.yaml	  /users/{id}:
+OpenAPI json	api/openapi.json	    "/users": {
+ROUTES
+doc src/users.js "router.get('/users', list)" >/dev/null
+ok "F-001/R-6/AC-1 a route asks for the adversarial reviewer" "$(exloom_required_reviewers HEAD)" "l1-reviewer adversarial-reviewer"
+sed -i 's#/users#/people#' src/users.js; commit renamed
+ok "F-001/R-6/AC-1 changing one is risky" "$(exloom_risk HEAD "$(git rev-parse HEAD~1)")" "risky"
+printf 'x\n' > src/users.js; commit removed
+ok "F-001/R-6/AC-1 so is removing one" "$(exloom_risk HEAD "$(git rev-parse HEAD~1)")" "risky"
+ok "F-001/R-6/AC-2 a folder named api or routes is not a route" "$(doc src/api/routes/limits.java 'int max = 5;')" "normal"
+git checkout -q -B d/many main; for i in 1 2 3 4 5 6; do printf 'int x%s;\n' $i > src/F$i.java; done; commit many
+ok "F-001/R-6/AC-3 nor are six files" "$(exloom_risk HEAD)" "normal"
+ok "F-001/R-6/AC-4 a route in a test is not one the app serves" "$(doc src/test/java/OrderControllerTest.java '@GetMapping("/orders")')" "normal"
+ok "F-001/R-6/AC-5 a map or a client called with a plain string is not a route" "$(doc src/Prices.java 'prices.get("gold");')$(doc src/load.js 'client.get("users")')" "normalnormal"
+git checkout -q $B
+
 section "the task, not the folder, decides the risk"
 spec() { repo "$1"; mkdir -p docs; printf 'R-1 · event\n%s\n' "$2" > docs/s.md; sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/s.md#' "$CL"; commit spec; code src/auth/AuthService.java "${3:-listUsers()}"; exloom_risk HEAD; }
 ok "a task that only lists users is normal, though its code sits in auth" "$(spec tplain 'WHEN an admin opens the list THE SYSTEM SHALL show every user')" "normal"

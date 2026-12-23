@@ -14,8 +14,8 @@ The review is run by the `exloom:run` script, which `/exloom` starts. It dispatc
 | Change | Reviewers |
 |---|---|
 | normal | `l1-reviewer` |
-| risky: an API, route or deployment surface, or five or more files | + `adversarial-reviewer` |
-| risky security: auth, tenancy, secrets, crypto, a migration, a dependency, exloom's own settings | + `security-auditor` |
+| risky: changes an HTTP route or API endpoint; the task guards against a harmful outcome | + `adversarial-reviewer` |
+| risky security: a dependency manifest or a deserialization entry point; data migration; changes exloom's own settings; changes how git shows files; the task is about auth, secrets, permissions or crypto; the changed code touches auth, secrets or crypto | + `security-auditor` |
 
 `l1-reviewer` reads the whole branch first. The others follow with its findings, so they do not report them again. A reviewer is told the branch, the commit, the diff and the spec, and nothing about what to look for.
 
