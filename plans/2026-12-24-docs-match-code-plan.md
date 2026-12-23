@@ -136,9 +136,9 @@ Nothing is created or deleted. Not touched: `XL/PRINCIPLES.md`, `.exloom.yml` (a
 
 **The code count is over after my task. What now?** Join lines in the function you edited, or remove a line the change made pointless. Never raise a ceiling and never drop a test. Test files are not counted.
 
-**Why is this branch risky?** The tests hold sample routes and sign-in words and count as code, and this plan's folder matches the rule for exloom's own settings. All three reviewers and the proof are expected.
+**Why is this branch risky?** The tests hold sample routes and sign-in words and count as code. All three reviewers and the proof are expected.
 
-**Why is this plan in `.claude/exloom-plans/`?** `docs/` is kept out of this public repository by `.git/info/exclude`, and `.gitignore` admits `.claude/exloom-*`. It names no option file of exloom 6, so exloom does not ask for setup.
+**Why is this plan in `plans/`?** `docs/` is kept out of this public repository by `.git/info/exclude`, and exloom records no plan whose path starts with a dot.
 
 **What may the commit message hold?** The message given in the task. No session link, no `Co-Authored-By`.
 
