@@ -431,6 +431,7 @@ ok "with a person there the spec waits for the click" "$(CLAUDE_CODE_ENTRYPOINT=
 ok "a person's session cannot answer a start question as a headless run" "$(CLAUDE_CODE_ENTRYPOINT=cli exloom_headless_choose $B smoke 'Waive it' 2>/dev/null; echo $?)" "2"
 export CLAUDE_CODE_ENTRYPOINT=sdk-cli
 ok "a headless run answers a start question itself, only with a real answer" "$(exloom_headless_choose $B smoke 'Run it' 2>/dev/null; echo $?)$(exloom_headless_choose $B smoke 'Waive it'; echo $?)" "20"
+ok "...never before its checklist is committed" "$(git checkout -q -b feat/nock; exloom_headless_choose feat/nock smoke 'Waive it' 2>/dev/null; echo $?; git checkout -q $B)" "2"
 ok "...and the answer is read like a person's" "$(_exloom_person_choice "$CL" smoke "$(exloom_review_tip)" 0)" "Waive it"
 ok "with nobody to ask the run carries on" "$(next)" "plan"
 ok "G1 reads accepted, not met" "$(g G1)" "accepted"

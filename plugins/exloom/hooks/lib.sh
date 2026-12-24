@@ -566,6 +566,7 @@ _exloom_person_choice() {   # <checklist> <work-type|quick-fix> <tip> <worktree 
 exloom_headless_choose() {   # <branch> <key> <answer>: a run with nobody to ask answers a start question itself, on the record
   local cl=".claude/reviews/$1.md"
   _exloom_headless_ok || { echo "exloom: a person is here to answer" >&2; return 2; }
+  git cat-file -e "HEAD:$cl" 2>/dev/null || { echo "exloom: commit the checklist first (/review-init)" >&2; return 2; }
   case "$2|$3" in "work-type|New feature"|"work-type|Bug fix"|"work-type|Change to existing code"|quick-fix\|Yes|quick-fix\|No|prove\|"Prove it"|prove\|"Skip it"|smoke\|"Waive it") ;;
     *) echo "exloom: no start question $2 with the answer $3" >&2; return 2 ;; esac
   _exloom_headless_record "$cl" "$(exloom_review_tip)" "choice:$2" "$3"; return 0
@@ -584,11 +585,11 @@ exloom_unattended() { exloom_no_person; }
 _exloom_headless_ok() { exloom_no_person && _EXLOOM_HEADLESS_BY="a run started with nobody to ask"; }   # the person who starts the run chooses it
 
 _exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>
-  local v line; v="$(exloom_verdict_dir "$1")"
+  local v line id; v="$(exloom_verdict_dir "$1")"; id="$(exloom_branch_identity "$2")"
   line="{\"check\":\"headless-approval\",\"what\":\"$3\",\"fingerprint\":\"$4\""
-  MSYS_NO_PATHCONV=1 git show "$2:$v/headless.jsonl" 2>/dev/null | grep -qF "$line" && return 0
-  mkdir -p "$v" 2>/dev/null; grep -qF "$line" "$v/headless.jsonl" 2>/dev/null \
-    || printf '%s,"by":"%s","branch":"%s","at":"%s"}\n' "$line" "$_EXLOOM_HEADLESS_BY" "$(exloom_branch_identity "$2")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$v/headless.jsonl"
+  MSYS_NO_PATHCONV=1 git show "$2:$v/headless.jsonl" 2>/dev/null | grep -F "$line" | grep -qF "\"branch\":\"$id\"" && return 0
+  mkdir -p "$v" 2>/dev/null; grep -F "$line" "$v/headless.jsonl" 2>/dev/null | grep -qF "\"branch\":\"$id\"" \
+    || printf '%s,"by":"%s","branch":"%s","at":"%s"}\n' "$line" "$_EXLOOM_HEADLESS_BY" "$id" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$v/headless.jsonl"
   return 1
 }
 
