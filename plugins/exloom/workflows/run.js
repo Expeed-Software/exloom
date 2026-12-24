@@ -171,7 +171,7 @@ for (let i = 0; i < 120; i++) {
     continue
   }
   const prove = () => agent('Return the structured output with passed false and proof "yes".', { agentType: 'exloom:step-tests', schema: TESTS, label: 'proof', phase: 'Tests', effort: 'low' })
-  if (n.step === 'proof') { phase('Tests'); await prove(); continue }
+  if (n.step === 'proof') { phase('Tests'); ahead = ((await prove()) || {}).next; continue }
   if (n.step === 'review') {
     phase('Review')
     const l1 = n.reviewers.find(r => r.agent === 'l1-reviewer')
@@ -201,6 +201,7 @@ for (let i = 0; i < 120; i++) {
     const c = await taskTests(n, 'fix')
     if (c && !c.passed) await work(`The tests the fix on branch ${n.branch} touched fail. Their output ends:\n${c.output}\n\nFind the cause, fix it and commit. Do not weaken or delete a test to make it pass.\nReturn task "".`, { agentType: 'exloom:builder', schema: BUILT, label: `fix round ${n.round} tests`, phase: 'Fix' })
     if (fx && fx.status === 'needs-decision') return decide('the fixer says a finding needs a decision, not a fix:')
+    ahead = c && c.passed && c.next
     last = ''
     continue
   }

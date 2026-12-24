@@ -1126,6 +1126,7 @@ ok "a heading a reviewer wrote is shown quoted, so it starts no section of the c
 ok "...in verify mode, from the commit it read" "$(exloom_review_plan "$CL" "$(exloom_review_tip)" | grep -c '^l1-reviewer	verify	[0-9a-f]\{40\}$')" "1"
 ok "the skill's first command says when nobody can be asked" "$(grep -c 'exloom_no_person && echo "exloom: nobody to ask' "$X/skills/exloom/SKILL.md")" "1"
 ok "a request still undone at the end gets one more build before the run stops" "$(grep -c "if (unconfirmed && !doneAgain)" "$X/workflows/run.js")" "1"
+ok "the proof and a fix's tests hand on the next step, so no agent starts only to ask it" "$(grep -c "ahead = ((await prove()) || {}).next" "$X/workflows/run.js")$(grep -c "ahead = c && c.passed && c.next" "$X/workflows/run.js")" "12"
 ok "the full suite runs once, after the review, never alongside it" "$(awk "/n.step === 'review'/{r=1} r && /tests\\(\\)/{c++} r && /^    continue/{r=0} END{print c+0}" "$X/workflows/run.js")" "0"
 ok "a finding the fixer hands back reaches the person once the rest of the work is done" "$(grep -c "fx.status === 'needs-decision') return decide(" "$X/workflows/run.js")$(grep -c 'if (n.suite) await tests()' "$X/workflows/run.js")" "11"
 ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^try { result = await main() } catch' "$X/workflows/run.js")" "11"
