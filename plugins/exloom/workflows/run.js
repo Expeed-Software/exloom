@@ -102,7 +102,7 @@ async function buildTask(n) {
 
 async function main() {
 let askedChecked = false, unconfirmed = '', doneAgain = false
-let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = ''
+let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = ''
 for (let i = 0; i < 120; i++) {
   const n = (!skipped.length && ahead) || await next(); ahead = null
   if (n && folder && n.folder !== folder) return stop('stuck', n, n.folder ? `this run was started for the folder ${folder} but its steps are read from ${n.folder}; run /exloom again` : RELOAD)
@@ -188,19 +188,15 @@ for (let i = 0; i < 120; i++) {
   if (n.step === 'fix') {
     phase('Fix')
     if (!n.findings.length) return stop('stuck', n, `a fix is needed but no open finding is recorded: ${n.reason}`)
-    const decide = async (why) => {   // the rest of the work is done first, so the person is asked everything once
-      if (n.suite) await tests()
-      if (/no proof run/.test(n.reason)) await prove()
-      return { ...stop('person', { ...n, step: 'accept' }, `${why}\n${fixerSaid}`), findings: n.findings }
+    if (fixedAt === n.head) {   // the fixer changed nothing: the reviewer looks again, which counts as a round, so the rounds end and the decision comes last
+      await parallel([...new Set(n.findings.map(f => f.agent).filter(Boolean))].map(a => () => review(n, { agent: a, mode: 'verify', from: n.head })))
+      last = ''; continue
     }
-    if (fixedAt === n.head) return decide('the fixer changed nothing for a finding the reviewer still holds open. The fixer said:')
     fixedAt = n.head
     const fx = await work(`Fix these review findings on branch ${n.branch}, round ${n.round}. Findings, verbatim:\n${lines(n.findings)}\nRulings that allow more than a minimal fix:\nnone`,
       { agentType: 'exloom:fixer', schema: FIXED, label: `fix, round ${n.round}`, phase: 'Fix', ...(n.round >= 3 ? { model: 'opus' } : {}) })
-    fixerSaid = String((fx && fx.note) || '').slice(0, 1500)
     const c = await taskTests(n, 'fix')
     if (c && !c.passed) await work(`The tests the fix on branch ${n.branch} touched fail. Their output ends:\n${c.output}\n\nFind the cause, fix it and commit. Do not weaken or delete a test to make it pass.\nReturn task "".`, { agentType: 'exloom:builder', schema: BUILT, label: `fix round ${n.round} tests`, phase: 'Fix' })
-    if (fx && fx.status === 'needs-decision') return decide('the fixer says a finding needs a decision, not a fix:')
     ahead = c && c.passed && c.next
     last = ''
     continue

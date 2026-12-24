@@ -13,7 +13,7 @@ Matching is text-based and binds this session only. exloom judges a push before 
 
 | | Guarantee | Met by | A person may accept instead |
 |---|---|---|---|
-| G1 | A person approved the spec | their click on `Approve spec <path>?`, for the spec as it is now | no: a quick fix, bug fix or change to existing code needs none |
+| G1 | A person approved the spec | their click on `Approve spec <path>?`, for the spec as it is now | no, except by a headless run, shown as accepted: a quick fix, bug fix or change to existing code needs none |
 | G2 | The final code was reviewed | every required reviewer's APPROVED, recorded by the run's hook; `l1-reviewer`'s must cover the pushed code, the others the risky code | yes: one click per open finding |
 | G3 | The tests pass | `record-tests.sh` running the pinned command on the pushed code, exit 0, within twice its last passing time or an hour | only "no test is proved to catch the change", by click |
 
@@ -21,7 +21,7 @@ Matching is text-based and binds this session only. exloom judges a push before 
 
 Every one is read from a recorded event: a person's click, a reviewer's verdict returned to the run, a test run. Nothing you write in the checklist is read. Records only grow: one removed or cut back blocks the push.
 
-## Risk — derived from the diff, never declared or lowered
+## Risk — derived from the diff and the request, never declared or lowered
 
 | Change | Reviewers |
 |---|---|

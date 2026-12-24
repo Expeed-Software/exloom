@@ -15,7 +15,7 @@ The README's quick start is two commands. This page is what `/exloom` does under
 | **Build in its own folder?** | Its own folder: the job gets a worktree beside the repository, and another feature can start here meanwhile. This folder: one job at a time |
 | **Prove a test catches the change?** | Asked here for a bug fix or a quick fix, with the spec approval for a new feature, and not for a change to existing code. Prove it: the tests are rerun without the change to show they catch it. Skip it: only a risky change is proved |
 
-How deep the review goes is not a question. The **risk** is derived from the diff and the spec. A normal change gets L1; the rest get more:
+How deep the review goes is not a question. The **risk** is derived from the diff and the request: the spec, or a quick fix's instructions. A normal change gets L1; the rest get more:
 
 | Change | Adds |
 |---|---|
@@ -47,13 +47,13 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `spec` | a feature or a change needs one | `exloom:brainstorming` |
 | `spec-review` | the spec has not been read; one in another format is converted first | the lint and `exloom:spec-reviewer`, once. Its verdict is advice |
 | `design` | a new feature's spec has no `## Design` section | the files and components that change, the data flow, error handling and rejected alternatives, written into the spec from the code. It is approved with the spec |
-| `test-command` | the branch's test command differs from the main line's (in `.exloom.yml`, or its exloom 6 file), nobody has confirmed it, and it was not answered with the spec approval | one click, before the run starts: pin it, or not. The question must show the exact command; any other wording is refused before it is asked |
-| `spec-approval` | a new feature's spec has no approval from a person | a synopsis, then one click: Approve, or Change it. An agent with no one to ask stops here |
+| `test-command` | the branch's test command differs from the main line's (in `.exloom.yml`, or its exloom 6 file), nobody has confirmed it, and it was not answered with the spec approval | one click, at the end with the other decisions: pin it, or not. The question must show the exact command; any other wording is refused before it is asked |
+| `spec-approval` | a new feature's spec has no approval from a person | a synopsis, then one click: Approve, or Change it. A headless run stands in for it, on the record |
 | `plan` | a multi-task change needs one | the run's `planner` follows `exloom:planning-for-handoff`; a hook records the plan's path |
 | `build` | tasks remain | the run's `builder`, one task and one commit at a time; a hook marks the task done for that plan, so a replaced plan starts from its first task. The tests the task changed then run, and a failure goes back to the builder |
 | `tests` | the pinned test command has not passed on this code | a hook runs `scripts/record-tests.sh`; on a failure the builder fixes the cause, three times at most |
-| `smoke` | the person did not skip the smoke test, and it has not run on this code | `/smoke-test`, once the tests pass and before the review. It is recommended only when a screen changes, and skipped when only tests or docs changed. A failure is fixed and committed, and the review then covers that commit; three tries at most, after which it is reported, not a stop |
-| `review` | a required reviewer has not covered this code | the run dispatches every required reviewer at once, the others alongside L1; they are asked again when a later commit changes risky code. Past 2000 changed lines L1 reads the branch in parts, in parallel, and its review counts only when every part has a verdict. Each returns its verdict and a hook records it. A proof that is owed runs at the same time |
+| `smoke` | the person did not skip the smoke test, and it has not run on this code | `/smoke-test`, once the build is done and before the review. It is recommended only when a screen changes, and skipped when only tests or docs changed. A failure is fixed and committed, and the review then covers that commit; three tries at most, after which it is reported, not a stop |
+| `review` | a required reviewer has not covered this code | the run dispatches every required reviewer at once, the others alongside L1; they are asked again when a later commit changes risky code. Past 2000 changed lines L1 reads the branch in parts, in parallel, and its review counts only when every part has a verdict. Each returns its verdict and a hook records it |
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim; the tests the fix touched run, then the same reviewer in verify mode, before the full suite |
 | `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket. A HIGH pre-existing finding of the security auditor is asked of the person here too |
 | `proof` | a risky change, or one where the person answered `Prove it`, has no proof run on this code | `scripts/prove-change-is-tested.sh` |

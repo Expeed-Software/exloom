@@ -9,7 +9,7 @@ The review is run by the `exloom:run` script, which `/exloom` starts. It dispatc
 
 ## 1. Who reviews
 
-`exloom_required_reviewers HEAD` prints the list; `exloom_risk HEAD` says why. It is derived from the diff and cannot be lowered.
+`exloom_required_reviewers HEAD` prints the list; `exloom_risk HEAD` says why. It is derived from the diff and the request, and cannot be lowered.
 
 | Change | Reviewers |
 |---|---|

@@ -967,7 +967,7 @@ exloom_review_plan() {   # <checklist> <tip>
 }
 _exloom_proof_owed() { [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* || "$(_exloom_person_choice "$1" prove "$2" 0)" == "Prove it" ]]; }   # <checklist> <tip>
 _exloom_g3() {   # <checklist> <tip>
-  local line sha res p how="" accepted=0 ask=0
+  local line sha res p how="" accepted=0 ask=0 left=""
   if exloom_test_command_unconfirmed "$1" "$2" 0; then
     _exloom_headless_record "$1" "$2" test-command "$(exloom_test_command_id "$2")" || ask=1   # asked once the rest is done
     accepted=1
@@ -982,7 +982,9 @@ _exloom_g3() {   # <checklist> <tip>
     how="the pinned test command passed at ${sha:0:12}"
     for p in $(printf '%s' "$line" | sed -n 's/.*"left":"\([^"]*\)".*/\1/p'); do   # path:fingerprint of each untracked file the run had; a person's click on that content leaves it out
       _exloom_person_log "$1" "$2" 0 | grep -qF "\"key\":\"leave-out\",\"answer\":\"leave\",\"path\":\"${p%%:*}\",\"print\":\"${p#*:}\"" && continue
-      printf 'not met\t%s with %s there, which is not in git and no person has left out\t%s\n' "$how" "${p%%:*}" "$([[ "$(exloom_path_print "${p%%:*}" 2>/dev/null)" == "${p#*:}" ]] && echo leftover || echo tests)"; return 1
+      [[ "$(exloom_path_print "${p%%:*}" 2>/dev/null)" == "${p#*:}" ]] || { printf 'not met\t%s with %s there, which is not in git\ttests\n' "$how" "${p%%:*}"; return 1; }
+      _exloom_headless_record "$1" "$2" leftover "$p" && { accepted=1; continue; }
+      [[ -n "$left" ]] || left="${p%%:*}"   # asked once the proof is done
     done
   fi
   if _exloom_proof_owed "$1" "$2"; then
@@ -997,6 +999,7 @@ _exloom_g3() {   # <checklist> <tip>
          how="${how}; a person accepted that no test is proved to catch the change"; fi ;;
     esac
   fi
+  [[ -z "$left" ]] || { printf 'not met\t%s with %s there, which is not in git and no person has left out\tleftover\n' "$how" "$left"; return 1; }
   [[ $ask -eq 0 ]] || { printf 'not met\tno person confirmed the test command pinned on this branch\ttest-command\n'; return 1; }
   if [[ $accepted -eq 1 ]]; then printf 'accepted\t%s\t\n' "$how"; else printf 'met\t%s\t\n' "$how"; fi
 }
@@ -1106,7 +1109,7 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
        ${spec:+":(exclude)$spec"} ${plan:+":(exclude)$plan"} 2>/dev/null)" ]] && { _EXLOOM_STEP=build; return 0; }
   [[ -n "$g" ]] || g="$(exloom_guarantees "$cl" "$tip")"
   _EXLOOM_G_VAL="$g"; _EXLOOM_G_KEY="$cl|$tip"
-  if ! printf '%s\n' "$g" | grep -q $'^G3\tnot met\t.*\ttests$' && exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then _EXLOOM_STEP=smoke; return 0; fi
+  if exloom_smoke_wanted "$cl" "$tip" && ! _exloom_smoke_done "$cl" "$tip"; then _EXLOOM_STEP=smoke; return 0; fi
   printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { _EXLOOM_STEP=push; return 0; }
   step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4=="tests"{print $4; exit}')"
   [[ "$step" == tests ]] && r="$(printf '%s\n' "$g" | awk -F'\t' '$1=="G2" && $2=="not met" && $4 ~ /^(review|fix)$/{print $4}')" \

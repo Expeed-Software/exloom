@@ -1,6 +1,6 @@
 ---
 name: smoke-test
-description: Used by /exloom's run once the tests pass, before the review, when the person chose the smoke test; do not start it directly. Boot the system, perform the user action, record what was observed. Nothing is committed for it.
+description: Used by /exloom's run once the build is done, before the review, when the person chose the smoke test; do not start it directly. Boot the system, perform the user action, record what was observed. Nothing is committed for it.
 ---
 
 # /smoke-test

@@ -92,7 +92,7 @@ Three guarantees, and nothing else:
 
 | | Guarantee | Met by | A person may accept instead |
 |---|---|---|---|
-| G1 | A person approved the spec | their click on the approval question, for the spec as it is now | no. A quick fix, a bug fix and a change to existing code need none |
+| G1 | A person approved the spec | their click on the approval question, for the spec as it is now | no, except by a headless run, shown as accepted. A quick fix, a bug fix and a change to existing code need none |
 | G2 | The final code was reviewed | each required reviewer's own recorded APPROVED; L1's must cover the pushed code | yes, one click per open finding |
 | G3 | The tests pass | the pinned test command, run by `record-tests.sh` on the committed code, exit 0 | only "no test is proved to catch the change", by click |
 
@@ -107,7 +107,7 @@ The report in `.claude/reviews/<branch>.md` prints each as **met**, **accepted**
 - **A finding stays open** until a verify pass marks it addressed or a person accepts it. A fresh review that does not mention it does not close it, and neither does a second run at the same commit.
 - **Leftover files are a person's call.** Well-known generated folders (`node_modules`, `.venv`, `*.egg-info`, build output and the like) are ignored. For any other untracked path the builder calls generated, the run carries on without committing it and exloom asks a person at the end, records the click, and lists the path in the checklist under **Left out of git**. The project's `.gitignore` is never touched.
 - **Records only grow.** They are mirrored outside the working tree; one deleted or cut back blocks the push.
-- **Tests run on a clean commit.** `record-tests.sh` refuses uncommitted work, so the result belongs to the code that is pushed. A failed run is tried once more; when the second run passes, the record, the report and the branch summary say the tests passed on a second run after a failure. A test command changed on the branch needs the person's yes again, and it is asked before the run starts. The same command moved from the exloom 6 file into `.exloom.yml` is not a change and asks nothing.
+- **Tests run on a clean commit.** `record-tests.sh` refuses uncommitted work, so the result belongs to the code that is pushed. A failed run is tried once more; when the second run passes, the record, the report and the branch summary say the tests passed on a second run after a failure. A test command changed on the branch needs the person's yes again: with the spec approval, or else at the end with the other decisions. The same command moved from the exloom 6 file into `.exloom.yml` is not a change and asks nothing.
 
 ### Risk decides who reviews
 
@@ -119,7 +119,7 @@ Derived from the diff, never declared, never lowered:
 | risky: changes an HTTP route or API endpoint; the task guards against a harmful outcome | L1 + adversarial |
 | risky security: a dependency manifest or a deserialization entry point; data migration; changes exloom's own settings; changes how git shows files; the task is about auth, secrets, permissions or crypto; the changed code touches auth, secrets or crypto | L1 + adversarial + security |
 
-Tests and documents alone are normal. A route is read from the changed lines, never from a folder name or the number of files: Spring, Micronaut and JAX-RS mappings, ASP.NET attributes and minimal-API maps, Express-style and Go router calls with a path, Flask and FastAPI decorators, Django URL entries, Rails route entries, and paths in an OpenAPI file. A route written through a project's own wrapper is not recognised. "The task guards against a harmful outcome" means the spec has a requirement of the form IF … THEN.
+Tests and documents alone are normal. A route is read from the changed lines, never from a folder name or the number of files: Spring, Micronaut and JAX-RS mappings, ASP.NET attributes and minimal-API maps, Express-style and Go router calls with a path, Flask and FastAPI decorators, Django URL entries, Rails route entries, and paths in an OpenAPI file. A route written through a project's own wrapper is not recognised. A migration is recognised by its folder: `migrations`, `liquibase`, `flyway` or `changesets`. "The task guards against a harmful outcome" means the spec has a requirement of the form IF … THEN.
 
 **L1 must cover the code you push.** The adversarial and security reviewers run alongside L1, must have approved on the branch, and are asked again when a later commit changes risky code.
 
@@ -196,7 +196,7 @@ Where the proof is owed, anything but `PROVED`, `TESTS_ONLY` or `NOT_TESTABLE` n
 
 Emergency bypass: `EXLOOM_REVIEW_SKIP=1` in your Claude Code session env. Those two hooks honour it unconditionally, and it records itself in `.claude/reviews/<branch>.bypass.json` — commit that with the change so the bypass is findable afterwards.
 
-Runs with no one present: a run you start with nobody to ask (`claude -p`, the SDK, CI) is headless; that is your choice, per run, and nothing in the repository turns it on. It asks nothing: it answers the start questions from the request, and stands in for the spec approval, a changed test command, findings still open after the fix rounds and an unproved change. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl`, and the report and the pull request show it as accepted by a headless run, not a person. The session waits for its job and ends with one line a caller can read: `exloom: ready, <branch>` or `exloom: needs a decision, <step>, <branch>`. A wrapper of your own that starts a job and ends its turn must set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, or Claude Code stops background work 10 minutes after the last turn.
+Runs with no one present: a run you start with nobody to ask (`claude -p`, the SDK, CI) is headless; that is your choice, per run, and nothing in the repository turns it on. It asks nothing: it answers the start questions from the request, and stands in for the spec approval, a changed test command, a file left out of git, findings still open after the fix rounds (a serious security finding in code from before the branch included) and an unproved change. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl`, and the report and the pull request show it as accepted by a headless run, not a person. The session waits for its job and ends with one line a caller can read: `exloom: ready, <branch>` or `exloom: needs a decision, <step>, <branch>`. A wrapper of your own that starts a job and ends its turn must set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, or Claude Code stops background work 10 minutes after the last turn.
 
 ## Try it in two minutes
 

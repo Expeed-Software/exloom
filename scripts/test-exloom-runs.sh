@@ -1083,6 +1083,8 @@ ok "...but the review is not held up" "$(next)" "review"
 verdict l1-reviewer APPROVED
 ok "with the work done, the step is a person's" "$(next)" "leftover"
 ok "...and the run ends there for them" "$(grep -c "'test-command', 'leftover', 'accept'" "$X/workflows/run.js")" "1"
+ok "a run with nobody to ask leaves it out itself, on the record" "$(export CLAUDE_CODE_ENTRYPOINT=sdk-t; next >/dev/null; grep -c '"what":"leftover","fingerprint":"out:' $V/headless.jsonl)" "1"
+sed -i '/"what":"leftover"/d' $V/headless.jsonl
 ok "no job starts while a person has not decided" "$(exloom_job_start $B >/dev/null 2>&1; echo $?)" "1"
 ask "Leave out out of git, on branch $B?" "No"
 ok "a No records nothing" "$(grep -c '"key":"leave-out"' $V/person-input.jsonl)" "0"
@@ -1129,7 +1131,7 @@ ok "a request still undone at the end gets one more build before the run stops" 
 ok "the proof and a fix's tests hand on the next step, so no agent starts only to ask it" "$(grep -c "ahead = ((await prove()) || {}).next" "$X/workflows/run.js")$(grep -c "ahead = c && c.passed && c.next" "$X/workflows/run.js")" "12"
 ok "the bug-fix skill and the run put the root cause in the same place, which the builder can write" "$(grep -c "root cause\*\* in the fix's commit message" "$X/skills/fixing-bugs/SKILL.md")$(grep -c 'Put the root-cause line in the commit message' "$X/workflows/run.js")" "11"
 ok "the full suite runs once, after the review, never alongside it" "$(awk "/n.step === 'review'/{r=1} r && /tests\\(\\)/{c++} r && /^    continue/{r=0} END{print c+0}" "$X/workflows/run.js")" "0"
-ok "a finding the fixer hands back reaches the person once the rest of the work is done" "$(grep -c "fx.status === 'needs-decision') return decide(" "$X/workflows/run.js")$(grep -c 'if (n.suite) await tests()' "$X/workflows/run.js")" "11"
+ok "a finding the fixer cannot fix uses up the rounds, so the person decides only at the end" "$(grep -c "review(n, { agent: a, mode: 'verify', from: n.head })" "$X/workflows/run.js")$(grep -c "return decide(" "$X/workflows/run.js")" "10"
 ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^try { result = await main() } catch' "$X/workflows/run.js")" "11"
 ok "the skill waits only when nobody is there, and ends with a line a caller can read" "$(grep -c 'exloom_job_wait "<F>".*exloom: needs a decision' "$X/skills/exloom/SKILL.md")$(grep -c 'with a person there, end your turn' "$X/skills/exloom/SKILL.md")" "11"
 
