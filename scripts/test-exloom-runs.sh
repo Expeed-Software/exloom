@@ -619,12 +619,12 @@ ok "F-001/R-4/AC-2 with python alone the answer is accepted" "$(PATH="$REG/onlyp
 ok "F-001/R-4/AC-3 an answer that is not JSON is refused" "$(eval "$(sed -n '/^_js()/p; /^_deny()/p; /^_fill()/,/exit 0; }$/p' "$X/hooks/run-step.sh")"; for a in '{"a":' '{} {}' $'{"a":"x\ry"}'; do (_fill "$a"); done | grep -c '"permissionDecision":"deny"')" "3"
 ok "...and one with a curly quote is accepted" "$(eval "$(sed -n '/^_js()/p; /^_deny()/p; /^_fill()/,/exit 0; }$/p' "$X/hooks/run-step.sh")"; _fill $'{"a":"\xe2\x80\x9d"}' | grep -c '"permissionDecision":"allow"')" "1"
 ok "...and a carriage return inside a line never reaches the answer" "$(eval "$(sed -n '/^_js()/p' "$X/hooks/run-step.sh")"; _js $'10%\r90%\r\ndone')" '10%90%\ndone'
-ok "...and no proof for a normal change" "$(step exloom:step-next '{"step":"pending"}' | f proof)" "false"
+ok "...and no proof is owed for a normal change" "$(_exloom_proof_owed "$CL" HEAD && echo owed || echo none)" "none"
 choose prove "Prove it"
-ok "F-001/R-1/AC-3 ...unless the person answered Prove it" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f proof)" "review true"
+ok "F-001/R-1/AC-3 ...unless the person answered Prove it, and it runs after the review" "$(step exloom:step-next '{"step":"pending"}' | f step) $(_exloom_proof_owed "$CL" "$(exloom_review_tip)" && echo owed)" "review owed"
 choose prove "Skip it"
 code src/routes/users.js 'requireAuth(req)'
-ok "a risky change starts its proof alongside the review" "$(step exloom:step-next '{"step":"pending"}' | f step) $(step exloom:step-next '{"step":"pending"}' | f proof)" "review true"
+ok "a risky change owes its proof, which runs once after the review" "$(step exloom:step-next '{"step":"pending"}' | f step) $(_exloom_proof_owed "$CL" "$(exloom_review_tip)" && echo owed)" "review owed"
 git reset -q --hard HEAD~1
 ok "the tests step runs the pinned command itself and reports that it passed" "$(step exloom:step-tests '{"passed":false}' | f passed)" "true"
 ok "...and the run is recorded against this commit" "$(grep -c "\"head\":\"$(git rev-parse HEAD)\"" $V/tests.json)" "1"
@@ -728,7 +728,7 @@ FR=$(git rev-parse HEAD); code src/a.txt fixed
 ok "after a fix the reviewer checks it before the full suite runs again" "$(next) $(step exloom:step-next '{"step":"pending"}' | f suite)" "review true"
 verdict l1-reviewer APPROVED "$(printf 'HIGH\tADDRESSED\tsrc/a.txt:1\tbroken\n')" --mode verify --from "$FR"
 ok "...and the full suite runs once the fix is approved" "$(next)" "tests"
-ok "the run tests what a fix touched, and nothing waits for the proof" "$(grep -c "taskTests(n, 'fix')" "$X/workflows/run.js")$(grep -c 'proving = prove().finally' "$X/workflows/run.js")" "11"
+ok "the run tests what a fix touched, and never proves alongside a review" "$(grep -c "taskTests(n, 'fix')" "$X/workflows/run.js")$(grep -c 'proving' "$X/workflows/run.js")" "10"
 
 repo wt1; choose work-type "Bug fix"
 ok "F-001/R-12/AC-1 the step says the work is a bug fix" "$(step exloom:step-next '{"step":"pending"}' | f work_type)" "bug fix"
