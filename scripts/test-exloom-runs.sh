@@ -443,7 +443,9 @@ ok "a finding still open after the fix rounds does not stop the run" "$(next)|$(
 commit rec; exloom_render_report $B >/dev/null 2>&1
 ok "the report says a headless run stood in, not a person" "$(grep -c '^- spec: headless stand-in (a run started with nobody to ask) at [^ ]*, not a person$' "$CL")" "1"
 unset CLAUDE_CODE_ENTRYPOINT
-ok "a person's session afterwards still needs the click" "$(g G1)" "not met"
+ok "a person pushing afterwards finds the stand-in on the record" "$(g G1)|$(gate)" "accepted|0"
+printf '\nR-2 · event: WHEN z THE SYSTEM SHALL w\n' >> docs/F-003-z.md; commit "spec changed"
+ok "...but a person's session never writes one" "$(g G1)|$(grep -c '"what":"spec"' "$V/headless.jsonl")" "not met|1"
 
 section "what the authoring session cannot give itself"
 pv() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}%s}' "$1" "${2:+,\"agent_type\":\"$2\"}" | bash "$X/hooks/protect-verdicts.sh" >/dev/null 2>&1; echo $?; }

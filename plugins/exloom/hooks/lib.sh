@@ -582,12 +582,14 @@ exloom_set_up() { git cat-file -e "HEAD:$EXLOOM_POLICY_FILE" 2>/dev/null; }   # 
 exloom_no_person() { case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) return 0 ;; esac; return 1; }   # a headless or SDK run
 exloom_unattended() { exloom_no_person; }
 
-_exloom_headless_ok() { exloom_no_person && _EXLOOM_HEADLESS_BY="a run started with nobody to ask"; }   # the person who starts the run chooses it
+_EXLOOM_HEADLESS_BY="a run started with nobody to ask"
+_exloom_headless_ok() { exloom_no_person; }   # the person who starts the run chooses it
 
-_exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>
+_exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>, whoever reads it; only a headless run writes one
   local v line id; v="$(exloom_verdict_dir "$1")"; id="$(exloom_branch_identity "$2")"
   line="{\"check\":\"headless-approval\",\"what\":\"$3\",\"fingerprint\":\"$4\""
   MSYS_NO_PATHCONV=1 git show "$2:$v/headless.jsonl" 2>/dev/null | grep -F "$line" | grep -qF "\"branch\":\"$id\"" && return 0
+  _exloom_headless_ok || return 1
   mkdir -p "$v" 2>/dev/null; grep -F "$line" "$v/headless.jsonl" 2>/dev/null | grep -qF "\"branch\":\"$id\"" \
     || printf '%s,"by":"%s","branch":"%s","at":"%s"}\n' "$line" "$_EXLOOM_HEADLESS_BY" "$id" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$v/headless.jsonl"
   return 1
@@ -881,7 +883,7 @@ _exloom_g1() {   # <checklist> <tip> <checklist content>
   [[ -n "$spec" && "$spec" != none ]] || { printf 'not met\tthe checklist names no spec\tspec\n'; return 1; }
   _exloom_person_spoke_after "$1" "$2" 0 "$spec" && { printf 'met\ta person approved %s\t\n' "$spec"; return 0; }
   fp="$(_exloom_show "$2" "$spec" | exloom_spec_fingerprint)"
-  if [[ -n "$fp" ]] && _exloom_headless_ok && _exloom_headless_record "$1" "$2" spec "$fp"; then
+  if [[ -n "$fp" ]] && _exloom_headless_record "$1" "$2" spec "$fp"; then
     printf 'accepted\theadless stand-in for %s (%s), not a person\t\n' "$spec" "$_EXLOOM_HEADLESS_BY"; return 0
   fi
   printf 'not met\tno person approved %s as it is now\tspec-approval\n' "$spec"; return 1
@@ -921,7 +923,7 @@ _exloom_g2() {   # <checklist> <tip>
     rounds="$(exloom_round_count "$1" "$2")"
     if [[ "$ans" == fix && ! "$aat" < "$at" ]] || [[ "$rounds" -le 3 ]]; then step="${step:-fix}"; else ask=accept; fi
   done
-  if [[ -n "$why" && -z "$step" && "$ask" == accept ]] && _exloom_headless_ok \
+  if [[ -n "$why" && -z "$step" && "$ask" == accept ]] \
      && _exloom_headless_record "$1" "$2" findings "$(exloom_open_findings "$1" "$2" | cut -f2 | sort | git hash-object --stdin)"; then
     printf 'accepted\theadless stand-in for %s (%s), not a person\t\n' "the open findings" "$_EXLOOM_HEADLESS_BY"; return 0
   fi
@@ -967,7 +969,7 @@ _exloom_proof_owed() { [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* || "$(_exl
 _exloom_g3() {   # <checklist> <tip>
   local line sha res p how="" accepted=0 ask=0
   if exloom_test_command_unconfirmed "$1" "$2" 0; then
-    _exloom_headless_ok && _exloom_headless_record "$1" "$2" test-command "$(exloom_test_command_id "$2")" || ask=1   # asked once the rest is done
+    _exloom_headless_record "$1" "$2" test-command "$(exloom_test_command_id "$2")" || ask=1   # asked once the rest is done
     accepted=1
   fi
   if [[ -z "$(exloom_test_command "$2")" ]]; then
@@ -990,7 +992,7 @@ _exloom_g3() {   # <checklist> <tip>
     case "$res" in
       PROVED|TESTS_ONLY|NOT_TESTABLE) ;;
       *) accepted=1
-         if _exloom_headless_ok && _exloom_headless_record "$1" "$2" unproved "$sha"; then printf 'accepted\theadless stand-in for %s (%s), not a person\t\n' "a test proved to catch the change" "$_EXLOOM_HEADLESS_BY"; return 0; else
+         if _exloom_headless_record "$1" "$2" unproved "$sha"; then printf 'accepted\theadless stand-in for %s (%s), not a person\t\n' "a test proved to catch the change" "$_EXLOOM_HEADLESS_BY"; return 0; else
          _exloom_person_log "$1" "$2" 0 | grep -F '"key":"unproved"' | grep -qF "\"answer\":\"$sha\"" || { printf 'not met\t%s, but no test is proved to catch this change (%s)\taccept-unproved\n' "$how" "$res"; return 1; }
          how="${how}; a person accepted that no test is proved to catch the change"; fi ;;
     esac
