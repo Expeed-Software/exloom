@@ -221,7 +221,7 @@ ok "Git Bash's exported HOSTNAME does not reach the tests" "$(HOSTNAME=x bash -c
 repo keep; choose quick-fix Yes; printf 'build/\n' > .gitignore; printf '[ -f stray ] && echo stray; [ -f build/y ] && echo built; mkdir -p build; touch stray build/y\n' > run-tests.sh; commit keep; tests
 code src/k.txt; tests
 ok "nothing a test run left behind, ignored or not, reaches the next" "$(grep -c '^stray\|^built' "$V/tests.out")" "0"
-ok "...and no checkout of a run is left over" "$(git worktree list | grep -vc "^$(pwd | sed 's/[][\\.*^$]/\\&/g') ")" "0"
+ok "...and no checkout of a run is left over" "$(git worktree list | grep -vc "^$(git rev-parse --show-toplevel | sed 's/[][\\.*^$]/\\&/g') ")" "0"
 repo mine; choose quick-fix Yes; printf 'exit 4\n' > run-tests.sh; commit "break the tests"
 ok "a failure the branch caused goes to the builder as it is" "$(tests; echo $?; grep -c '^exloom: ' "$V/tests.out")" "4
 0"
@@ -350,6 +350,11 @@ FastAPI	src/app.py	@router.get("/items/{id}")
 Django	src/urls.py	    path("users/", views.users),
 Rails	config/routes.rb	  get '/users', to: 'users#index'
 Rails resources	config/routes.rb	  resources :users
+Rails generator	config/routes.rb	  get 'welcome/index'
+Rails call	config/routes.rb	  resources(:users)
+Rails call options	config/routes.rb	  get('/x', to: 'a#b')
+Rails controller	config/routes.rb	  post 'orders', controller: 'x', action: 'y'
+chi middleware	src/main.go	  r.With(mw).Get("/ping", h)
 OpenAPI yaml	api/openapi.yaml	  /users/{id}:
 OpenAPI json	api/openapi.json	    "/users": {
 ROUTES
@@ -359,6 +364,10 @@ sed -i 's#/users#/people#' src/users.js; commit renamed
 ok "F-001/R-6/AC-1 changing one is risky" "$(exloom_risk HEAD "$(git rev-parse HEAD~1)")" "risky"
 printf 'x\n' > src/users.js; commit removed
 ok "F-001/R-6/AC-1 so is removing one" "$(exloom_risk HEAD "$(git rev-parse HEAD~1)")" "risky"
+ok "F-001/R-18/AC-1 Express, the path on the next line" "$(doc src/users.js $'router.post(\n  \'/users\',\n  add)')" "risky"
+sed -i 's#/users#/people#' src/users.js; commit moved
+ok "F-001/R-6/AC-1 changing only that path is risky" "$(exloom_risk HEAD "$(git rev-parse HEAD~1)")" "risky"
+ok "F-001/R-18/AC-1 Django, the path on the next line" "$(doc src/urls.py $'path(\n    "users/",\n    views.users),')" "risky"
 ok "F-001/R-6/AC-2 a folder named api or routes is not a route" "$(doc src/api/routes/limits.java 'int max = 5;')" "normal"
 git checkout -q -B d/many main; for i in 1 2 3 4 5 6; do printf 'int x%s;\n' $i > src/F$i.java; done; commit many
 ok "F-001/R-6/AC-3 nor are six files" "$(exloom_risk HEAD)" "normal"

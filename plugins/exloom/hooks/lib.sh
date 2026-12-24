@@ -713,10 +713,10 @@ _exloom_needs_spec() {   # <checklist> <tip>
 _EXLOOM_SEC_RE='(^|[^a-z])auth([^a-z]|$|entic|oriz|z|n)|oauth|tenant|secret|crypto|jwt|api[-_]?key|(^|[^a-z])(security|password|credential|encrypt|cipher|permission|lockout|brute)|(^|[^a-z])(log[-_ ]?ins?|sign[-_ ]?(in|on)s?|rbac|acl|sso|saml|oidc|iam)([^a-z]|$)'
 _EXLOOM_ROUTE_RE="^[+-](.*[^A-Za-z0-9_])?(@(Get|Post|Put|Patch|Delete|Request)Mapping([^A-Za-z0-9_]|\$)|@(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)([^A-Za-z0-9_]|\$)|@(Get|Post|Put|Patch|Delete|Head|Options|Trace)[[:space:]]*(\\(|\$)|@(Path|Controller)\\([^)]*[\"'\`/]"
 _EXLOOM_ROUTE_RE+="|\\[([^]]*,[[:space:]]*)?(Http(Get|Post|Put|Patch|Delete|Head|Options)([^A-Za-z0-9_]|\$)|Route\\()|[A-Za-z0-9_]*\\.Map(Get|Post|Put|Patch|Delete|Methods|Group|ControllerRoute)\\("
-_EXLOOM_ROUTE_RE+="|([A-Za-z0-9_]*([Aa]pp|[Rr]outer|[Rr]outes?|[Ss]erver|[Mm]ux|fastify)|r|e|g|v[0-9]+)\\.(get|post|put|patch|delete|all|use|head|options|route|Get|Post|Put|Patch|Delete|Head|Options|Route|Mount)\\([[:space:]]*[\"'\`]/"
+_EXLOOM_ROUTE_RE+="|([A-Za-z0-9_]*([Aa]pp|[Rr]outer|[Rr]outes?|[Ss]erver|[Mm]ux|fastify)|r|e|g|v[0-9]+|[A-Za-z0-9_]*\\.With\\(.*\\))\\.(get|post|put|patch|delete|all|use|head|options|route|Get|Post|Put|Patch|Delete|Head|Options|Route|Mount)\\([[:space:]]*[\"'\`]/"
 _EXLOOM_ROUTE_RE+="|[A-Za-z0-9_]*\\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Handle|HandleFunc)\\([[:space:]]*[\"\`]([A-Z]+ )?/|@[A-Za-z_][A-Za-z0-9_.]*\\.(route|get|post|put|patch|delete|head|options|api_route|websocket)\\()"
 _EXLOOM_ROUTE_RE+="|^[+-]([^#]*[[,])?[[:space:]]*(path|re_path|url)\\([[:space:]]*r?[\"'][^\"']*[\"'][[:space:]]*,"
-_EXLOOM_ROUTE_RE+="|^[+-][[:space:]]*((get|post|put|patch|delete|match)[[:space:]]+[\"':][^,=]*(=>|,[[:space:]]*:?(to|on|via)[: ])|(resources?|namespace)[[:space:]]+:[a-z]|root[[:space:]]+(to:|[\"'][a-z_/]+#))"
+_EXLOOM_ROUTE_RE+="|^[+-][[:space:]]*((get|post|put|patch|delete|match)([[:space:]]+|\\()[\"':][^,=]*(=>|,[[:space:]]*:?(to|on|via|controller|action)[: ])|(get|post|put|patch|delete)[[:space:]]+[\"'][a-z0-9_/:]+[\"'][[:space:]]*(\$|#|do)|(resources?|namespace)([[:space:]]+|\\():[a-z]|root[[:space:]]+(to:|[\"'][a-z_/]+#))"
 _EXLOOM_ROUTE_RE+="|^[+-][[:space:]]*[\"']?/[^\"'[:space:]]*[\"']?:[[:space:]]*\\{?[[:space:]]*\$"
 # Prints "normal", "risky" or "risky security"; every reason, joined by "; ", in _EXLOOM_RISK_REASONS. 1 = no base found.
 _exloom_settings_changed() {   # <base> <tip>: an option differs; a first test command is not a change
@@ -765,7 +765,7 @@ _exloom_code_files() {   # <base> <tip> <changed files>: those that are neither 
       | while IFS= read -r f; do _exloom_named_test "$f" || printf '%s\n' "$f"; done; } | grep .
 }
 exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alone are normal; else the changed code, raised by the task. Routes are matched before the case is folded, which annotation names need
-  local tip="$1" base files code cl spec t level=normal why="" key
+  local tip="$1" base files code cl spec t j level=normal why="" key
   base="${2:-$(exloom_fork_point "$tip" 2>/dev/null)}"; [[ -n "$base" ]] || return 1
   key="$(git rev-parse -q --verify "$tip^{commit}" 2>/dev/null)|$base"   # a primed answer for the same commits is reused
   [[ "${_EXLOOM_RISK_KEY:-}" == "$key" ]] && { _EXLOOM_RISK_REASONS="$_EXLOOM_RISK_WHY"; printf '%s' "$_EXLOOM_RISK_VAL"; return 0; }
@@ -789,7 +789,10 @@ exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alon
     esac
   done
   t="$(printf '%s\n' "$code" | while IFS= read -r f; do git diff --text --no-ext-diff --no-textconv -U0 "$base" "$tip" -- "$f" 2>/dev/null; done | LC_ALL=C tr -d '\000\r' | LC_ALL=C awk '/^diff --git /{h=0} /^@@/{h=1} h && /^(@@|[+-])/')"
-  printf '%s\n' "$t" | LC_ALL=C grep -Eq "$_EXLOOM_ROUTE_RE" && _risky "changes an HTTP route or API endpoint"
+  j="$(printf '%s\n' "$code" | while IFS= read -r f; do git diff --text --no-ext-diff --no-textconv -U1 "$base" "$tip" -- "$f" 2>/dev/null; done | LC_ALL=C tr -d '\000\r' | LC_ALL=C awk '
+    function side(i, m) { if (o[i] != "" && (c[i] || s == m)) print m o[i] y; o[i] = ""; if (x ~ /\([ \t]*$/) { o[i] = x; sub(/[ \t]+$/, "", o[i]); c[i] = (s == m) } }
+    /^diff --git /{h=0} /^@@/{h=1; o[1]=o[2]=""; next} h && /^[ +-]/ { s=substr($0,1,1); x=substr($0,2); y=x; sub(/^[ \t]+/, "", y); if (s != "+") side(1, "-"); if (s != "-") side(2, "+") }')"
+  printf '%s\n' "$t" "$j" | LC_ALL=C grep -Eq "$_EXLOOM_ROUTE_RE" && _risky "changes an HTTP route or API endpoint"
   printf '%s\n' "$t" | LC_ALL=C sed -e 's/\([a-z0-9]\)\([A-Z]\)/\1_\2/g' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C grep -Eq "$_EXLOOM_SEC_RE" && _sec "the changed code touches auth, secrets or crypto"
   _EXLOOM_RISK_REASONS="$why"; _EXLOOM_RISK_KEY="$key"; _EXLOOM_RISK_WHY="$why"; _EXLOOM_RISK_VAL="$level"
   printf '%s' "$level"

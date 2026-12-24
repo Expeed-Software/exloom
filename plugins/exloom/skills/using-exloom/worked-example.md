@@ -12,11 +12,13 @@ You are on `dev`. You run `/exloom`. Everything below is what it does, in the or
 
 ## `init`, `commit`
 
-`/review-init` writes and commits `.claude/reviews/fix/1042-negative-discount.md`. Then the start questions, three of them here:
+`/review-init` writes and commits `.claude/reviews/fix/1042-negative-discount.md`. Then the start questions, five of them here:
 
 > Is this a quick fix, on branch fix/1042-negative-discount? — **No (Recommended)**
 > What kind of work is branch fix/1042-negative-discount? — **New feature**
 > Review after each task, or once at the end, on branch fix/1042-negative-discount? — **Once at the end (Recommended)**
+> Run the app once before review, on branch fix/1042-negative-discount? — **Run it**
+> Build in its own folder, for branch fix/1042-negative-discount? — **Its own folder (Recommended)**
 
 You click. It changes the API's behaviour, so not a quick fix; had you picked `Bug fix`, the spec and the plan would be skipped and `exloom:fixing-bugs` would run instead.
 
