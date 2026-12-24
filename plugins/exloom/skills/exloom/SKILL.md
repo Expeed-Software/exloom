@@ -11,7 +11,7 @@ Load the library:
 
 ```bash
 XL_ROOT='${CLAUDE_PLUGIN_ROOT}';XL_FILE="$XL_ROOT/hooks/lib.sh";[[ $XL_ROOT =~ ^(/|[A-Za-z]:/) && -f $XL_FILE ]]||{ echo "exloom: $XL_FILE missing; reinstall exloom or update Claude Code">&2;exit 1;};. "$XL_FILE"
-B="$(git rev-parse --abbrev-ref HEAD)"; CL=".claude/reviews/$B.md"
+B="$(git rev-parse --abbrev-ref HEAD)"; CL=".claude/reviews/$B.md"; exloom_no_person && echo "exloom: nobody to ask; see Nobody to ask"
 ```
 
 If `exloom_hooks_are_crlf`, stop: tell the user to run `claude plugin update exloom@exloom`, never to change their git config.
