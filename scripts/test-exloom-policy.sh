@@ -42,9 +42,9 @@ echo "== the file holds two options =="
 polrepo "version: 2
 test_command: 'npm test'
 headless_approval: true"
-ok "both options load" "$(exloom_policy_load && echo ok)" "ok"
+ok "the file loads" "$(exloom_policy_load && echo ok)" "ok"
 ok "the test command is read" "$(exloom_test_command HEAD)" "npm test"
-ok "headless_approval is read" "$(exloom_opt headless_approval HEAD)" "true"
+ok "a headless switch in the repository is ignored: the person starting a run chooses it" "$(exloom_opt_all HEAD | cut -f1 | tr '\n' ' ')" "test_command version "
 
 polrepo "version: 2
 test_command: 'node --test && echo ''it''''s'' # x'"
@@ -65,16 +65,13 @@ risk:
       - \"**/identity/**\"
 headless_approval: false"
 ok "the file still loads" "$(exloom_policy_load && echo ok)" "ok"
-ok "...and only the two options come out of it" "$(exloom_opt_all HEAD | cut -f1 | tr '\n' ' ')" "headless_approval test_command version "
+ok "...and only the two options come out of it" "$(exloom_opt_all HEAD | cut -f1 | tr '\n' ' ')" "test_command version "
 
 echo "== anything else is an error, never a silently ignored line =="
 
 polrepo "version: 2
 test_comand: 'npm test'"
 ok "an unknown key is named, with the nearest key" "$(err_of)" "unknown configuration key \`test_comand\` — did you mean \`test_command\`?"
-polrepo "version: 2
-headless_approval: yes"
-ok "a switch is true or false" "$(err_of)" "\`headless_approval\` is \`true\` or \`false\`, found \`yes\`"
 polrepo "version: 2
 test_command: npm test"
 ok "a command is in single quotes" "$(err_of | grep -c 'single quotes')" "1"
@@ -103,13 +100,13 @@ mkdir -p sub/deep; REL="$(python3 -I -c 'import os,sys; print(os.path.relpath(sy
 ok "it runs by a relative path from a subfolder" "$(cd sub/deep && bash "$REL" set test_command 'npm test' >/dev/null 2>&1; echo $?)$(exloom_test_command disk)" "0npm test"
 rmdir sub/deep sub
 ok "an uncommitted option is not an option" "$(exloom_test_command HEAD)" ""
-ok "a bad value is refused and the file is left alone" "$(bash "$CFG" set headless_approval maybe >/dev/null 2>&1; echo "$?$(exloom_opt headless_approval disk)")" "2false"
+ok "the headless switch cannot be set" "$(bash "$CFG" set headless_approval true >/dev/null 2>&1; echo $?)" "2"
 ok "a retired option cannot be set" "$(bash "$CFG" set mandatory true >/dev/null 2>&1; echo $?)" "2"
-ok "F-001/R-9/AC-2 show prints both options and no ignored key" "$(bash "$CFG" show | cut -f1 | tr '\n' ' ')" "test_command headless_approval "
+ok "F-001/R-9/AC-2 show prints the option and no ignored key" "$(bash "$CFG" show | cut -f1 | tr '\n' ' ')" "test_command "
 cp .exloom.yml "$REG/clean.yml"
 printf '\nrisk:\n  - api\n  - routes\nproof: off\nrisk:\n  - more\n' >> .exloom.yml
 ok "F-001/R-9/AC-1 each ignored key is named once" "$(bash "$CFG" show | sed -n 's/^ignored	//p' | tr '\n' ' ')" "risk proof "
-ok "F-001/R-9/AC-1 ...and the options are shown as before" "$(bash "$CFG" show | grep -v '^ignored' | cut -f1 | tr '\n' ' ')$(bash "$CFG" show | sed -n 's/^test_command	//p')" "test_command headless_approval npm test"
+ok "F-001/R-9/AC-1 ...and the options are shown as before" "$(bash "$CFG" show | grep -v '^ignored' | cut -f1 | tr '\n' ' ')$(bash "$CFG" show | sed -n 's/^test_command	//p')" "test_command npm test"
 cp "$REG/clean.yml" .exloom.yml
 ok "F-001/R-17/AC-2 this repository's own file holds no ignored key" "$(cd "$HERE/.." && bash "$CFG" show | grep -c '^ignored')" "0"
 

@@ -102,7 +102,7 @@ async function buildTask(n) {
 
 async function main() {
 let askedChecked = false, unconfirmed = ''
-let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = '', suiteFailed = null, proving = null
+let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = '', proving = null
 for (let i = 0; i < 120; i++) {
   const n = (!skipped.length && ahead) || await next(); ahead = null
   if (n && folder && n.folder !== folder) return stop('stuck', n, n.folder ? `this run was started for the folder ${folder} but its steps are read from ${n.folder}; run /exloom again` : RELOAD)
@@ -148,8 +148,8 @@ for (let i = 0; i < 120; i++) {
   }
   if (n.step === 'tests') {
     phase('Tests')
-    const t = suiteFailed && suiteFailed.head === n.head ? suiteFailed : await tests()
-    if (t && t.passed) { failedTests = 0; ahead = t !== suiteFailed && t.next; continue }
+    const t = await tests()
+    if (t && t.passed) { failedTests = 0; ahead = t.next; continue }
     if (++failedTests > 3 || (t && /fail at the base \S+ too/.test(t.output))) return stop('person', n, `the pinned tests fail and this branch did not fix them:\n${t ? t.output : ''}`)
     const b = await work(`The pinned test command failed on branch ${n.branch}. Its output ends:\n${t ? t.output : '(none)'}\n\nFind the cause, fix it and commit. If there are uncommitted changes, commit them first. Do not weaken or delete a test to make it pass.\nReturn task "".`,
       { agentType: 'exloom:builder', schema: BUILT, label: 'fix failing tests', phase: 'Tests' })
@@ -173,10 +173,8 @@ for (let i = 0; i < 120; i++) {
     if (!l1 && !rest.length) return stop('stuck', n, `a review is needed but no reviewer has anything to read: ${n.reason}`)
     const parts = l1 && l1.parts && l1.parts.length ? l1.parts.map((files, i) => ({ ...l1, files, part: `${i + 1}/${l1.parts.length}` })) : (l1 ? [l1] : [])
     if (!proving && (n.proof || /no proof run/.test(n.reason))) proving = prove().finally(() => { proving = null })
-    const suite = n.suite && n.reviewers.every(r => r.mode === 'full') ? tests().then(t => { suiteFailed = t && !t.passed ? { ...t, head: n.head } : null }) : null
     const all = await parallel([...parts, ...rest].map(r => () => review(n, r)))
     const l1v = all.slice(0, parts.length), miss = l1v.findIndex(v => !(v && v.recorded))
-    await suite
     if (l1 && miss >= 0) return stop('stuck', n, `no verdict was recorded for l1-reviewer${parts[miss].part ? `, part ${parts[miss].part}` : ''}: ${l1v[miss] ? l1v[miss].note || '' : 'it did not return one'}`)
     const lost = all.slice(parts.length).map((v, i) => v && v.recorded ? '' : rest[i].agent).filter(Boolean)
     if (lost.length) return stop('stuck', n, `no verdict was recorded for ${lost.join(', ')}`)

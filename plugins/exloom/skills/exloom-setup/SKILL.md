@@ -47,8 +47,6 @@ On Yes, run it once, non-interactively, in the background (`run_in_background`),
 
 ## 2. Approval without a person
 
-Only when the user asks for runs with no person present (CI, a script): `exloom_config set headless_approval true`. Such a run may then stand in for the spec approval, and the report says "accepted", not approved. It is read from the main line only, and never applies in a normal session.
-
 ## 3. Reference docs
 
 If the repository has migrations, an API or ORM models but no matching docs under `docs/db/`, `docs/api/` or `docs/data-model/`, ask once whether to create them from the code now; `exloom:maintaining-reference-docs` says how.

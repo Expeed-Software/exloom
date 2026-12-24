@@ -557,8 +557,18 @@ _exloom_person_log() {   # <checklist> <tip> <worktree 0|1>
     | tr -d '\r' | grep -F "\"branch\":\"$id\""
 }
 
-_exloom_person_choice() {   # <checklist> <work-type|quick-fix> <tip> <worktree 0|1>
-  _exloom_person_log "$1" "$3" "$4" | sed -n "s/.*\"check\":\"person-choice\",\"key\":\"$2\",\"answer\":\"\([^\"]*\)\".*/\1/p" | tail -1
+_exloom_person_choice() {   # <checklist> <work-type|quick-fix> <tip> <worktree 0|1>: a person's click, else a headless run's own choice
+  local a; a="$(_exloom_person_log "$1" "$3" "$4" | sed -n "s/.*\"check\":\"person-choice\",\"key\":\"$2\",\"answer\":\"\([^\"]*\)\".*/\1/p" | tail -1)"
+  [[ -n "$a" ]] || a="$({ if [[ "$4" == 1 ]]; then cat "$(exloom_verdict_dir "$1")/headless.jsonl"; else MSYS_NO_PATHCONV=1 git show "$3:$(exloom_verdict_dir "$1")/headless.jsonl"; fi; } 2>/dev/null \
+    | tr -d '\r' | grep -F "\"branch\":\"$(exloom_branch_identity "$3")\"" | sed -n "s/.*\"what\":\"choice:$2\",\"fingerprint\":\"\([^\"]*\)\".*/\1/p" | tail -1)"
+  printf '%s' "$a"
+}
+exloom_headless_choose() {   # <branch> <key> <answer>: a run with nobody to ask answers a start question itself, on the record
+  local cl=".claude/reviews/$1.md"
+  _exloom_headless_ok || { echo "exloom: a person is here to answer" >&2; return 2; }
+  case "$2|$3" in "work-type|New feature"|"work-type|Bug fix"|"work-type|Change to existing code"|quick-fix\|Yes|quick-fix\|No|prove\|"Prove it"|prove\|"Skip it"|smoke\|"Waive it") ;;
+    *) echo "exloom: no start question $2 with the answer $3" >&2; return 2 ;; esac
+  _exloom_headless_record "$cl" "$(exloom_review_tip)" "choice:$2" "$3"; return 0
 }
 
 exloom_work_type() {   # <checklist> <tip> <worktree 0|1>
@@ -566,28 +576,12 @@ exloom_work_type() {   # <checklist> <tip> <worktree 0|1>
   printf '%s' "${a:-new feature}"
 }
 
-_exloom_managed_settings_path() {   # no environment variable or outside command decides this path
-  local r=/proc/registry/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows/CurrentVersion/ProgramFilesDir pf=""
-  if [[ -d /proc/registry/HKEY_LOCAL_MACHINE ]]; then
-    IFS= read -r -d '' pf 2>/dev/null < "$r"
-    [[ "$pf" =~ ^[A-Za-z]:\\ ]] || return 1
-    printf '%s' "${pf//\\//}/ClaudeCode/managed-settings.json"
-  elif [[ -d "/Library/Application Support" ]]; then printf '%s' "/Library/Application Support/ClaudeCode/managed-settings.json"
-  else printf '%s' "/etc/claude-code/managed-settings.json"; fi
-}
 
 exloom_set_up() { git cat-file -e "HEAD:$EXLOOM_POLICY_FILE" 2>/dev/null; }   # the repository's options are committed
 exloom_no_person() { case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) return 0 ;; esac; return 1; }   # a headless or SDK run
-exloom_unattended() { _exloom_headless_ok; }
+exloom_unattended() { exloom_no_person; }
 
-# Only where nobody can be asked; the repository's own switch counts only from its main line.
-_exloom_headless_ok() {   # the managed file is read in bash alone, so no program found on PATH can answer for it
-  local f c; exloom_no_person || return 1; _EXLOOM_HEADLESS_BY="managed settings"
-  f="$(_exloom_managed_settings_path)" && [[ -f "$f" ]] && c="$(<"$f")" \
-    && [[ "$c" =~ \"EXLOOM_HEADLESS_APPROVE\"[[:space:]]*:[[:space:]]*\"1\" ]] && return 0
-  _EXLOOM_HEADLESS_BY="headless_approval in .exloom.yml"
-  [[ "$(exloom_opt headless_approval base HEAD 2>/dev/null)" == true ]]
-}
+_exloom_headless_ok() { exloom_no_person && _EXLOOM_HEADLESS_BY="a run started with nobody to ask"; }   # the person who starts the run chooses it
 
 _exloom_headless_record() {   # <checklist> <tip> <what> <fingerprint>: 0 once the record is in <tip>
   local v line; v="$(exloom_verdict_dir "$1")"
@@ -723,7 +717,7 @@ _exloom_settings_changed() {   # <base> <tip>: an option differs; a first test c
   local a b
   if ! git cat-file -e "$1:.exloom.yml" 2>/dev/null; then   # a first file counts unless it only keeps defaults or adds a check
     b="$(exloom_opt_all "$2")" || return 0
-    printf '%s\n' "$b" | grep -vE '^(version	2|test_command	.*|headless_approval	false)$' | grep -q .
+    printf '%s\n' "$b" | grep -vE '^(version	2|test_command	.*)$' | grep -q .
     return
   fi
   a="$(exloom_opt_all "$1")" || return 0; b="$(exloom_opt_all "$2")" || return 0
@@ -926,6 +920,10 @@ _exloom_g2() {   # <checklist> <tip>
     rounds="$(exloom_round_count "$1" "$2")"
     if [[ "$ans" == fix && ! "$aat" < "$at" ]] || [[ "$rounds" -le 3 ]]; then step="${step:-fix}"; else ask=accept; fi
   done
+  if [[ -n "$why" && -z "$step" && "$ask" == accept ]] && _exloom_headless_ok \
+     && _exloom_headless_record "$1" "$2" findings "$(exloom_open_findings "$1" "$2" | cut -f2 | sort | git hash-object --stdin)"; then
+    printf 'accepted\theadless stand-in for %s (%s), not a person\t\n' "the open findings" "$_EXLOOM_HEADLESS_BY"; return 0
+  fi
   if [[ -n "$why" ]]; then printf 'not met\t%s\t%s\n' "$why" "${step:-$ask}"; return 1; fi
   if [[ $accepted -eq 1 ]]; then printf 'accepted\ta person accepted each finding the review left open\t\n'
   else printf 'met\tthe review approved this code\t\n'; fi
@@ -966,10 +964,9 @@ exloom_review_plan() {   # <checklist> <tip>
 }
 _exloom_proof_owed() { [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* || "$(_exloom_person_choice "$1" prove "$2" 0)" == "Prove it" ]]; }   # <checklist> <tip>
 _exloom_g3() {   # <checklist> <tip>
-  local line sha res p how="" accepted=0
+  local line sha res p how="" accepted=0 ask=0
   if exloom_test_command_unconfirmed "$1" "$2" 0; then
-    _exloom_headless_ok && _exloom_headless_record "$1" "$2" test-command "$(exloom_test_command_id "$2")" \
-      || { printf 'not met\tno person confirmed the test command pinned on this branch\ttest-command\n'; return 1; }
+    _exloom_headless_ok && _exloom_headless_record "$1" "$2" test-command "$(exloom_test_command_id "$2")" || ask=1   # asked once the rest is done
     accepted=1
   fi
   if [[ -z "$(exloom_test_command "$2")" ]]; then
@@ -991,10 +988,13 @@ _exloom_g3() {   # <checklist> <tip>
     [[ -n "$sha" && "$line" == *"\"base\":\"$(exloom_fork_point "$2" 2>/dev/null)\""* ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this change has no proof run on this code\tproof\n' "$how"; return 1; }
     case "$res" in
       PROVED|TESTS_ONLY|NOT_TESTABLE) ;;
-      *) _exloom_person_log "$1" "$2" 0 | grep -F '"key":"unproved"' | grep -qF "\"answer\":\"$sha\"" || { printf 'not met\t%s, but no test is proved to catch this change (%s)\taccept-unproved\n' "$how" "$res"; return 1; }
-         accepted=1; how="${how}; a person accepted that no test is proved to catch the change" ;;
+      *) accepted=1
+         if _exloom_headless_ok && _exloom_headless_record "$1" "$2" unproved "$sha"; then printf 'accepted\theadless stand-in for %s (%s), not a person\t\n' "a test proved to catch the change" "$_EXLOOM_HEADLESS_BY"; return 0; else
+         _exloom_person_log "$1" "$2" 0 | grep -F '"key":"unproved"' | grep -qF "\"answer\":\"$sha\"" || { printf 'not met\t%s, but no test is proved to catch this change (%s)\taccept-unproved\n' "$how" "$res"; return 1; }
+         how="${how}; a person accepted that no test is proved to catch the change"; fi ;;
     esac
   fi
+  [[ $ask -eq 0 ]] || { printf 'not met\tno person confirmed the test command pinned on this branch\ttest-command\n'; return 1; }
   if [[ $accepted -eq 1 ]]; then printf 'accepted\t%s\t\n' "$how"; else printf 'met\t%s\t\n' "$how"; fi
 }
 
@@ -1095,7 +1095,6 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
     _exloom_g1 "$cl" "$tip" "$(tr -d '\r' < "$cl")" >/dev/null || { _EXLOOM_STEP=spec-approval; return 0; }
     [[ "$wtype" == "change to existing code" && "$plan" == none ]] || [[ -n "$plan" && "$plan" != none && -f "$plan" ]] || noplan=1
   fi
-  exloom_test_command_unconfirmed "$cl" "$tip" 0 && ! _exloom_headless_ok && { _EXLOOM_STEP=test-command; return 0; }
   [[ -z "$noplan" ]] || { _EXLOOM_STEP=plan; return 0; }
   progress="$(exloom_task_progress "$branch")"
   [[ -n "$progress" && "${progress%/*}" != "${progress#*/}" ]] && { _EXLOOM_STEP=build; return 0; }
@@ -1108,7 +1107,7 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
   printf '%s\n' "$g" | grep -qF $'\tnot met\t' || { _EXLOOM_STEP=push; return 0; }
   step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4=="tests"{print $4; exit}')"
   [[ "$step" == tests ]] && r="$(printf '%s\n' "$g" | awk -F'\t' '$1=="G2" && $2=="not met" && $4 ~ /^(review|fix)$/{print $4}')" \
-    && [[ -n "$r" ]] && step="$r"   # the full suite runs alongside a full review, and once more after the fixes are approved
+    && [[ -n "$r" ]] && step="$r"   # the full suite runs once, after the review approves the final code
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4 !~ /^(accept|leftover|test-command|spec-approval)/{print $4; exit}')"   # work before questions
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met"{print $4; exit}')"
   _EXLOOM_STEP="${step:-blocked}"

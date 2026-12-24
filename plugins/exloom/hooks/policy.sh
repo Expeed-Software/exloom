@@ -5,11 +5,11 @@
 shopt -u nocasematch 2>/dev/null || true
 
 EXLOOM_POLICY_FILE=".exloom.yml"
-_EXLOOM_CFG_KEYS="version test_command headless_approval"
-_EXLOOM_CFG_RETIRED="mandatory no_tests ci max_rounds smoke_test jobs_in_place pr_note protected_branches skip_branches docs doc_types proof risk reviewers"
+_EXLOOM_CFG_KEYS="version test_command"
+_EXLOOM_CFG_RETIRED="headless_approval mandatory no_tests ci max_rounds smoke_test jobs_in_place pr_note protected_branches skip_branches docs doc_types proof risk reviewers"
 
 _exloom_cfg_kind() {   # <key>: what the key holds; 1 when exloom reads no such key
-  case "$1" in version) echo int ;; headless_approval) echo bool ;; test_command) echo command ;; *) return 1 ;; esac
+  case "$1" in version) echo int ;; test_command) echo command ;; *) return 1 ;; esac
 }
 
 _exloom_policy_did_you_mean() {   # _exloom_policy_did_you_mean <bad-key>

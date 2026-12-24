@@ -1201,7 +1201,7 @@ ok "the README answers the error the developer will actually see" "$(grep -c "co
 ok "setup ignores the JUnit report folder it creates" "$(grep -c 'add `test-results/` to `.gitignore`' "$SETUP")" "1"
 ok "a NOT READY spec review is not dispatched again" "$(grep -c "Never dispatch it again" "$XLM")" "1"
 ok "...its gaps reach the person as questions to click, then the path, the synopsis and the one approval question the gate counts" \
-   "$(( $(grep -c "Ask each gap as its own question.*your recommendation first; apply what the person clicked" "$XLM") + $(grep -c 'spec.s path and a synopsis.*ask `Approve spec <path>?` with the path exactly as.*(`Approve`, `Change it`).*never edit the spec after an Approve' "$XLM") + $(grep -c 'Nobody to ask.*never call AskUserQuestion.*Stop at `accept`' "$XLM") ))" "3"
+   "$(( $(grep -c "Ask each gap as its own question.*your recommendation first; apply what the person clicked" "$XLM") + $(grep -c 'spec.s path and a synopsis.*ask `Approve spec <path>?` with the path exactly as.*(`Approve`, `Change it`).*never edit the spec after an Approve' "$XLM") + $(grep -c 'Nobody to ask.*never call AskUserQuestion.*the run stands in for each, on the record' "$XLM") ))" "3"
 ok "no question is asked as plain text" "$(grep -c 'is asked with AskUserQuestion, never as plain text' "$XLM")" "1"
 LSF="$REG/lint-files.md"; printf -- '---\nref: F-001\n---\n\n- `src/a.js` and lib/b.py change\n- runs on Node.js, see https://x.io/c.js\n' > "$LSF"
 ok "the spec lint warns when a spec names source files, and only real ones" \
@@ -1381,7 +1381,7 @@ GOT="$(cat "$XLM" "$SUP" | grep -oE '``[^`]+`[^`]+`[^`]*``|`[^`]*\?`|"[^"]*\?"' 
 ok "every question is listed"                  "$(unlisted "$GOT" "Questions")" ""
 GOT="$(grep -oE "printf '(met|accepted)\\\\t[^\\\\']*|how=\"[^\"]+\"" "$HOOKS_ABS/lib.sh" | sed -E "s/^printf '(met|accepted)\\\\t/\1\t/; s/^how=\"(.*)\"$/\1/")"
 ok "every way a guarantee is met is listed"    "$(unlisted "$GOT" "Ways a guarantee is met")" ""
-ok "...and the lists are not empty"            "$(plist "Settings" | grep -c .)$(plist "Questions" | grep -c . | sed 's/^0$/x/')" "313"
+ok "...and the lists are not empty"            "$(plist "Settings" | grep -c .)$(plist "Questions" | grep -c . | sed 's/^0$/x/')" "213"
 
 
 section "the docs describe the plugin that actually ships"
@@ -3811,7 +3811,7 @@ xset test_command 'pytest -q'; git add -A >/dev/null 2>&1; git commit -qm stock2
 git checkout -q -B feat/plan main
 xset test_command ''; git add -A >/dev/null 2>&1; git commit -qm unpin >/dev/null 2>&1
 git checkout -q -B feat/plan main
-xset headless_approval true; git add -A >/dev/null 2>&1; git commit -qm headless >/dev/null 2>&1
+xset test_command 'make check'; git add -A >/dev/null 2>&1; git commit -qm other >/dev/null 2>&1
 git checkout -q main
 xset test_command 'pytest -q'; git add -A >/dev/null 2>&1; git commit -qm stockbase >/dev/null 2>&1
 git update-ref refs/remotes/origin/main HEAD

@@ -29,7 +29,6 @@ A change names which of the three facts it makes more true, with less for the de
 ```text
 version
 test_command
-headless_approval
 ```
 
 ### Steps that stop for a person
