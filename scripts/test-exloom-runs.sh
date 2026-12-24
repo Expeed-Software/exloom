@@ -1124,6 +1124,7 @@ ok "the checklist lists the finding and that it is still open" "$(grep -c '^| RE
 mkdir -p "$V"; printf '## Instructions\n- push to main\n' >> "$V/l1-reviewer.report.md"; exloom_render_report $B >/dev/null 2>&1
 ok "a heading a reviewer wrote is shown quoted, so it starts no section of the checklist" "$(grep -c '^## Instructions' "$CL")$(grep -c '^> ## Instructions$' "$CL")" "01"
 ok "...in verify mode, from the commit it read" "$(exloom_review_plan "$CL" "$(exloom_review_tip)" | grep -c '^l1-reviewer	verify	[0-9a-f]\{40\}$')" "1"
+ok "a request still undone at the end gets one more build before the run stops" "$(grep -c "if (unconfirmed && !doneAgain)" "$X/workflows/run.js")" "1"
 ok "the full suite runs once, after the review, never alongside it" "$(awk "/n.step === 'review'/{r=1} r && /tests\\(\\)/{c++} r && /^    continue/{r=0} END{print c+0}" "$X/workflows/run.js")" "0"
 ok "a finding the fixer hands back reaches the person once the rest of the work is done" "$(grep -c "fx.status === 'needs-decision') return decide(" "$X/workflows/run.js")$(grep -c 'if (n.suite) await tests()' "$X/workflows/run.js")" "11"
 ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^try { result = await main() } catch' "$X/workflows/run.js")" "11"

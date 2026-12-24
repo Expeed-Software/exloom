@@ -101,7 +101,7 @@ async function buildTask(n) {
 }
 
 async function main() {
-let askedChecked = false, unconfirmed = ''
+let askedChecked = false, unconfirmed = '', doneAgain = false
 let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = '', proving = null
 for (let i = 0; i < 120; i++) {
   const n = (!skipped.length && ahead) || await next(); ahead = null
@@ -112,7 +112,14 @@ for (let i = 0; i < 120; i++) {
   if (repeats >= 2) return stop('stuck', n, `the step "${n.step}" did not move the branch forward: ${n.reason}`)
   if (proving && (PERSON.includes(n.step) || ['proof', 'push'].includes(n.step))) { await proving; last = ''; continue }
   if (PERSON.includes(n.step)) return { ...stop('person', n), findings: n.findings || [] }
-  if (n.step === 'push' && unconfirmed) unconfirmed = (await notDone(n)) ?? '- the run could not check what the person asked for'   // never ready while something asked for is undone
+  if (n.step === 'push' && unconfirmed) {   // never ready while something asked for is undone; the builder gets one more go first
+    unconfirmed = (await notDone(n)) ?? '- the run could not check what the person asked for'
+    if (unconfirmed && !doneAgain) {
+      doneAgain = true
+      await work(`On branch ${n.branch} the person asked for these along with the work, and they are still not done:\n${unconfirmed}\nDo each one and commit. Never edit .claude/reviews.\nReturn task "".`, { agentType: 'exloom:builder', schema: BUILT, label: 'what the person asked for', phase: 'Build' })
+      last = ''; continue
+    }
+  }
   if ((n.step === 'build' && !n.task || n.step === 'push') && (skipped.length || unconfirmed)) return stop('person', { ...n, step: 'blocked' }, `the rest is built, but not:\n${[...skipped.map(s => `- task ${s.task}: ${s.note}`), unconfirmed].filter(Boolean).join('\n')}`)
 
   if (n.step === 'commit') { ahead = ((await commit('Report')) || {}).next; continue }
