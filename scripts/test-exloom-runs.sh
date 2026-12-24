@@ -351,6 +351,9 @@ Django	src/urls.py	    path("users/", views.users),
 Rails	config/routes.rb	  get '/users', to: 'users#index'
 Rails resources	config/routes.rb	  resources :users
 Rails generator	config/routes.rb	  get 'welcome/index'
+Rails named	config/routes.rb	  get 'welcome/index', as: :welcome
+Rails hyphen	config/routes.rb	  get 'about-us/index'
+Rails member	config/routes.rb	    get :preview
 Rails call	config/routes.rb	  resources(:users)
 Rails call options	config/routes.rb	  get('/x', to: 'a#b')
 Rails controller	config/routes.rb	  post 'orders', controller: 'x', action: 'y'

@@ -716,7 +716,7 @@ _EXLOOM_ROUTE_RE+="|\\[([^]]*,[[:space:]]*)?(Http(Get|Post|Put|Patch|Delete|Head
 _EXLOOM_ROUTE_RE+="|([A-Za-z0-9_]*([Aa]pp|[Rr]outer|[Rr]outes?|[Ss]erver|[Mm]ux|fastify)|r|e|g|v[0-9]+|[A-Za-z0-9_]*\\.With\\(.*\\))\\.(get|post|put|patch|delete|all|use|head|options|route|Get|Post|Put|Patch|Delete|Head|Options|Route|Mount)\\([[:space:]]*[\"'\`]/"
 _EXLOOM_ROUTE_RE+="|[A-Za-z0-9_]*\\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Handle|HandleFunc)\\([[:space:]]*[\"\`]([A-Z]+ )?/|@[A-Za-z_][A-Za-z0-9_.]*\\.(route|get|post|put|patch|delete|head|options|api_route|websocket)\\()"
 _EXLOOM_ROUTE_RE+="|^[+-]([^#]*[[,])?[[:space:]]*(path|re_path|url)\\([[:space:]]*r?[\"'][^\"']*[\"'][[:space:]]*,"
-_EXLOOM_ROUTE_RE+="|^[+-][[:space:]]*((get|post|put|patch|delete|match)([[:space:]]+|\\()[\"':][^,=]*(=>|,[[:space:]]*:?(to|on|via|controller|action)[: ])|(get|post|put|patch|delete)[[:space:]]+[\"'][a-z0-9_/:]+[\"'][[:space:]]*(\$|#|do)|(resources?|namespace)([[:space:]]+|\\():[a-z]|root[[:space:]]+(to:|[\"'][a-z_/]+#))"
+_EXLOOM_ROUTE_RE+="|^[+-][[:space:]]*((get|post|put|patch|delete|match)([[:space:]]+|\\()[\"':][^,=]*(=>|,[[:space:]]*:?(to|on|via|controller|action|as|defaults|constraints)[: ])|(get|post|put|patch|delete)[[:space:]]+([\"'][a-z0-9_/:-]+[\"']|:[a-z0-9_]+)[[:space:]]*(\$|#|do)|(resources?|namespace)([[:space:]]+|\\():[a-z]|root[[:space:]]+(to:|[\"'][a-z_/]+#))"
 _EXLOOM_ROUTE_RE+="|^[+-][[:space:]]*[\"']?/[^\"'[:space:]]*[\"']?:[[:space:]]*\\{?[[:space:]]*\$"
 # Prints "normal", "risky" or "risky security"; every reason, joined by "; ", in _EXLOOM_RISK_REASONS. 1 = no base found.
 _exloom_settings_changed() {   # <base> <tip>: an option differs; a first test command is not a change
