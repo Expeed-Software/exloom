@@ -425,7 +425,7 @@ printf 'x\n' >> src/base.txt; commit work
 ok "a tier floor no longer skips the gate" "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push origin feat/y"}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "2"
 
 section "a run with nobody to ask stands in for every decision, on the record"
-repo headless; mkdir -p docs; printf 'R-1 · event: WHEN x THE SYSTEM SHALL y\n\n## Design\n\n- one file\n' > docs/F-003-z.md
+ASKSMOKE=1 repo headless; mkdir -p docs; printf 'R-1 · event: WHEN x THE SYSTEM SHALL y\n\n## Design\n\n- one file\n' > docs/F-003-z.md
 sed -i 's#^\*\*Spec:\*\* none#**Spec:** docs/F-003-z.md#' "$CL"; printf '\n## Spec review\n\nnone\n' >> "$CL"; commit spec
 ok "with a person there the spec waits for the click" "$(CLAUDE_CODE_ENTRYPOINT=cli next)|$(CLAUDE_CODE_ENTRYPOINT=cli g G1)|$([[ -f "$V/headless.jsonl" ]] && echo recorded || echo none)" "spec-approval|not met|none"
 ok "a person's session cannot answer a start question as a headless run" "$(CLAUDE_CODE_ENTRYPOINT=cli exloom_headless_choose $B smoke 'Waive it' 2>/dev/null; echo $?)" "2"
@@ -433,6 +433,8 @@ export CLAUDE_CODE_ENTRYPOINT=sdk-cli
 ok "a headless run answers a start question itself, only with a real answer" "$(exloom_headless_choose $B smoke 'Run it' 2>/dev/null; echo $?)$(exloom_headless_choose $B smoke 'Waive it'; echo $?)" "20"
 ok "...never before its checklist is committed" "$(git checkout -q -b feat/nock; exloom_headless_choose feat/nock smoke 'Waive it' 2>/dev/null; echo $?; git checkout -q $B)" "2"
 ok "...and the answer is read like a person's" "$(_exloom_person_choice "$CL" smoke "$(exloom_review_tip)" 0)" "Waive it"
+ok "an answer changed back is the one that counts" "$(exloom_headless_choose $B prove 'Skip it'; exloom_headless_choose $B prove 'Prove it'; exloom_headless_choose $B prove 'Skip it'; _exloom_person_choice "$CL" prove "$(exloom_review_tip)" 1)" "Skip it"
+sed -i '/"what":"choice:prove"/d' "$V/headless.jsonl"
 ok "with nobody to ask the run carries on" "$(next)" "plan"
 ok "G1 reads accepted, not met" "$(g G1)" "accepted"
 ok "the stand-in is recorded" "$(grep -c '"what":"spec"' "$V/headless.jsonl")" "1"
@@ -442,6 +444,10 @@ verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 ok "a finding still open after the fix rounds does not stop the run" "$(next)|$(g G2)|$(grep -c '"what":"findings"' "$V/headless.jsonl")" "push|accepted|1"
 commit rec; exloom_render_report $B >/dev/null 2>&1
 ok "the report says a headless run stood in, not a person" "$(grep -c '^- spec: headless stand-in (a run started with nobody to ask) at [^ ]*, not a person$' "$CL")" "1"
+ok "the pull request note names the headless run, never a person, for what it accepted and skipped" "$(exloom_pr_note $B | grep -c 'a headless run, not a person, accepted the findings left open\|Accepted by a headless run, not a person:\*\* `src/a.txt:1`\|Skipped by a headless run, not a person')$(exloom_pr_note $B | grep -c 'by a person')" "30"
+verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\ta different defect\n')"
+ok "a different finding on the same line is not covered by that stand-in" "$(CLAUDE_CODE_ENTRYPOINT=cli g G2)" "not met"
+git checkout -q -- "$V"; rm -rf "$(exloom_receipt_mirror $B)"; exloom_sync_receipts $B
 unset CLAUDE_CODE_ENTRYPOINT
 ok "a person pushing afterwards finds the stand-in on the record" "$(g G1)|$(gate)" "accepted|0"
 printf '\nR-2 · event: WHEN z THE SYSTEM SHALL w\n' >> docs/F-003-z.md; commit "spec changed"
@@ -1131,7 +1137,7 @@ ok "a request still undone at the end gets one more build before the run stops" 
 ok "the proof and a fix's tests hand on the next step, so no agent starts only to ask it" "$(grep -c "ahead = ((await prove()) || {}).next" "$X/workflows/run.js")$(grep -c "ahead = c && c.passed && c.next" "$X/workflows/run.js")" "12"
 ok "the bug-fix skill and the run put the root cause in the same place, which the builder can write" "$(grep -c "root cause\*\* in the fix's commit message" "$X/skills/fixing-bugs/SKILL.md")$(grep -c 'Put the root-cause line in the commit message' "$X/workflows/run.js")" "11"
 ok "the full suite runs once, after the review, never alongside it" "$(awk "/n.step === 'review'/{r=1} r && /tests\\(\\)/{c++} r && /^    continue/{r=0} END{print c+0}" "$X/workflows/run.js")" "0"
-ok "a finding the fixer cannot fix uses up the rounds, so the person decides only at the end" "$(grep -c "review(n, { agent: a, mode: 'verify', from: n.head })" "$X/workflows/run.js")$(grep -c "return decide(" "$X/workflows/run.js")" "10"
+ok "a finding the fixer hands back reaches the person once the rest of the work is done" "$(grep -c "fx.status === 'needs-decision') return decide(" "$X/workflows/run.js")$(grep -c 'if (n.suite) await tests()' "$X/workflows/run.js")" "11"
 ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^try { result = await main() } catch' "$X/workflows/run.js")" "11"
 ok "the skill waits only when nobody is there, and ends with a line a caller can read" "$(grep -c 'exloom_job_wait "<F>".*exloom: needs a decision' "$X/skills/exloom/SKILL.md")$(grep -c 'with a person there, end your turn' "$X/skills/exloom/SKILL.md")" "11"
 
