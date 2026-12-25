@@ -453,17 +453,15 @@ ok "a person pushing afterwards finds the stand-in on the record" "$(g G1)|$(gat
 printf '\nR-2 · event: WHEN z THE SYSTEM SHALL w\n' >> docs/F-003-z.md; commit "spec changed"
 ok "...but a person's session never writes one" "$(g G1)|$(grep -c '"what":"spec"' "$V/headless.jsonl")" "not met|1"
 
-section "a run with nobody to ask cannot accept an unproved risky change"
+section "a run with nobody to ask stands in for an unproved risky change, on the record"
 repo headlessproof; choose quick-fix Yes; code src/AuthService.java 'checkAuth(user)'; tests
 verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_PROVED; commit rec
 export CLAUDE_CODE_ENTRYPOINT=sdk-cli
-ok "a headless run stops for a person's yes" "$(next) $(g G3)" "accept-unproved not met"
-ok "...and writes no stand-in for it" "$(grep -c '"what":"unproved"' "$V/headless.jsonl" 2>/dev/null)" ""
-printf '{"check":"headless-approval","what":"unproved","fingerprint":"%s","by":"t","branch":"%s","at":"t"}\n' "$(_exloom_proof_line "$CL" HEAD | sed -n 's/.*"head":"\([0-9a-f]*\)".*/\1/p')" "$(exloom_branch_identity HEAD)" >> "$V/headless.jsonl"; commit "an older stand-in"
-ok "...nor does one an earlier version wrote count" "$(next) $(g G3)" "accept-unproved not met"
-unset CLAUDE_CODE_ENTRYPOINT
-ask "Ship branch $B with no test proved to catch the change?" Yes
-ok "...only a person's Ship answer does" "$(next) $(g G3)" "push accepted"
+ok "a person's session stops for the yes" "$(CLAUDE_CODE_ENTRYPOINT=cli next) $(CLAUDE_CODE_ENTRYPOINT=cli g G3)" "accept-unproved not met"
+ok "a headless run stands in for it and writes the record" "$(next >/dev/null; grep -c '"what":"unproved"' "$V/headless.jsonl")" "1"
+commit "the stand-in"; unset CLAUDE_CODE_ENTRYPOINT
+ok "...which counts for whoever pushes" "$(next) $(g G3)" "push accepted"
+ok "...and the pull request note names the headless run" "$(exloom_pr_note $B | grep -c 'Accepted by a headless run, not a person:\*\* no test is proved')" "1"
 
 section "what the authoring session cannot give itself"
 pv() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}%s}' "$1" "${2:+,\"agent_type\":\"$2\"}" | bash "$X/hooks/protect-verdicts.sh" >/dev/null 2>&1; echo $?; }
@@ -795,6 +793,10 @@ rej full; step exloom:fixer '{"status":"fixed","note":"n"}' r4 >/dev/null; FROM=
 for i in 5 6; do run_started "$X/workflows/run.js" r$i; step exloom:fixer '{"status":"fixed","note":"n"}' r$i >/dev/null; done
 ok "a fixer pass that changed nothing is still a round, so the decision comes at the end" "$(exloom_round_count "$CL" "$(exloom_review_tip)") $(next)" "4 accept"
 ok "...and the run never stops early for it" "$(grep -c 'decide(\|fixedAt' "$X/workflows/run.js")" "0"
+sleep 1; ask "Finding src/a.txt:1 on branch $B?" "Fix again"
+ok "a person's Fix again sends it to the fixer" "$(next)" "fix"
+sleep 1; run_started "$X/workflows/run.js" r7; step exloom:fixer '{"status":"fixed","note":"n"}' r7 >/dev/null
+ok "...for one pass: a pass that changed nothing brings the question back" "$(next)" "accept"
 
 section "questions a set-up repository does not ask again"
 rm -rf "$REG/qs1"; mkdir -p "$REG/qs1"; cd "$REG/qs1" || exit 1; git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t; printf 'x\n' > a.txt; git add a.txt; git commit -qm base
