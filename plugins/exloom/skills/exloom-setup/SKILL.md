@@ -59,7 +59,7 @@ Run `exloom_ignored_settings "$(git rev-parse --abbrev-ref HEAD)"`. Each path it
 exloom_config show; exloom_policy_load; echo "rc=$?"; exloom_policy_error
 ```
 
-A non-zero rc means `.exloom.yml` is invalid and the gate blocks every push: print the error and stop. Otherwise show both options, and name each `ignored` key: this exloom does not read it.
+A non-zero rc means `.exloom.yml` is invalid and the gate blocks every push: print the error and stop. Otherwise show the `test_command` option, and name each `ignored` key: this exloom does not read it.
 
 ## 5. Commit after the user confirms
 

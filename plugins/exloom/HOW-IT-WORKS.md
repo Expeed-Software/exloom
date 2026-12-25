@@ -56,7 +56,7 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `tests` | the pinned test command has not passed on this code | a hook runs `scripts/record-tests.sh`; on a failure the builder fixes the cause, three times at most |
 | `proof` | a risky change, or one where the person answered `Prove it`, has no proof run on this code | `scripts/prove-change-is-tested.sh` |
 | `accept` | findings are still open after three fix rounds (a fixer pass that changed nothing still counts), and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket. A HIGH pre-existing finding of the security auditor is asked of the person here too |
-| `accept-unproved` | a proof is owed and no test is proved to catch the change | one click: ship it anyway, or add a test |
+| `accept-unproved` | a proof is owed and no test is proved to catch the change | one click: ship it anyway, or add a test. A headless run stops here |
 | `leftover` | the tests ran with an untracked file the builder called generated, and no person has left it out | one click per path, bound to its contents: leave it out of git, or commit or delete it |
 | `test-command` | the branch's test command differs from the main line's (in `.exloom.yml`, or its exloom 6 file), nobody has confirmed it, and it was not answered with the spec approval | one click, at the end with the other decisions: pin it, or not. The question must show the exact command; any other wording is refused before it is asked |
 | `push` | the three guarantees hold | the gate lets it through |

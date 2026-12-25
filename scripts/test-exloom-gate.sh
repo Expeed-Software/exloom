@@ -1460,6 +1460,8 @@ ok "/exloom-setup numbers its steps without a gap, each with something to do" \
    "$(tr -d '\r' < "$XSU" | awk '/^## /{if (h && !b) print "empty: " h; h=$0; b=0; if ($2 != ++n ".") print "number: " h; next} NF{b=1} END{if (!b) print "empty: " h}')" ""
 ok "...and a changed option goes on to the step that shows the configuration" \
    "$(grep -c "^## $(sed -nE 's/.*and go to step ([0-9]+)\..*/\1/p' "$XSU")\. Show the configuration" "$XSU")" "1"
+ok "the README and /exloom-setup name the one option there is" \
+   "$(sed -n 's/^_EXLOOM_CFG_KEYS="\(.*\)"/\1/p' "$HOOKS_ABS/policy.sh" | wc -w | tr -d ' ')$(grep -c '^`.exloom.yml` holds one option, ' "$RDM")$(grep -c 'show the `test_command` option' "$XSU")" "211"
 ok "no document offers a removed setting for approval" "$(grep -rl 'headless_approval' "$XR" --include='*.md')" ""
 BYP="$(cd "$HOOKS_ABS" && grep -lF 'EXLOOM_REVIEW_SKIP:-0' *.sh | tr '\n' ' ')"
 ok "F-001/R-16/AC-2 two hooks honour the bypass" "$BYP" "block-unverified-push.sh protect-verdicts.sh "

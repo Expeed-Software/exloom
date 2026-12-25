@@ -997,9 +997,8 @@ _exloom_g3() {   # <checklist> <tip>
     case "$res" in
       PROVED|TESTS_ONLY|NOT_TESTABLE) ;;
       *) accepted=1
-         if _exloom_headless_record "$1" "$2" unproved "$sha"; then :; else
          _exloom_person_log "$1" "$2" 0 | grep -F '"key":"unproved"' | grep -qF "\"answer\":\"$sha\"" || { printf 'not met\t%s, but no test is proved to catch this change (%s)\taccept-unproved\n' "$how" "$res"; return 1; }
-         how="${how}; a person accepted that no test is proved to catch the change"; fi ;;
+         how="${how}; a person accepted that no test is proved to catch the change" ;;
     esac
   fi
   [[ -z "$left" ]] || { printf 'not met\t%s with %s there, which is not in git and no person has left out\tleftover\n' "$how" "$left"; return 1; }
@@ -1351,8 +1350,6 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
       [[ -z "$line" ]] || printf '\n### Tried as a user\n\nRan `%s`, which exited %s. Its output is in `%s/smoke.out`.\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p' | sed -E 's/ *$//; s/(authorization[=: ]+)[^ ]+( +[^ "'"'"']+)?/\1***/Ig; s/(^| )-u[= ]*[^ ]+/\1-u ***/g; s/(^| )--user[= ]+[^ ]+/\1--user ***/g; s/(token|key|secret|passw[a-z]*|auth[a-z]*|bearer)([=: ]+)[^ ]+/\1\2***/Ig; s#://[^/@ ]*@#://***@#g')" "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$v"
       look="$( [[ "$(_exloom_person_choice "$cl" smoke "$tip" 0)" != "Waive it" ]] || { by="$(_exloom_by "$log" '"key":"smoke","answer":"Waive it"' | sed 's/ on .*//')"
           printf '%s' "$log" | grep -qF '"key":"smoke","answer":"Waive it"' && printf -- '- **Skipped by a person:** the app was not run before review; %s chose "Skip it".\n' "$by" || printf -- '- **Skipped by a headless run, not a person:** the app was not run before review.\n'; }
-        _exloom_show "$tip" "$v/headless.jsonl" | grep -F "\"what\":\"unproved\",\"fingerprint\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\"" | grep -qF "\"branch\":\"$(exloom_branch_identity "$tip")\"" \
-          && [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == accepted* ]] && printf -- '- **Accepted by a headless run, not a person:** no test is proved to catch this change.\n'
         [[ "$(printf '%s\n' "$g" | grep $'^G2\t')" == *"headless stand-in"* ]] && exloom_open_findings "$cl" "$tip" | awk -F'\t' '{printf "- **Accepted by a headless run, not a person:** `%s`: %s (%s).\n", $2, $5, $1}'
         [[ "$(printf '%s\n' "$g" | grep $'^G3\t')" == *"a person accepted that no test"* ]] && printf -- '- **Accepted by a person:** no test is proved to catch this change; %s chose to ship it.\n' "$(_exloom_by "$log" "\"key\":\"unproved\",\"answer\":\"$(_exloom_proof_line "$cl" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')\"" | sed 's/ on .*//')"
         for ag in $(exloom_required_reviewers "$tip"); do _exloom_standing_findings "$cl" "$tip" "$ag" | awk -F'\t' '$6==1'; done | while IFS=$'\t' read -r ag f fp _ why _; do

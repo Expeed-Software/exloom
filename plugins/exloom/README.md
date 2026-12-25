@@ -152,7 +152,7 @@ The gate is not enforcement. It is hooks in the developer's own session, and `EX
 
 It applies to **feature branches only**: work committed directly to `main`, `master`, `dev` or `develop` is not gated, so start on a branch.
 
-`.exloom.yml` holds two options, written by `/exloom-setup`. exloom reads the committed file only.
+`.exloom.yml` holds one option, written by `/exloom-setup`. exloom reads the committed file only.
 
 | Option | Default | Effect |
 |---|---|---|
@@ -196,7 +196,7 @@ Where the proof is owed, anything but `PROVED`, `TESTS_ONLY` or `NOT_TESTABLE` n
 
 Emergency bypass: `EXLOOM_REVIEW_SKIP=1` in your Claude Code session env. Those two hooks honour it unconditionally, and it records itself in `.claude/reviews/<branch>.bypass.json` — commit that with the change so the bypass is findable afterwards.
 
-Runs with no one present: a run you start with nobody to ask (`claude -p`, the SDK, CI) is headless; that is your choice, per run, and nothing in the repository turns it on. It asks nothing: it answers the start questions from the request, and stands in for the spec approval, a changed test command, a file left out of git, findings still open after the fix rounds (a serious security finding in code from before the branch included) and an unproved change. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl`, and the report and the pull request show it as accepted by a headless run, not a person. The session waits for its job and ends with one line a caller can read: `exloom: ready, <branch>` or `exloom: needs a decision, <step>, <branch>`. A wrapper of your own that starts a job and ends its turn must set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, or Claude Code stops background work 10 minutes after the last turn.
+Runs with no one present: a run you start with nobody to ask (`claude -p`, the SDK, CI) is headless; that is your choice, per run, and nothing in the repository turns it on. It asks nothing: it answers the start questions from the request, and stands in for the spec approval, a changed test command, a file left out of git and findings still open after the fix rounds (a serious security finding in code from before the branch included). It never accepts an unproved change where the proof is required: it ends with `needs a decision, accept-unproved`, and a person answers with `/exloom` on that branch. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl`, and the report and the pull request show it as accepted by a headless run, not a person. The session waits for its job and ends with one line a caller can read: `exloom: ready, <branch>` or `exloom: needs a decision, <step>, <branch>`. A wrapper of your own that starts a job and ends its turn must set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, or Claude Code stops background work 10 minutes after the last turn.
 
 ## Try it in two minutes
 
