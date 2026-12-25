@@ -771,13 +771,18 @@ repo sm2; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose q
 ok "a waived smoke test is not run" "$(next)" "review"
 
 repo fr1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose quick-fix Yes; commit; code src/a.txt; tests; run_started "$X/workflows/run.js" r4
-rej() { step exloom:l1-reviewer "{\"verdict\":\"REJECTED\",\"round_needed\":\"YES\",\"head\":\"HEAD\",\"mode\":\"$1\",\"from\":\"${2:-}\",\"findings\":[{\"severity\":\"HIGH\",\"scope\":\"IN-SCOPE\",\"cite\":\"src/a.txt:1\",\"reason\":\"still wrong\"}]}" r4 >/dev/null; }
+rej() { step exloom:l1-reviewer "{\"verdict\":\"REJECTED\",\"round_needed\":\"YES\",\"head\":\"HEAD\",\"mode\":\"$1\",\"from\":\"${2:-}\",\"findings\":[{\"severity\":\"HIGH\",\"scope\":\"IN-SCOPE\",\"cite\":\"src/a.txt:1\",\"reason\":\"still wrong\"}]}" "${3:-r4}" >/dev/null; }
 rej full
 for i in 1 2 3; do
   ok "after review $i the finding goes to the fixer (fix round $i of 3)" "$(next)" "fix"
   FROM="$(git rev-parse HEAD)"; code src/a.txt "fix $i"; tests; rej verify "$FROM"
 done
 ok "after the third fix round a person is asked" "$(next)" "accept"
+repo fr2; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose quick-fix Yes; commit; code src/a.txt; tests; run_started "$X/workflows/run.js" r4
+rej full; step exloom:fixer '{"status":"fixed","note":"n"}' r4 >/dev/null; FROM="$(git rev-parse HEAD)"; code src/a.txt "fix 1"; tests; rej verify "$FROM"
+for i in 5 6; do run_started "$X/workflows/run.js" r$i; step exloom:fixer '{"status":"fixed","note":"n"}' r$i >/dev/null; done
+ok "a fixer pass that changed nothing is still a round, so the decision comes at the end" "$(exloom_round_count "$CL" "$(exloom_review_tip)") $(next)" "4 accept"
+ok "...and the run never stops early for it" "$(grep -c 'decide(\|fixedAt' "$X/workflows/run.js")" "0"
 
 section "questions a set-up repository does not ask again"
 rm -rf "$REG/qs1"; mkdir -p "$REG/qs1"; cd "$REG/qs1" || exit 1; git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t; printf 'x\n' > a.txt; git add a.txt; git commit -qm base
@@ -1137,7 +1142,6 @@ ok "a request still undone at the end gets one more build before the run stops" 
 ok "the proof and a fix's tests hand on the next step, so no agent starts only to ask it" "$(grep -c "ahead = ((await prove()) || {}).next" "$X/workflows/run.js")$(grep -c "ahead = c && c.passed && c.next" "$X/workflows/run.js")" "12"
 ok "the bug-fix skill and the run put the root cause in the same place, which the builder can write" "$(grep -c "root cause\*\* in the fix's commit message" "$X/skills/fixing-bugs/SKILL.md")$(grep -c 'Put the root-cause line in the commit message' "$X/workflows/run.js")" "11"
 ok "the full suite runs once, after the review, never alongside it" "$(awk "/n.step === 'review'/{r=1} r && /tests\\(\\)/{c++} r && /^    continue/{r=0} END{print c+0}" "$X/workflows/run.js")" "0"
-ok "a finding the fixer hands back reaches the person once the rest of the work is done" "$(grep -c "fx.status === 'needs-decision') return decide(" "$X/workflows/run.js")$(grep -c 'if (n.suite) await tests()' "$X/workflows/run.js")" "11"
 ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^try { result = await main() } catch' "$X/workflows/run.js")" "11"
 ok "the skill waits only when nobody is there, and ends with a line a caller can read" "$(grep -c 'exloom_job_wait "<F>".*exloom: needs a decision' "$X/skills/exloom/SKILL.md")$(grep -c 'with a person there, end your turn' "$X/skills/exloom/SKILL.md")" "11"
 

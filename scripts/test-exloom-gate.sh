@@ -1376,7 +1376,7 @@ GOT="$(sed -n 's/^_EXLOOM_CFG_KEYS="\(.*\)"/\1/p' "$HOOKS_ABS/policy.sh" | tr ' 
 ok "every setting is listed"                   "$(unlisted "$GOT" "Settings")" ""
 GOT="$(sed -n "s/^const PERSON = \[\(.*\)\]/\1/p" "$HOOKS_ABS/../workflows/run.js" | tr -d "' " | tr ',' '\n')"
 ok "every step that stops for a person is listed" "$(unlisted "$GOT" "Steps that stop for a person")" ""
-ok "...and the run has no other stop for a person" "$(grep -c "stop('person'" "$HOOKS_ABS/../workflows/run.js")" "7"
+ok "...and the run has no other stop for a person" "$(grep -c "stop('person'" "$HOOKS_ABS/../workflows/run.js")" "6"
 GOT="$(cat "$XLM" "$SUP" | grep -oE '``[^`]+`[^`]+`[^`]*``|`[^`]*\?`|"[^"]*\?"' | grep -vF 'rc=$?' | sed -E 's/^``(.*)``$/\1/; s/^`(.*)`$/\1/; s/^"(.*)"$/\1/')"
 ok "every question is listed"                  "$(unlisted "$GOT" "Questions")" ""
 GOT="$(grep -oE "printf '(met|accepted)\\\\t[^\\\\']*|how=\"[^\"]+\"" "$HOOKS_ABS/lib.sh" | sed -E "s/^printf '(met|accepted)\\\\t/\1\t/; s/^how=\"(.*)\"$/\1/")"

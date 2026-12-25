@@ -12,7 +12,7 @@ case "$_DIR" in /*|[A-Za-z]:*) ;; *) _DIR="$PWD/$_DIR" ;; esac
 . "$_DIR/lib.sh" 2>/dev/null || exit 0
 AT="$(exloom_json_field "$IN" agent_type)"; AID="$(exloom_json_field "$IN" agent_id | tr -cd 'A-Za-z0-9_-')"
 case "$AT" in
-  exloom:step-next|exloom:step-tests|exloom:step-commit|exloom:step-end|exloom:builder|exloom:planner|exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor) ;;
+  exloom:step-next|exloom:step-tests|exloom:step-commit|exloom:step-end|exloom:builder|exloom:planner|exloom:fixer|exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor) ;;
   *) exit 0 ;;
 esac
 TRUSTED=0; JOB="$(exloom_agent_root "$IN")" && TRUSTED=1
@@ -125,6 +125,10 @@ exloom:planner)
     git add -- "$CL" 2>/dev/null && git commit -q -m "chore(review): record the plan for $B" -- "$CL" >/dev/null 2>&1 && rec=true
   fi
   _fill "{\"plan\":\"$(_js "$plan")\",\"status\":\"$(_js "$status")\",\"note\":\"$(_js "$(_in note | cut -c1-600)")\",\"recorded\":$rec}"
+  ;;
+exloom:fixer)   # each pass of the whole-branch fixer is a round, whether or not it changed anything
+  _trusted && printf '{"agent":"fixer","key":"final","kind":"fix","tool_use_id":"%s","dispatch_head":"%s","at":"%s"}\n' "$AID" "$(git rev-parse HEAD)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$V/dispatches.jsonl"
+  _fill "{\"status\":\"$(_js "$(_in status)")\",\"note\":\"$(_js "$(_in note | cut -c1-600)")\"}"
   ;;
 exloom:builder)
   task="$(_in task | tr -cd '0-9A-Za-z.-')"; status="$(_in status)"; rec=false
