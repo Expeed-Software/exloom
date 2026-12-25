@@ -35,4 +35,4 @@ If the spec has an approved UI mock, compare the result with it and list each di
 
 ## 3. Read the result
 
-A non-zero exit, or a step that does not show the expected result, is a failed smoke test: fix the change and commit; the run tests the new code and smoke-tests it again. Otherwise say it passed; the run commits the record.
+A non-zero exit, or a step that does not show the expected result, is a failed smoke test: fix the change and commit; the run smoke-tests the new code again. Otherwise say it passed; the run commits the record.

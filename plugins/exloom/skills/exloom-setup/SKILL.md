@@ -17,7 +17,7 @@ On CRLF, say this and stop: exloom's hooks have Windows line endings, so `bash` 
 
 If `exloom_legacy_options` printed anything, the repository has exloom 6 option files. On a protected branch, first `git checkout -b chore/exloom-setup`. Run `exloom_config convert --commit`, say what it moved, and stop: only the test command moves, and exloom's other checks are fixed.
 
-Otherwise run `exloom_config init` if there is no `.exloom.yml`. To change an option later, the user names it: run `exloom_config set <key> <value>` and go to step 5.
+Otherwise run `exloom_config init` if there is no `.exloom.yml`. To change an option later, the user names it: run `exloom_config set <key> <value>` and go to step 4.
 
 ## 1. The test command
 
@@ -45,17 +45,15 @@ Before running anything, write the command and where it came from (for example `
 
 On Yes, run it once, non-interactively, in the background (`run_in_background`), and wait for it to end, up to 60 minutes. It must exit 0 without waiting for input or a browser. If it passes, pin it with `exloom_config set test_command '<command>'`. If it fails or hangs, show the last lines and ask for the right one; never pin a command that has not passed. If the project's own script fails while another command passes, pin the one that passes, tell the user their script is broken, with its last lines, and ask once: fix it as the plan's first task (recommended)? Never fix it unasked. A first command does not raise the review; a changed one does, and is asked again.
 
-## 2. Approval without a person
-
-## 3. Reference docs
+## 2. Reference docs
 
 If the repository has migrations, an API or ORM models but no matching docs under `docs/db/`, `docs/api/` or `docs/data-model/`, ask once whether to create them from the code now; `exloom:maintaining-reference-docs` says how.
 
-## 4. Review files must be committable
+## 3. Review files must be committable
 
 Run `exloom_ignored_settings "$(git rev-parse --abbrev-ref HEAD)"`. Each path it prints is git-ignored, and exloom reads only committed files: propose the `.gitignore` change and apply it only when the user agrees.
 
-## 5. Show the configuration
+## 4. Show the configuration
 
 ```bash
 exloom_config show; exloom_policy_load; echo "rc=$?"; exloom_policy_error
@@ -63,6 +61,6 @@ exloom_config show; exloom_policy_load; echo "rc=$?"; exloom_policy_error
 
 A non-zero rc means `.exloom.yml` is invalid and the gate blocks every push: print the error and stop. Otherwise show both options, and name each `ignored` key: this exloom does not read it.
 
-## 6. Commit after the user confirms
+## 5. Commit after the user confirms
 
 List the files changed, ask for confirmation, then commit only those as `chore(exloom): set up exloom`. Commit on a branch of its own (`chore/exloom-setup`) when the main line is protected; that branch is not checked by the options it adds, so push it and open a pull request. The options take effect once it is merged: start features from the main line after that, never from the setup branch.

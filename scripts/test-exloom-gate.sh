@@ -1451,6 +1451,16 @@ for d in "$RDM" "$HIW" "$XR/skills/review-gate/SKILL.md" "$XR/skills/smoke-test/
      "$(grep -qE 'recommended only when a screen changes' "$d" && echo a)$(grep -qE 'skipped when only tests or docs changed' "$d" && echo b)$(grep -qE 'fixed and committed, and the review then covers that commit' "$d" && echo c)" "abc"
 done
 ok "F-001/R-15/AC-2 nothing says it runs on every branch or cannot reopen a review" "$(grep -lE 'Both run on every branch|cannot reopen a review|none of them can reopen a review' "$RDM" "$HIW" "$XR"/skills/*/SKILL.md | grep -c .)" "0"
+ok "HOW-IT-WORKS lists the steps after the build in the order the code runs them" \
+   "$(sed -nE 's/^\| `(build|smoke|review|fix|tests|proof|accept|accept-unproved|leftover|test-command|push)` \|.*/\1/p' "$HIW" | tr '\n' ' ')" "build smoke review fix tests proof accept accept-unproved leftover test-command push "
+ok "nothing says the full suite or the smoke test runs in another order" \
+   "$(grep -rnE 'build[`,]+ `?tests?`?, `?review|build, tests and|runs the tests, (sends|dispatches)|tests and reviews the branch|build each task, tests|after the tests pass the change is started|commit the tests run again|run tests the new code' "$XR/../../README.md" "$RDM" "$HIW" "$XR/skills" "$XR/agents" "$XR/hooks" "$XR/workflows")" ""
+XSU="$XR/skills/exloom-setup/SKILL.md"
+ok "/exloom-setup numbers its steps without a gap, each with something to do" \
+   "$(tr -d '\r' < "$XSU" | awk '/^## /{if (h && !b) print "empty: " h; h=$0; b=0; if ($2 != ++n ".") print "number: " h; next} NF{b=1} END{if (!b) print "empty: " h}')" ""
+ok "...and a changed option goes on to the step that shows the configuration" \
+   "$(grep -c "^## $(sed -nE 's/.*and go to step ([0-9]+)\..*/\1/p' "$XSU")\. Show the configuration" "$XSU")" "1"
+ok "no document offers a removed setting for approval" "$(grep -rl 'headless_approval' "$XR" --include='*.md')" ""
 BYP="$(cd "$HOOKS_ABS" && grep -lF 'EXLOOM_REVIEW_SKIP:-0' *.sh | tr '\n' ' ')"
 ok "F-001/R-16/AC-2 two hooks honour the bypass" "$BYP" "block-unverified-push.sh protect-verdicts.sh "
 for d in "$RDM" "$HIW"; do

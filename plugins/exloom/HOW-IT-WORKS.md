@@ -11,7 +11,7 @@ The README's quick start is two commands. This page is what `/exloom` does under
 | **Is this a quick fix?** | Yes skips the spec and the plan. The review and the tests are the same |
 | **What kind of work is this?** | **New feature**: the full flow below. **Bug fix**: `exloom:fixing-bugs` — reproduce it, commit the failing test with the fix; no spec, no plan. **Change to existing code**: a short change note instead of a spec; a plan only when there is more than one task |
 | **Review after each task, or once at the end?** | Once at the end (recommended): one review of the whole branch. After each task: L1 also reviews each plan task as it lands |
-| **Run the app once before review?** | Skip it (recommended unless a screen changes): only the automated tests run, and the record says so. Run it: after the tests pass the change is started and used once, and the result is recorded |
+| **Run the app once before review?** | Skip it (recommended unless a screen changes): only the automated tests run, and the record says so. Run it: once the build is done, before the review, the change is started and used once, and the result is recorded |
 | **Build in its own folder?** | Its own folder: the job gets a worktree beside the repository, and another feature can start here meanwhile. This folder: one job at a time |
 | **Prove a test catches the change?** | Asked here for a bug fix or a quick fix, with the spec approval for a new feature, and not for a change to existing code. Prove it: the tests are rerun without the change to show they catch it. Skip it: only a risky change is proved |
 
@@ -47,22 +47,22 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `spec` | a feature or a change needs one | `exloom:brainstorming` |
 | `spec-review` | the spec has not been read; one in another format is converted first | the lint and `exloom:spec-reviewer`, once. Its verdict is advice |
 | `design` | a new feature's spec has no `## Design` section | the files and components that change, the data flow, error handling and rejected alternatives, written into the spec from the code. It is approved with the spec |
-| `test-command` | the branch's test command differs from the main line's (in `.exloom.yml`, or its exloom 6 file), nobody has confirmed it, and it was not answered with the spec approval | one click, at the end with the other decisions: pin it, or not. The question must show the exact command; any other wording is refused before it is asked |
 | `spec-approval` | a new feature's spec has no approval from a person | a synopsis, then one click: Approve, or Change it. A headless run stands in for it, on the record |
 | `plan` | a multi-task change needs one | the run's `planner` follows `exloom:planning-for-handoff`; a hook records the plan's path |
 | `build` | tasks remain | the run's `builder`, one task and one commit at a time; a hook marks the task done for that plan, so a replaced plan starts from its first task. The tests the task changed then run, and a failure goes back to the builder |
-| `tests` | the pinned test command has not passed on this code | a hook runs `scripts/record-tests.sh`; on a failure the builder fixes the cause, three times at most |
 | `smoke` | the person did not skip the smoke test, and it has not run on this code | `/smoke-test`, once the build is done and before the review. It is recommended only when a screen changes, and skipped when only tests or docs changed. A failure is fixed and committed, and the review then covers that commit; three tries at most, after which it is reported, not a stop |
 | `review` | a required reviewer has not covered this code | the run dispatches every required reviewer at once, the others alongside L1; they are asked again when a later commit changes risky code. Past 2000 changed lines L1 reads the branch in parts, in parallel, and its review counts only when every part has a verdict. Each returns its verdict and a hook records it |
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim; the tests the fix touched run, then the same reviewer in verify mode, before the full suite |
-| `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket. A HIGH pre-existing finding of the security auditor is asked of the person here too |
+| `tests` | the pinned test command has not passed on this code | a hook runs `scripts/record-tests.sh`; on a failure the builder fixes the cause, three times at most |
 | `proof` | a risky change, or one where the person answered `Prove it`, has no proof run on this code | `scripts/prove-change-is-tested.sh` |
+| `accept` | findings are still open after three fix rounds, and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket. A HIGH pre-existing finding of the security auditor is asked of the person here too |
 | `accept-unproved` | a proof is owed and no test is proved to catch the change | one click: ship it anyway, or add a test |
 | `leftover` | the tests ran with an untracked file the builder called generated, and no person has left it out | one click per path, bound to its contents: leave it out of git, or commit or delete it |
+| `test-command` | the branch's test command differs from the main line's (in `.exloom.yml`, or its exloom 6 file), nobody has confirmed it, and it was not answered with the spec approval | one click, at the end with the other decisions: pin it, or not. The question must show the exact command; any other wording is refused before it is asked |
 | `push` | the three guarantees hold | the gate lets it through |
 | `blocked` | a plan task could not be built (the rest is), or the gate cannot name a next step | read the reason it gives |
 
-Work comes before questions: `accept`, `accept-unproved` and `leftover` are reached only when no review, fix, proof or task is still owed, so a person is asked everything at once, at the end.
+Work comes before questions: `accept`, `accept-unproved`, `leftover` and `test-command` are reached only when no review, fix, proof or task is still owed, so a person is asked everything at once, at the end.
 
 Running the tests, the smoke test or the proof commits no code. The smoke test comes before the review so that a fix it leads to is reviewed with the rest. After a fix the reviewer checks it first and the full suite runs at the end, so the tests record is always the whole suite at the pushed commit.
 

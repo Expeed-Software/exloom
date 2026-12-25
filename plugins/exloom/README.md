@@ -19,7 +19,7 @@ So exloom splits the work in two.
 
 **People decide what only people can decide.** What to build (the spec), and what to do about a problem the review could not get fixed. Each decision is a click in a dialog, and exloom records the click itself. A sentence the assistant writes in a file does not count.
 
-**Everything else runs without anyone watching.** After the spec is approved, a fixed script plans the work, builds it task by task, runs the tests, sends the result to independent reviewer agents and has their findings fixed. The order of those steps is in the script, not in instructions the assistant may or may not follow, and each result is written down by exloom, never by the agent that produced it.
+**Everything else runs without anyone watching.** After the spec is approved, a fixed script plans the work, builds it task by task, sends the result to independent reviewer agents, has their findings fixed and runs the tests. The order of those steps is in the script, not in instructions the assistant may or may not follow, and each result is written down by exloom, never by the agent that produced it.
 
 **Then the push is checked.** Before code leaves the developer's machine, exloom looks for three records: a person approved the spec, the final code was reviewed, and the tests passed on that code. If one is missing, the push is refused with the reason.
 
@@ -36,7 +36,7 @@ exloom now has three parts, each doing the one thing it is suited to:
 | Part | What it is | What it does |
 |---|---|---|
 | The conversation | one short skill, `/exloom` | Talks with the person: the questions at the start, the spec, the approval, and any decision on a finding. Nothing else. |
-| The run | a script (`workflows/run.js`) | Holds the order of the steps as code: plan, build each task, tests, review, fix, up to three rounds. It asks exloom "what is next?", starts the agent for that step, and repeats. An agent does its one step and cannot choose the next. |
+| The run | a script (`workflows/run.js`) | Holds the order of the steps as code: plan, build each task, review, fix (up to three rounds), tests. It asks exloom "what is next?", starts the agent for that step, and repeats. An agent does its one step and cannot choose the next. |
 | The records and the gate | shell hooks that Claude Code runs itself | Write down each result as it happens (a person's click, a reviewer's verdict, a test run) and check those records before a push. The assistant cannot write these records, and a hook refuses if it tries. |
 
 Four things follow from that:
@@ -82,7 +82,7 @@ Updating requires a session restart, not just a reload — hooks are read at ses
 ## Quick start
 
 1. `/exloom-setup` — once per repository: turns the gate on, pins your test command, and commits the settings.
-2. `/exloom` — on any feature branch: runs the next step (spec, plan, build, tests, review, fix) until the branch can be pushed. `/exloom status` prints where it stands in one line.
+2. `/exloom` — on any feature branch: runs the next step (spec, plan, build, review, fix, tests) until the branch can be pushed. `/exloom status` prints where it stands in one line.
 
 [How it works](HOW-IT-WORKS.md) has the start questions and every step `/exloom` runs, for when you want to run one yourself. [Roadmap](ROADMAP.md) says what comes after 7.0.
 
@@ -202,7 +202,7 @@ Runs with no one present: a run you start with nobody to ask (`claude -p`, the S
 
 1. Install exloom and run `/exloom-setup`.
 2. `git checkout -b try/exloom-gate`, make a small code change, **commit it**.
-3. `/exloom` — creates the checklist, asks the start questions, runs the tests, dispatches the reviewer and records the reviewed commit, until it reports the branch ready.
+3. `/exloom` — creates the checklist, asks the start questions, dispatches the reviewer, records the reviewed commit and runs the tests, until it reports the branch ready.
 4. `git push` is allowed.
 5. Make **another** code commit without re-reviewing, then push again — **blocked**. The review no longer covers the tip.
 

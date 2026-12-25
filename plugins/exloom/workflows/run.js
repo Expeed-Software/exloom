@@ -1,6 +1,6 @@
 export const meta = {
   name: 'run',
-  description: 'exloom: plan, build, test, review and fix this branch until it is ready to push or a person has to decide',
+  description: 'exloom: plan, build, review, fix and test this branch until it is ready to push or a person has to decide',
   whenToUse: 'Started by /exloom once the person has answered the start questions and approved the spec. Do not start it directly.',
   phases: [{ title: 'Plan' }, { title: 'Build' }, { title: 'Tests' }, { title: 'Review' }, { title: 'Fix' }, { title: 'Report' }],
 }
