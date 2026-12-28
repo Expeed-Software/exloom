@@ -714,7 +714,7 @@ ok "...nor a path outside the repository" "$(step exloom:planner '{"plan":"../p.
 ok "the planner's committed plan is recorded by the hook" "$(step exloom:planner '{"plan":"docs/p.md","status":"done","note":"n"}' r5 | f recorded)" "true"
 ok "...in the checklist's Plan line, committed" "$(git show HEAD:$CL | grep -c '^\*\*Plan:\*\* docs/p.md$')" "1"
 
-repo tc1; printf '{}\n' > package.json; mkdir -p node_modules/.bin; printf '#!/bin/sh\nexit 1\n' > node_modules/.bin/jest; chmod +x node_modules/.bin/jest
+repo tc1; printf '{"devDependencies":{"jest":"29"}}\n' > package.json; mkdir -p node_modules/.bin; printf '#!/bin/sh\nexit 1\n' > node_modules/.bin/jest; chmod +x node_modules/.bin/jest
 printf 'node_modules/\n' > .gitignore; commit; TF="$(git rev-parse HEAD)"; code src/a.test.js; run_started "$X/workflows/run.js" t1
 ok "after a task, the tests it changed run alone, through the hook" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | f passed)" "false"
 ok "...with the narrowed command" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | grep -c 'check: ./node_modules/.bin/jest')" "1"
@@ -723,6 +723,9 @@ ok "...and leaves no report file in the folder" "$([[ -e .exloom-jest.json ]] &&
 printf '#!/bin/sh\nexit 0\n' > node_modules/.bin/jest
 ok "...and pass when they pass" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "true"
 ok "...writing no proof record" "$([[ -f $V/proof.json ]] && echo yes || echo no)" "no"
+cp package.json "$REG/pj"; printf '{"scripts":{"test":"bun test"}}\n' > package.json
+ok "a package.json that names no Jest is not run with Jest: the full suite is the check" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | grep -c 'check: not run')$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "1true"
+cp "$REG/pj" package.json
 printf '#!/bin/sh\nexit 1\n' > node_modules/.bin/jest; mkdir -p frontend/node_modules/.bin; printf '{"devDependencies":{"vitest":"2"}}\n' > frontend/package.json
 printf '#!/bin/sh\nexit 0\n' > frontend/node_modules/.bin/vitest; chmod +x frontend/node_modules/.bin/vitest; commit; TF="$(git rev-parse HEAD)"; code frontend/src/b.test.ts
 ok "a test in a folder with its own setup runs with that folder's tool" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | grep -c "check: cd 'frontend' && ./node_modules/.bin/vitest run .* 'src/b.test.ts'")" "1"

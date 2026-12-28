@@ -172,7 +172,7 @@ _adapter() { ( cd "${1:-.}" 2>/dev/null && _adapter_here ); }
 _adapter_here() {
   if   [[ -f gradlew || -f build.gradle || -f build.gradle.kts ]]; then echo gradle
   elif [[ -f package.json ]] && grep -q '"vitest"' package.json 2>/dev/null; then echo vitest
-  elif [[ -f package.json ]]; then echo jest
+  elif [[ -f package.json ]] && grep -q 'jest' package.json 2>/dev/null; then echo jest
   elif [[ -f pytest.ini || -f pyproject.toml || -f setup.cfg || -f tox.ini ]]; then echo pytest
   elif [[ -f pubspec.yaml ]]; then echo flutter
   elif compgen -G "*.sln" >/dev/null 2>&1 || compgen -G "*.csproj" >/dev/null 2>&1; then echo dotnet
