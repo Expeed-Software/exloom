@@ -41,14 +41,6 @@ comm -23 <(grep -oE 'F-[0-9]+/R-[0-9]+/AC-[0-9]+' "$SPEC" | sort -u) \
 
 A spec criterion no task cites is forgotten scope. A plan ref the spec does not define was invented. A task citing no ref is scope creep.
 
-What the test run proved:
-
-```bash
-sed -n 's/.*"criteria":"\([^"]*\)".*/\1/p' .claude/reviews/<branch>.verdicts/proof.json | tail -1
-```
-
-That list holds only criteria whose test passed with the change and failed without it. A cited criterion missing from it has no test that notices it.
-
 Then give each spec criterion one status, with evidence (file, function, assertion):
 
 - **Verified** — the diff shows code or a test that meets it.

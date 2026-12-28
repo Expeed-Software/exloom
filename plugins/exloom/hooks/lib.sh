@@ -886,7 +886,19 @@ _exloom_g2() {   # <checklist> <tip>
 
 _exloom_tests_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/tests.json" | grep -F '"check":"tests"' | tail -1; }   # <checklist> <tip>
 _exloom_proof_said() { printf 'proof: %s' "$(_exloom_proof_line "$1" "$2" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' | grep . || echo 'not run')"; }   # <checklist> <tip>
-_exloom_proof_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -F '"result":' | tail -1; }
+_exloom_proof_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -E '"result":"(PROVED|NOT_PROVED|NOT_TESTABLE)"' | tail -1; }
+exloom_proof_undo() {   # <base>: a file left as the base had it goes back to what the commit has; nothing else is touched
+  local st f
+  while IFS=$'\t' read -r st f; do
+    [[ -n "$f" ]] || continue
+    if [[ "$st" == D ]]; then
+      [[ -f "$f" && "$(git hash-object -- "$f" 2>/dev/null)" == "$(git rev-parse -q --verify "$1:$f")" ]] || continue
+      git rm -q -f --cached --ignore-unmatch -- "$f" >/dev/null 2>&1; rm -f -- "$f"
+    elif [[ ! -e "$f" || ( "$st" != A && "$(git hash-object -- "$f" 2>/dev/null)" == "$(git rev-parse -q --verify "$1:$f")" ) ]]; then
+      git restore --source=HEAD --staged --worktree -- "$f" >/dev/null 2>&1
+    fi
+  done < <(git -c core.quotepath=false diff --no-renames --name-status "$1" HEAD -- . ':(exclude).claude' 2>/dev/null)
+}
 
 exloom_smoke_wanted() {   # <checklist> <tip>: unless the person chose to skip it, or the change has no app code to start
   local base

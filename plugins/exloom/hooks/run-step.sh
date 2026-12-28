@@ -89,16 +89,19 @@ _next_json() {   # <tasks the run passed over>: the next step, as the run reads 
 
 case "$AT" in
 exloom:step-next)
+  _trusted && exloom_proof_undo "$(exloom_fork_point HEAD 2>/dev/null)"
   _fill "$(_next_json "$(_in task | tr -cd '0-9A-Za-z.,-')")"
   ;;
 exloom:tester)
-  git diff --quiet HEAD -- . ':(exclude).claude/reviews' 2>/dev/null || _deny "Tracked files differ from the commit. Put them back with: git checkout HEAD -- ':(top)' ':(top,exclude).claude/reviews'  Then return the structured output again."
+  exloom_proof_undo "$(exloom_fork_point HEAD 2>/dev/null)"
+  git diff --quiet HEAD -- . ':(exclude).claude/reviews' 2>/dev/null || _deny "Tracked files differ from the commit: $(git diff --name-only HEAD -- . ':(exclude).claude/reviews' | head -5 | tr '\n' ' '). Put each back as the commit has it, then return the structured output again."
   ok=false; [[ "$(_bool passed)" == true ]] && ok=true; kind="$(_in kind | tr -cd 'a-z')"; proof="$(_in proof | tr -cd 'A-Z_')"; rec=false
   out="$(_in output | tail -40 | cut -c1-400)"; cmd="$(_in command | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)"
   if _trusted && [[ -f "$CL" ]] && mkdir -p "$V" 2>/dev/null; then
     h="$(git rev-parse HEAD)"; now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     case "$kind" in
-      full) printf '%s\n' "$out" > "$V/tests.out"; rec=true
+      full) [[ -n "$cmd" ]] || _deny "A full run names the command that ran."
+        printf '%s\n' "$out" > "$V/tests.out"; rec=true
         prev="$(grep -F '"check":"tests"' "$V/tests.json" 2>/dev/null | tail -1)"; re=""   # a pass of code whose last run failed is a second run, and stays one
         [[ $ok == true ]] && [[ "$prev" == *'"exit":1,'* || "$prev" == *'"retried":true'* ]] && _exloom_same_tree "$(printf '%s' "$prev" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')" "$h" && re=',"retried":true'
         printf '{"check":"tests","head":"%s","cmd":"%s","exit":%s,"output":"tests.out","at":"%s","left":"%s"%s}\n' "$h" "$cmd" "$([[ $ok == true ]] && echo 0 || echo 1)" "$now" "$(_exloom_left_prints "$V")" "$re" >> "$V/tests.json" ;;

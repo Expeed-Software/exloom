@@ -596,7 +596,16 @@ ok "the run's tests step is the tester" "$(grep -c "agentType: 'exloom:tester'" 
 printf 'edit\n' >> src/a.txt
 ok "a tracked file that differs from the commit is refused, and nothing is recorded" "$(step exloom:tester "$TFULL" t0 | grep -c '"permissionDecision":"deny".*Tracked files differ from the commit')$([[ -f $V/tests.json ]] && echo yes || echo no)" "1no"
 git checkout -q HEAD -- src/a.txt
+ok "a full run that names no command is refused" "$(step exloom:tester '{"passed":true,"kind":"full","command":"","output":"o"}' t0 | grep -c '"permissionDecision":"deny".*names the command')$([[ -f $V/tests.json ]] && echo yes || echo no)" "1no"
 ok "exloom's own records, not yet committed, are no such difference" "$(git status --porcelain -- "$V" | grep -c .)$(step exloom:tester '{"passed":true,"kind":"changed","command":"c","output":"o"}' t0 | grep -c '"permissionDecision":"allow"')" "11"
+UB="$(exloom_fork_point HEAD)"; git rm -q src/base.txt; printf 'branch\n' > src/a.txt; printf 'n\n' > src/new.txt; commit "feat: delete one, change one, add one"
+git show "$UB:src/base.txt" > src/base.txt; git add src/base.txt; git restore --source="$UB" --worktree -- src/a.txt 2>/dev/null || rm -f src/a.txt; rm -f src/new.txt
+ok "files a proof left as the base had them are put back before the tester's answer is read" "$(step exloom:tester '{"passed":true,"kind":"changed","command":"c","output":"o"}' t0 | grep -c '"permissionDecision":"allow"')$([[ -e src/base.txt ]] && echo left)$(cat src/a.txt)$(cat src/new.txt)$(git status --porcelain -- src | grep -c .)" "1branchn0"
+git show "$UB:src/base.txt" > src/base.txt
+ok "...and before the next step is named, when the tester never answered" "$(step exloom:step-next '{"step":"pending"}' t0 >/dev/null; [[ -e src/base.txt ]] && echo left || echo gone)" "gone"
+printf 'mine\n' > src/base.txt
+ok "a file that is not as the base had it is left alone" "$(exloom_proof_undo "$UB"; cat src/base.txt)" "mine"
+rm -f src/base.txt
 ok "a run of only the changed tests is recorded nowhere" "$(step exloom:tester '{"passed":true,"kind":"changed","command":"c","output":"o"}' t0 | f recorded)$([[ -f $V/tests.json ]] && echo yes || echo no)" "falseno"
 ok "a full run that failed is recorded as failed at this commit, whatever else the answer says" "$(step exloom:tester '{"passed":false,"kind":"full","command":"bash run-tests.sh","output":"1 failed","recorded":true}' t0 | f passed)$(tail -1 $V/tests.json | grep -c "\"head\":\"$(git rev-parse HEAD)\",.*\"exit\":1,")" "false1"
 ok "...so the tests are still the step that is owed" "$(g3)" "not met|tests"
