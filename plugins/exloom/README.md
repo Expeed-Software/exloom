@@ -159,8 +159,9 @@ The proof records one of three results, shown in the report:
 - `PROVED`: a changed test fails on the old code because the changed behaviour is missing, and every changed test passes on the branch.
 - `NOT_PROVED`: the changed tests pass without the change, or the branch changed no test.
 - `NOT_TESTABLE`: the branch changed nothing a test could notice: only tests, documentation or comments.
+- `NOT_RUNNABLE`: the changed tests cannot be compiled or loaded without the change, so nothing is shown either way.
 
-Where the proof is owed, anything but `PROVED` or `NOT_TESTABLE` needs a person's yes before the push.
+Where the proof is owed, `NOT_PROVED` needs a person's yes before the push: there the tests can be made to notice the change. The others are reported and ask nothing.
 
 **Upgrading from 6.x:**
 

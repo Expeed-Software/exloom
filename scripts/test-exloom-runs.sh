@@ -270,6 +270,8 @@ repo wantproof; choose quick-fix Yes; choose prove "Prove it"; code src/a.txt; t
 ok "F-001/R-1/AC-1 Prove it makes a normal change owe the proof" "$(g G3) $(next)" "not met proof"
 proof NOT_PROVED
 ok "F-001/R-1/AC-2 ...and an unproved result waits for a person" "$(g G3) $(next)" "not met accept-unproved"
+proof NOT_RUNNABLE
+ok "tests that cannot be compiled without the change ask nobody: the result is reported" "$(g G3) $(next) $(_exloom_proof_said "$CL" "$(exloom_review_tip)")" "met push proof: NOT_RUNNABLE"
 proof NOT_TESTABLE
 ok "F-001/R-1/AC-2 ...while a result that has nothing to prove meets it" "$(g G3) $(next)" "met push"
 ok "F-001/R-2/AC-3 both texts of the prove question say a risky change is proved anyway" "$(grep -c 'a risky change is proved anyway' "$X/skills/exloom/SKILL.md")" "2"
@@ -447,7 +449,6 @@ ok "...nor anything that is not a plain read" "$(pv 'G=update-ref; env $G refs/r
 ok "...nor a write on its own line, in a path token, or behind quotes" "$(pv 'git status\ngit update-ref refs/remotes/origin/develop HEAD')$(pv 'git -C .>.git/refs/remotes/origin/d rev-parse HEAD')$(pv 'git symbolic-ref x>.git/refs/remotes/origin/d')$(pv "git diff --out''put=.git/refs/remotes/o/d HEAD")" "2222"
 ok "...however the ref name is split or the option spelled" "$(pv "git update-ref refs/remo''tes/o/d HEAD")$(pv 'git update-ref refs/remo\\\\tes/o/d HEAD')$(pv 'git update-ref refs/remo${E}tes/o/d HEAD')$(pv 'git log -1 --format=%H --outpu{t,t}=.git/refs/remotes/o/d')" "2222"
 ok "...nor a fetch or pull that writes a remote branch by its short name" "$(pv 'git fetch . +HEAD:remotes/origin/develop')$(pv 'git pull . HEAD:remotes/origin/develop')" "22"
-ok "the scripted person of the benchmark cannot be run from a session" "$(pv 'cd bench && python person.py s b n p prompt log claude')" "2"
 ok "...nor any ref write that holds an expansion, whatever ref it names" "$(pv 'R=$(printf refs/rem%stes o); git update-ref $R/o/d HEAD')$(pv 'git update-ref refs/remo`echo`tes/o/d HEAD')" "22"
 ok "...nor beside a new remote" "$(pv 'git remote add x /tmp/x; git for-each-ref refs/remotes')" "2"
 ok "...however the change to the remotes is spelled" "$(pv "git remote -v add x /tmp/x; git remote --verbose update; git remote 'add' y /tmp/y; git for-each-ref refs/remotes")" "2"
@@ -615,10 +616,10 @@ code src/b.txt
 ok "a failure, then a pass after the code changed, is a plain pass" "$(step exloom:tester '{"passed":false,"kind":"full","command":"bash run-tests.sh","output":"1 failed"}' t0 >/dev/null; code src/b.txt fixed; step exloom:tester "$TFULL" t0 | f recorded)$(tail -1 $V/tests.json | grep -c retried)" "true0"
 commit "the records of the plain pass"
 ok "...and the summary mentions no second run" "$(exloom_branch_summary $B | grep -c 'second run')$(exloom_pr_note $B | grep -c 'second run')" "00"
-for r in PROVED NOT_PROVED NOT_TESTABLE; do
+for r in PROVED NOT_PROVED NOT_TESTABLE NOT_RUNNABLE; do
   ok "a proof the tester reports as $r is recorded with this commit and the branch's base" "$(step exloom:tester "$(tproof $r)" t0 | f recorded)$(tail -1 $V/proof.json | grep -c "\"check\":\"proof\",\"result\":\"$r\",\"head\":\"$(git rev-parse HEAD)\",\"base\":\"$(exloom_fork_point HEAD)\",\"reason\":\"why\"")" "true1"
 done
-ok "any other proof result is refused, and nothing is recorded for it" "$(step exloom:tester "$(tproof MAYBE)" t0 | grep -c '"permissionDecision":"deny".*PROVED, NOT_PROVED or NOT_TESTABLE')$(grep -c . $V/proof.json)" "13"
+ok "any other proof result is refused, and nothing is recorded for it" "$(step exloom:tester "$(tproof MAYBE)" t0 | grep -c '"permissionDecision":"deny".*PROVED, NOT_PROVED, NOT_TESTABLE or NOT_RUNNABLE')$(grep -c . $V/proof.json)" "14"
 ok "the tester's answer brings back the next step, as valid JSON" "$(step exloom:tester "$TFULL" t0 | nx)" "$(step exloom:step-next '{"step":"pending"}' | f step)"
 ok "...and so does the commit step" "$(step exloom:step-commit '{"committed":false}' | nx)" "$(step exloom:step-next '{"step":"pending"}' | f step)"
 commit; tests

@@ -886,7 +886,7 @@ _exloom_g2() {   # <checklist> <tip>
 
 _exloom_tests_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/tests.json" | grep -F '"check":"tests"' | tail -1; }   # <checklist> <tip>
 _exloom_proof_said() { printf 'proof: %s' "$(_exloom_proof_line "$1" "$2" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' | grep . || echo 'not run')"; }   # <checklist> <tip>
-_exloom_proof_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -E '"result":"(PROVED|NOT_PROVED|NOT_TESTABLE)"' | tail -1; }
+_exloom_proof_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -E '"result":"(PROVED|NOT_PROVED|NOT_TESTABLE|NOT_RUNNABLE)"' | tail -1; }
 exloom_proof_undo() {   # <base>: a file left as the base had it goes back to what the commit has; nothing else is touched
   local st f
   while IFS=$'\t' read -r st f; do
@@ -946,7 +946,7 @@ _exloom_g3() {   # <checklist> <tip>
     res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
     [[ -n "$sha" && "$line" == *"\"base\":\"$(exloom_fork_point "$2" 2>/dev/null)\""* ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this change has no proof run on this code\tproof\n' "$how"; return 1; }
     case "$res" in
-      PROVED|NOT_TESTABLE) ;;
+      PROVED|NOT_TESTABLE|NOT_RUNNABLE) ;;
       *) accepted=1
          if _exloom_headless_record "$1" "$2" unproved "$sha"; then :; else
          _exloom_person_log "$1" "$2" 0 | grep -F '"key":"unproved"' | grep -qF "\"answer\":\"$sha\"" || { printf 'not met\t%s, but no test is proved to catch this change (%s)\taccept-unproved\n' "$how" "$res"; return 1; }

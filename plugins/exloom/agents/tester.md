@@ -21,6 +21,6 @@ The prompt names one job.
 4. Run the changed tests. Read why each one fails.
 5. Put the branch back: `git restore --worktree -- <each of those files>`, and delete each file the branch deleted. `git status --short` must then show none of them.
 6. Run the changed tests again. They must pass.
-Return proof PROVED only when, on the old code, a changed test failed because the behaviour the branch adds or changes was missing or different, and every changed test passes on the branch. A test that only fails to load, and asserts nothing about that behaviour, proves nothing. Otherwise return NOT_PROVED. Say why in reason, in one sentence.
+Return proof PROVED only when, on the old code, a changed test failed because the behaviour the branch adds or changes was missing or different, and every changed test passes on the branch. If on the old code the changed tests could not be compiled or loaded at all, because they use what the branch adds, and they pass on the branch, return NOT_RUNNABLE: nothing was shown either way. Otherwise return NOT_PROVED. Say why in reason, in one sentence.
 
-Return, for every job: passed (true only when the command you ran exited 0; for proof, when the result is PROVED or NOT_TESTABLE), kind as the prompt says, command (the exact command you ran), output (the last 40 lines of its output, with the counts of tests passed and failed), and for proof the result and reason.
+Return, for every job: passed (true only when the command you ran exited 0; for proof, when the result is not NOT_PROVED), kind as the prompt says, command (the exact command you ran), output (the last 40 lines of its output, with the counts of tests passed and failed), and for proof the result and reason.

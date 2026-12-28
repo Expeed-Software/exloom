@@ -81,9 +81,9 @@ The tester puts the old code back under the tests the branch changed and runs th
 
 It runs **only the tests your diff touches**. A branch that changed no test is `NOT_PROVED`; one that changed only tests, documentation or comments is `NOT_TESTABLE`.
 
-A test that only fails to load on the old code, and asserts nothing about the changed behaviour, proves nothing.
+Tests that cannot be compiled or loaded on the old code show nothing either way: `NOT_RUNNABLE`, reported and not asked about.
 
-It is a report: `PROVED`, `NOT_PROVED` or `NOT_TESTABLE`, in the checklist and the summary. It holds a push only where it is owed and nothing is proved, and then only until a person says to ship it.
+It is a report: `PROVED`, `NOT_PROVED`, `NOT_TESTABLE` or `NOT_RUNNABLE`, in the checklist and the summary. It holds a push only where it is owed and the result is `NOT_PROVED`, and then only until a person says to ship it.
 
 The **whole suite** is guarantee 3: the tester runs it once in the folder the work is in, the way the project itself says (its CLAUDE.md, README and build files), and edits and commits nothing. `hooks/run-step.sh` records the result in `<branch>.verdicts/tests.json` and `tests.out`, and refuses it while tracked files differ from the commit. When a run fails and a second run of the same code passes, the record, the report, the branch summary and the pull request note say the tests passed on a second run after a failure.
 

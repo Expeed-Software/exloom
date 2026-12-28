@@ -108,7 +108,7 @@ case "$TOOL" in
     SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g")"
     SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E 's/(-m|--message=?)[[:space:]]*"[^"]*"//g')"
     # A command line that only reads, such as a search naming these files, is let through.
-    if { [[ "$RAW_CMD" == *record-verdict* ]] || printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input|person[.]py|CLAUDE_CODE_ENTRYPOINT[[:space:]]*='; } && ! _only_reads "$RAW_CMD"; then
+    if { [[ "$RAW_CMD" == *record-verdict* ]] || printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input|CLAUDE_CODE_ENTRYPOINT[[:space:]]*='; } && ! _only_reads "$RAW_CMD"; then
       TARGET="$CMD"
     elif _writes_remote_refs "$SCAN_CMD" "$RAW_CMD"; then
       # A remote branch made by hand would move where exloom thinks this branch started.

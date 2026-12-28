@@ -33,7 +33,7 @@ Every one is read from a recorded event: a person's click, a reviewer's verdict 
 
 The proof runs on a risky change, or when the person chose `Prove it`. The smoke test is recommended only when a screen changes, and skipped when only tests or docs changed or the person chose `Skip it`.
 
-- **The proof**: `exloom:tester` runs the tests the branch changed on the old code (they must fail because the changed behaviour is missing) and on the branch (they must pass), and the run's hook records `PROVED`, `NOT_PROVED` or `NOT_TESTABLE`. With nothing proved the push waits until a person accepts that.
+- **The proof**: `exloom:tester` runs the tests the branch changed on the old code (they must fail because the changed behaviour is missing) and on the branch (they must pass), and the run's hook records `PROVED`, `NOT_PROVED`, `NOT_TESTABLE` or `NOT_RUNNABLE` (the tests cannot be compiled or loaded without the change). On `NOT_PROVED` the push waits until a person accepts that.
 - **The smoke test**: the command run and what it printed, recorded by `record-smoke.sh`. A failure is fixed and committed, and the review then covers that commit.
 
 The gate proves a reviewer ran, never that the review was good.
