@@ -173,13 +173,13 @@ _adapter_here() {
   if   [[ -f gradlew || -f build.gradle || -f build.gradle.kts ]]; then echo gradle
   elif [[ -f package.json ]] && grep -q '"vitest"' package.json 2>/dev/null; then echo vitest
   elif [[ -f package.json ]] && grep -q 'jest' package.json 2>/dev/null; then echo jest
-  elif [[ -f package.json ]]; then echo js   # its own project with a runner exloom cannot narrow, never the stack of a folder above
   elif [[ -f pytest.ini || -f pyproject.toml || -f setup.cfg || -f tox.ini ]]; then echo pytest
   elif [[ -f pubspec.yaml ]]; then echo flutter
   elif compgen -G "*.sln" >/dev/null 2>&1 || compgen -G "*.csproj" >/dev/null 2>&1; then echo dotnet
   elif [[ -f mvnw || -f pom.xml ]]; then echo maven
   elif [[ -f go.mod ]]; then echo go
   elif [[ -f Cargo.toml ]]; then echo cargo
+  elif [[ -f package.json ]]; then echo js   # its own project with a runner exloom cannot narrow, never the stack of a folder above
   else echo none
   fi
 }
@@ -216,6 +216,7 @@ _narrow_cmd() {   # _narrow_cmd <adapter> <paths…>
   [[ $# -gt 0 ]] || { printf ''; return 0; }
   local p sel=""
   for p in "$@"; do [[ "$p" =~ ^[A-Za-z0-9_./@+-]+$ ]] || { printf ''; return 0; }; done   # the result is eval'd
+  [[ "$a" == jest || "$a" == vitest ]] || for p in "$@"; do [[ "$p" =~ \.[cm]?[jt]sx?$ ]] && { printf ''; return 0; }; done
   case "$a" in
     gradle)   # one task per module and source set, so a filter never meets a module without that test
       local t task grp="" out=""   # task: the source set's own Test task, named after it
