@@ -776,7 +776,7 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
   echo "     That earns the three-run proof, which is the strongest evidence here."
   echo "  2. If the change is PURELY ADDITIVE — a new API, a new control — then"
   echo "     no such interface exists and this proof cannot apply, however the"
-  echo "     test is written. It counts where a person chose New feature at the start."
+  echo "     test is written. Where a proof is owed a person is asked whether to ship it."
   echo
   echo "--- last 25 lines ---"; tail -25 "$WT/.exloom-out" 2>/dev/null
   exit 0

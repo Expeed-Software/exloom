@@ -176,7 +176,7 @@ The proof records one of these results, all shown in the report:
 
 - `PROVED`: a test fails without the change and passes with it.
 - `NOT_PROVED`: the tests ran and passed without the change.
-- `NOT_APPLICABLE`: the tests do not load without the change. It counts only where a person chose `New feature` at the start: a new feature's tests cannot run without it.
+- `NOT_APPLICABLE`: the tests do not load without the change. Nothing is proved.
 - `NOT_TESTABLE`: every changed file is a style, asset, lockfile, dependency manifest, config file or document.
 - `TESTS_ONLY`: only tests changed.
 - `NO_NEW_BEHAVIOUR`, `NO_TEST_CHANGED`: no test changed.
@@ -184,7 +184,7 @@ The proof records one of these results, all shown in the report:
 - `NOT_RUN`: the proof did not run to an end. When exloom cannot narrow to the changed tests it runs the whole suite, and stops each such run after 120 seconds.
 - `PROOF_ERROR`: without the change the tests stop on an error instead of failing an assertion, so nothing is shown.
 
-Where the proof is owed, anything but `PROVED`, `TESTS_ONLY`, `NOT_TESTABLE` or a new feature's `NOT_APPLICABLE` needs a person's yes before the push.
+Where the proof is owed, anything but `PROVED`, `TESTS_ONLY` or `NOT_TESTABLE` needs a person's yes before the push.
 
 **Upgrading from 6.x:**
 
