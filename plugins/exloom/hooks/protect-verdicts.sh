@@ -110,11 +110,6 @@ case "$TOOL" in
     # A command line that only reads, such as a search naming these files, is let through.
     if { [[ "$RAW_CMD" == *record-verdict* ]] || printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input|person[.]py|CLAUDE_CODE_ENTRYPOINT[[:space:]]*='; } && ! _only_reads "$RAW_CMD"; then
       TARGET="$CMD"
-    elif printf '%s' "$SCAN_CMD" | grep -Eq 'record-tests[.]sh' \
-         && ! _only_reads "$RAW_CMD" \
-         && ! printf '%s' "$RAW_CMD" | grep -Eq '^[[:space:]]*(cd[[:space:]]+"?[A-Za-z0-9_./:\\ ~-]+"?[[:space:]]*&&[[:space:]]*)?(bash[[:space:]]+)?"?[A-Za-z0-9_${}./:\\-]*record-tests[.]sh"?([[:space:]]+2>&1)?([[:space:]]*\|[[:space:]]*(tail|head)([[:space:]]+-n)?[[:space:]]+-?[0-9]+)?[[:space:]]*$'; then
-      # The test run is evidence only as the bare command: a prefix can swap the tools it runs.
-      TARGET="$CMD"
     elif _writes_remote_refs "$SCAN_CMD" "$RAW_CMD"; then
       # A remote branch made by hand would move where exloom thinks this branch started.
       # Only Claude Code runs this hook, with the person's own answer; run by hand it would forge one.

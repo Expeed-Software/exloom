@@ -12,18 +12,16 @@ REG="${TMPDIR:-/tmp}/exloom-runs.$$"; mkdir -p "$REG"
 trap 'cd /; rm -rf "$REG"' EXIT
 . "$X/hooks/lib.sh"
 CFG="$X/scripts/config.sh"
-xset() { bash "$CFG" set "$@" >/dev/null 2>&1; }
 
 PASS=0; FAIL=0
 ok() { if [[ "$2" == "$3" ]]; then echo "  PASS  $1"; PASS=$((PASS+1)); else echo "  FAIL  $1 — got '$2', want '$3'"; FAIL=$((FAIL+1)); fi; }
 section() { echo "== $1 =="; }
 
 B=feat/x; CL=.claude/reviews/$B.md; V=.claude/reviews/$B.verdicts
-repo() {   # repo <name> [nopin]: a gated repo on feat/x; the test command is pinned on the base unless nopin
+repo() {   # repo <name>: a gated repo on feat/x
   local d="$REG/$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/.claude"; cd "$d" || exit 1
   git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
   bash "$CFG" init >/dev/null 2>&1; printf 'x\n' > src/base.txt; printf 'exit 0\n' > run-tests.sh
-  [[ "${2:-}" == nopin ]] || xset test_command 'bash run-tests.sh'
   git add -A >/dev/null 2>&1; git commit -qm base; git update-ref refs/remotes/origin/main HEAD
   git checkout -q -b $B; mkdir -p "$V"
   printf '# Review: %s\n\n**Base branch:** auto\n**Spec:** none\n**Plan:** none\n' "$B" > "$CL"
@@ -43,7 +41,11 @@ verdict() {   # verdict <agent> <APPROVED|REJECTED> [findings: "SEV<TAB>SCOPE<TA
   bash "$X/scripts/record-verdict.sh" --agent "$a" --verdict "$v" --round-needed "$([[ $v == APPROVED ]] && echo NO || echo YES)" \
     --head "$(git rev-parse HEAD)" --findings "$f" "$@" >/dev/null 2>&1
 }
-tests() { bash "$X/scripts/record-tests.sh" >/dev/null 2>&1; }
+tests() {   # the record a tester leaves for a full run at HEAD
+  local rc=0; bash run-tests.sh > "$V/tests.out" 2>&1 || rc=1
+  printf '{"check":"tests","head":"%s","cmd":"bash run-tests.sh","exit":%s,"output":"tests.out","at":"2026-01-01T00:00:00Z","left":"%s"}\n' "$(git rev-parse HEAD)" "$rc" "$(_exloom_left_prints "$V")" >> "$V/tests.json"
+  exloom_sync_receipts $B; return $rc
+}
 next() { exloom_next_step $B; }
 g() { exloom_guarantees "$CL" "$(exloom_review_tip)" | awk -F'\t' -v g="$1" '$1==g{print $2}'; }
 gate() { exloom_gate "$CL" HEAD push >/dev/null 2>&1; echo $?; }
@@ -54,7 +56,7 @@ ask() {   # ask <question> <answer> [prefilled]: the question dialog, as Claude 
   printf '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"%s"}]},"tool_response":{"answers":{"%s":"%s"}}}' "$1" "$1" "$2" | bash "$X/hooks/record-person-input.sh"
 }
 proof() {   # proof <RESULT>: a proof record at HEAD
-  printf '{"check":"change-is-tested","result":"%s","base":"%s","head":"%s","matrix":""}\n' "$1" "${2:-$(exloom_fork_point HEAD)}" "$(git rev-parse HEAD)" >> "$V/proof.json"
+  printf '{"check":"proof","result":"%s","head":"%s","base":"%s","reason":"","at":"2026-01-01T00:00:00Z"}\n' "$1" "$(git rev-parse HEAD)" "${2:-$(exloom_fork_point HEAD)}" >> "$V/proof.json"
 }
 
 section "a new feature, start to push"
@@ -68,10 +70,6 @@ ok "then a person approves it" "$(next)" "spec-approval"
 ok "G1 is not met before the click" "$(g G1)" "not met"
 approve_spec docs/F-001-x.md
 ok "after the click the plan is next" "$(next)" "plan"
-xset test_command 'bash run-tests.sh && true'; commit repin
-ok "a command no person confirmed does not stop the work: it is asked once the rest is done" "$(next)|$(g G3)" "plan|not met"
-xset test_command 'bash run-tests.sh'; commit unpin
-ok "...and with the base's command back the plan is next" "$(next)" "plan"
 ok "G1 is met by the click" "$(g G1)" "met"
 mkdir -p docs/plans; printf '# plan\n\n### Task 1\ndo it\n' > docs/plans/p.md
 sed -i 's#^\*\*Plan:\*\* none#**Plan:** docs/plans/p.md#' "$CL"; commit plan
@@ -194,37 +192,6 @@ ok "...the rejection is back" "$(grep -c REJECTED "$V/l1-reviewer.json")" "1"
 commit records; git rm -rq "$V"; commit "drop the records"
 ok "a commit that removes them is blocked at the push" "$(gate)" "2"
 
-section "tests are recorded for a commit, not for uncommitted work"
-repo dirty; choose quick-fix Yes; code src/a.txt; printf 'edit\n' >> src/a.txt
-ok "a run over uncommitted changes is refused" "$(bash "$X/scripts/record-tests.sh" >/dev/null 2>&1; echo $?)" "2"
-ok "...and records nothing" "$(test -f "$V/tests.json" && echo yes || echo no)" "no"
-
-section "a test failure the change did not cause never reaches the builder"
-repo flaky; choose quick-fix Yes; printf 'f=%s; [ -f "$f" ] && exit 0; touch "$f"; exit 1\n' "$REG/.flaky" > run-tests.sh; rm -f "$REG/.flaky"; commit flaky
-ok "a suite that passes on a second run is recorded as passing" "$(tests; echo $?)" "0"
-ok "...and says the first run failed" "$(tail -1 "$V/tests.out")" "exloom: passed on a second run; the first failed"
-ok "F-001/R-8/AC-1 the record marks the second-run pass" "$(tail -1 "$V/tests.json" | grep -c '"exit":0,.*"retried":true')" "1"
-ok "F-001/R-8/AC-1 ...and the branch summary says it" "$(exloom_branch_summary $B | grep -c 'the tests passed on a second run after a failure')" "1"
-ok "F-001/R-8/AC-1 ...and so does the report's tests line" "$(exloom_render_report $B; grep -c '^- Tests: .*, on a second run after a failure$' "$CL")" "1"
-repo steady; choose quick-fix Yes; code src/a.txt; tests
-ok "F-001/R-8/AC-2 a first-run pass mentions no second run" "$(grep -c retried "$V/tests.json")$(exloom_branch_summary $B | grep -c 'second run')" "00"
-repo atbase; choose quick-fix Yes; xset test_command 'exit 3'; commit "pin a failing command"
-ok "a suite that fails at the base too is not passed" "$(tests; echo $?)" "3"
-ok "...and says the change did not cause it" "$(tail -1 "$V/tests.out" | sed 's/[0-9a-f]\{12\}/<sha>/')" "exloom: the tests fail at the base <sha> too, so this change did not cause it"
-repo exit125; choose quick-fix Yes; xset test_command 'exit 125'; commit "pin a command that exits 125"
-ok "a suite that exits 125 is a failed run, not a failed checkout" "$(tests; echo $?)" "125"
-ok "...and failing with 125 at the base too counts as failing there" "$(tail -1 "$V/tests.out" | sed 's/[0-9a-f]\{12\}/<sha>/')" "exloom: the tests fail at the base <sha> too, so this change did not cause it"
-repo sparse; choose quick-fix Yes; mkdir -p t; : > t/fail; printf '[ -f t/fail ] && exit 5; exit 0\n' > run-tests.sh; commit "a failing test"; git sparse-checkout set src .claude >/dev/null 2>&1
-ok "a failing test this checkout leaves out by sparse-checkout still fails the run" "$(tests; echo $?)" "5"
-ok "Git Bash's exported HOSTNAME does not reach the tests" "$(HOSTNAME=x bash -c '. "$1"; env | grep -c "^HOSTNAME="' _ "$X/hooks/lib.sh")" "$([[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && echo 0 || echo 1)"
-repo keep; choose quick-fix Yes; printf 'build/\n' > .gitignore; printf '[ -f stray ] && echo stray; [ -f build/y ] && echo built; mkdir -p build; touch stray build/y\n' > run-tests.sh; commit keep; tests
-code src/k.txt; tests
-ok "nothing a test run left behind, ignored or not, reaches the next" "$(grep -c '^stray\|^built' "$V/tests.out")" "0"
-ok "...and no checkout of a run is left over" "$(git worktree list | grep -vc "^$(git rev-parse --show-toplevel | sed 's/[][\\.*^$]/\\&/g') ")" "0"
-repo mine; choose quick-fix Yes; printf 'exit 4\n' > run-tests.sh; commit "break the tests"
-ok "a failure the branch caused goes to the builder as it is" "$(tests; echo $?; grep -c '^exloom: ' "$V/tests.out")" "4
-0"
-
 section "the start questions are recorded from the person's click, recommended or not"
 repo start; git commit -q --allow-empty -m start
 ask "Is this a quick fix, on branch $B?" "No (Recommended)"
@@ -244,21 +211,14 @@ ok "G3 is not met" "$(g G3)" "not met"
 ok "the step is the review, the tests alongside it" "$(next)" "review"
 verdict l1-reviewer APPROVED; commit records
 ok "an approved review does not make up for failing tests" "$(gate)" "2"
+ok "Git Bash's exported HOSTNAME does not reach the tests" "$(HOSTNAME=x bash -c '. "$1"; env | grep -c "^HOSTNAME="' _ "$X/hooks/lib.sh")" "$([[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && echo 0 || echo 1)"
 
-section "a test command pinned on the branch needs a person's yes"
-repo pin nopin; choose quick-fix Yes; xset test_command 'bash run-tests.sh'; code src/a.txt; tests; verdict l1-reviewer APPROVED
-ok "G3 is not met while the command is unconfirmed" "$(g G3)" "not met"
-ok "the step asks the person" "$(next)" "test-command"
-ask "Pin test command \`bash run-tests.sh\` for branch $B?" Yes
-ok "after the yes G3 is met" "$(g G3)" "met"
-ok "a test command is no reason for a security review" "$(exloom_required_reviewers HEAD)" "l1-reviewer"
-xset test_command 'true'; commit "swap the command"
-ok "a changed command is unconfirmed again" "$(g G3)" "not met"
-
-section "tests always run here"
-repo ci; git checkout -q main; printf 'ci: github\n' >> .exloom.yml; commit ci; git update-ref refs/remotes/origin/main HEAD
+section "settings an older exloom wrote are ignored"
+repo old; git checkout -q main; printf "test_command: 'true'\nci: github\n" >> .exloom.yml; commit old; git update-ref refs/remotes/origin/main HEAD
 git checkout -q $B; git merge -q --no-edit main >/dev/null 2>&1; choose quick-fix Yes; code src/a.txt
-ok "an exloom 7.0 ci setting does not stand in for a local run" "$(g G3)" "not met"
+ok "a file that still holds a test command and a ci setting loads" "$(unset _EXLOOM_POL_LOADED; exloom_policy_load; echo $?)" "0"
+ok "...with both ignored" "$(bash "$CFG" show | cut -f2 | tr '\n' ' ')" "test_command ci "
+ok "...and neither stands in for a run of the tests" "$(g G3)" "not met"
 
 section "risk decides the reviewers"
 repo noproof; choose quick-fix Yes; choose prove "Skip it"; code src/routes/users.js 'requireAuth(req)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED
@@ -279,18 +239,15 @@ ok "with all three the review is done" "$(g G2)" "met"
 
 section "a risky change nobody proved needs a person's yes"
 ok "with no proof run the step is the proof" "$(next)" "proof"
-proof NOT_APPLICABLE
 proof NOT_TESTABLE "$(git rev-parse HEAD~1)"
 ok "a proof measured from anywhere but the start of the branch does not count" "$(next)" "proof"
-proof NOT_RUN
-ok "a proof that did not run needs a person's yes" "$(next)" "accept-unproved"
-proof NOT_APPLICABLE
-ok "tests that do not load without the change prove nothing" "$(next)" "accept-unproved"
+proof NOT_PROVED
+ok "a change no test is proved to catch needs a person's yes" "$(next)" "accept-unproved"
 ok "G3 is not met" "$(g G3)" "not met"
 ask "Ship branch $B with no test proved to catch the change?" Yes
 ok "the person's yes is recorded as accepted" "$(g G3)" "accepted"
 ok "the branch can be pushed" "$(next)" "push"
-code src/AuthService.java 'checkAuth(again)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_RUN
+code src/AuthService.java 'checkAuth(again)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_PROVED
 ok "a yes covers only the code it was given for: a later fix asks again" "$(g G3)" "not met"
 ask "Prove a test catches the change, on branch $B?" "Skip it (Recommended)"
 ok "F-001/R-2/AC-2 Skip it at the start does not waive the result" "$(g G3) $(next)" "not met accept-unproved"
@@ -299,7 +256,7 @@ ok "F-001/R-2/AC-2 ...only the Ship answer does" "$(g G3) $(next)" "accepted pus
 printf 'R-1 · event: WHEN a user signs in THE SYSTEM SHALL issue a JWT\n' > "$REG/spec-a.md"; printf 'R-1 · event: WHEN asked THE SYSTEM SHALL list sports\n' > "$REG/spec-b.md"
 ok "the proof is recommended from the spec: for auth, not for a plain listing" "$(exloom_prove_recommended "$REG/spec-a.md")|$(exloom_prove_recommended "$REG/spec-b.md")" "Prove it|Skip it"
 ok "...and the pull request note names who chose it" "$(exloom_pr_note "$B" | grep -c 'no test is proved to catch this change; t chose')" "1"
-code src/AuthService.java 'checkAuth(new)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_APPLICABLE; choose work-type "New feature"
+code src/AuthService.java 'checkAuth(new)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_PROVED; choose work-type "New feature"
 ok "...whatever kind of work the branch is called" "$(g G3)" "not met"
 ok "the run fixes a listed finding in the code and never ticks it by hand" "$(grep -c 'Never edit .claude/reviews: a finding listed there is done once the code no longer has the problem' "$X/workflows/run.js")" "1"
 ok "the run stops naming any reviewer whose verdict was not recorded" "$(grep -c 'no verdict was recorded for ${lost.join' "$X/workflows/run.js")$(grep -c 'no verdict was recorded for l1-reviewer' "$X/workflows/run.js")" "11"
@@ -313,7 +270,7 @@ repo wantproof; choose quick-fix Yes; choose prove "Prove it"; code src/a.txt; t
 ok "F-001/R-1/AC-1 Prove it makes a normal change owe the proof" "$(g G3) $(next)" "not met proof"
 proof NOT_PROVED
 ok "F-001/R-1/AC-2 ...and an unproved result waits for a person" "$(g G3) $(next)" "not met accept-unproved"
-proof TESTS_ONLY
+proof NOT_TESTABLE
 ok "F-001/R-1/AC-2 ...while a result that has nothing to prove meets it" "$(g G3) $(next)" "met push"
 ok "F-001/R-2/AC-3 both texts of the prove question say a risky change is proved anyway" "$(grep -c 'a risky change is proved anyway' "$X/skills/exloom/SKILL.md")" "2"
 
@@ -469,7 +426,6 @@ section "what the authoring session cannot give itself"
 pv() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}%s}' "$1" "${2:+,\"agent_type\":\"$2\"}" | bash "$X/hooks/protect-verdicts.sh" >/dev/null 2>&1; echo $?; }
 ph() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?; }
 repo self; choose quick-fix Yes; code src/a.txt; tests
-ok "a test run reaches the mirror at once" "$(ls "$(exloom_receipt_mirror $B)" 2>/dev/null | grep -c '^tests.json$')" "1"
 ok "the session cannot run the verdict recorder" "$(pv 'bash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED --round-needed NO --head $(git rev-parse HEAD)')" "2"
 ok "...in any shape" "$(pv 'cd . && bash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED 2>&1')" "2"
 ok "...nor can a reviewer: it returns its verdict and a hook records it" "$(pv 'bash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED --round-needed NO --findings C:/t/f.txt' exloom:l1-reviewer)" "2"
@@ -479,8 +435,6 @@ ok "...or through a reader that can execute" "$(pv 'sed -n 1e\\ bash\\ x /p/scri
 ok "...or on a second line" "$(pv 'cat /p/scripts/record-verdict.sh\nbash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED')" "2"
 ok "...or after a heredoc" "$(pv 'cat <<EOF\nx\nEOF\nbash /p/scripts/record-verdict.sh --agent l1-reviewer --verdict APPROVED')" "2"
 ok "reading the recorder is not running it" "$(pv 'cat /p/scripts/record-verdict.sh')" "0"
-ok "the test recorder runs bare" "$(pv 'bash /p/scripts/record-tests.sh')" "0"
-ok "...and not with its tools swapped" "$(pv 'PATH=/tmp/shim:$PATH bash /p/scripts/record-tests.sh')" "2"
 ok "a remote branch cannot be made by hand" "$(pv 'git update-ref refs/remotes/origin/develop HEAD')" "2"
 ok "...nor by pushing to the repository itself" "$(pv 'git push . HEAD:refs/remotes/origin/develop')" "2"
 ok "...nor from standard input" "$(pv 'git update-ref --stdin')" "2"
@@ -504,18 +458,11 @@ ok "a fetch that names where remote branches are written is refused" "$(pv "git 
 ok "...as is a ref name kept in a variable for a later write" "$(pv 'R=refs/remotes/origin/develop; git update-ref $R HEAD')" "2"
 ok "...and a write after moving into the refs folder" "$(pv 'cd .git/refs/remotes/origin; git rev-parse HEAD > develop')" "2"
 ok "pointing the remote's HEAD elsewhere is still refused" "$(pv 'git symbolic-ref refs/remotes/origin/HEAD refs/heads/x')" "2"
-ok "the test run may be piped to tail" "$(pv 'bash /p/scripts/record-tests.sh 2>&1 | tail -20')" "0"
-ok "...and run after a cd" "$(pv 'cd /repo && bash /p/scripts/record-tests.sh')" "0"
-ok "...but not with a tool swapped in front" "$(pv 'PATH=/x:$PATH bash /p/scripts/record-tests.sh')" "2"
 ok "the recorder may be read" "$(pv 'cat scripts/record-verdict.sh')" "0"
 ok "F-001/R-10/AC-1 a chain of plain reads may name a recorder" "$(pv 'cd /repo && cat scripts/record-verdict.sh')$(pv 'git log --oneline -- scripts/record-verdict.sh')$(pv 'cd /repo; git show HEAD:scripts/record-verdict.sh | head -20')$(pv 'git diff -- scripts/record-verdict.sh')" "0000"
 ok "F-001/R-10/AC-2 a chain that also runs, writes or substitutes is refused" "$(pv 'cat scripts/record-verdict.sh && bash scripts/record-verdict.sh')$(pv 'cat scripts/record-verdict.sh > /tmp/x')$(pv 'cat scripts/record-verdict.sh | bash')$(pv 'cat $(echo scripts/record-verdict.sh)')$(pv 'git log --output=/tmp/x -- scripts/record-verdict.sh')$(pv "git log --out''put=/tmp/x -- scripts/record-verdict.sh")$(pv 'cat scripts/record-verdict.sh & bash x')" "2222222"
 ok "...and searched for, piped to head" "$(pv 'grep -rn record-verdict scripts | head')" "0"
 ok "the gate needs all three guarantees, each met or accepted" "$( exloom_guarantees() { printf 'G1\tmet\tx\t\n'; }; gate )" "2"
-
-repo cmdswap; choose quick-fix Yes; code src/a.txt; xset test_command 'true'; commit "swap the test command"; tests
-ok "a test command changed on the branch needs the person again" "$(g G3)" "not met"
-ok "...and a changed option gets the security review" "$(xset test_command 'make check'; commit pol; exloom_risk HEAD)" "risky security"
 
 repo samecite; choose quick-fix Yes; code src/a.txt; tests
 verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\nLOW\tIN-SCOPE\tsrc/a.txt:1\ta nit on the same line\nHIGH\tIN-SCOPE\tDockerfile:3\truns as root\n')"
@@ -567,11 +514,6 @@ git replace -d "$RV" >/dev/null 2>&1
 repo hidec; choose quick-fix Yes; code src/a.c 'int a;'; tests; verdict l1-reviewer APPROVED; commit records
 code src/a.c '// note \'
 ok "a comment line that continues onto the next is code" "$(g G2)" "not met"
-repo hidet; choose quick-fix Yes; code src/a.js 'let a = 1'
-git update-index --assume-unchanged run-tests.sh; printf 'exit 7\n' > run-tests.sh
-bash "$X/scripts/record-tests.sh" >/dev/null 2>&1
-ok "a file hidden from git does not change what the tests run: the committed one runs" "$?" "0"
-git update-index --no-assume-unchanged run-tests.sh; git checkout -q -- run-tests.sh
 repo hides; choose quick-fix Yes; code src/a.js 'let a = 1'; tests; verdict l1-reviewer APPROVED; commit records
 mkdir -p .claude; printf '{"hooks":{}}\n' > .claude/settings.json; commit settings
 ok "a Claude settings file added after the review reopens it" "$(g G2)" "not met"
@@ -644,14 +586,31 @@ choose prove "Skip it"
 code src/routes/users.js 'requireAuth(req)'
 ok "a risky change owes its proof, which runs once after the review" "$(step exloom:step-next '{"step":"pending"}' | f step) $(_exloom_proof_owed "$CL" "$(exloom_review_tip)" && echo owed)" "review owed"
 git reset -q --hard HEAD~1
-ok "the tests step runs the pinned command itself and reports that it passed" "$(step exloom:step-tests '{"passed":false}' | f passed)" "true"
-ok "...and the run is recorded against this commit" "$(grep -c "\"head\":\"$(git rev-parse HEAD)\"" $V/tests.json)" "1"
-printf 'exit 3\n' > run-tests.sh; commit
-ok "a failing command is reported as failed whatever the placeholder said" "$(step exloom:step-tests '{"passed":true}' | f passed)" "false"
+TFULL='{"passed":true,"kind":"full","command":"bash run-tests.sh","output":"3 passed"}'
+tproof() { printf '{"passed":true,"kind":"proof","command":"c","output":"o","proof":"%s","reason":"why"}' "$1"; }
+g3() { exloom_guarantees "$CL" "$(exloom_review_tip)" | awk -F'\t' '$1=="G3"{print $2 "|" $4}'; }
 nx() { python3 -I -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["updatedInput"]["next"]["step"])' 2>&1 | tail -1; }
-ok "the tests step brings back the next step, as valid JSON" "$(step exloom:step-tests '{"passed":true}' | nx)" "$(step exloom:step-next '{"step":"pending"}' | f step)"
+ok "a tester that is not part of a run has nothing recorded" "$(step exloom:tester "$TFULL" zz | f recorded)$([[ -f $V/tests.json ]] && echo yes || echo no)" "falseno"
+run_started "$X/workflows/run.js" t0
+ok "the run's tests step is the tester" "$(grep -c "agentType: 'exloom:tester'" "$X/workflows/run.js")" "1"
+printf 'edit\n' >> src/a.txt
+ok "a tracked file that differs from the commit is refused, and nothing is recorded" "$(step exloom:tester "$TFULL" t0 | grep -c '"permissionDecision":"deny".*Tracked files differ from the commit')$([[ -f $V/tests.json ]] && echo yes || echo no)" "1no"
+git checkout -q HEAD -- src/a.txt
+ok "exloom's own records, not yet committed, are no such difference" "$(git status --porcelain -- "$V" | grep -c .)$(step exloom:tester '{"passed":true,"kind":"changed","command":"c","output":"o"}' t0 | grep -c '"permissionDecision":"allow"')" "11"
+ok "a run of only the changed tests is recorded nowhere" "$(step exloom:tester '{"passed":true,"kind":"changed","command":"c","output":"o"}' t0 | f recorded)$([[ -f $V/tests.json ]] && echo yes || echo no)" "falseno"
+ok "a full run that failed is recorded as failed at this commit, whatever else the answer says" "$(step exloom:tester '{"passed":false,"kind":"full","command":"bash run-tests.sh","output":"1 failed","recorded":true}' t0 | f passed)$(tail -1 $V/tests.json | grep -c "\"head\":\"$(git rev-parse HEAD)\",.*\"exit\":1,")" "false1"
+ok "...so the tests are still the step that is owed" "$(g3)" "not met|tests"
+ok "a full run that passed is recorded with exit 0 at this commit" "$(step exloom:tester "$TFULL" t0 | f recorded)$(tail -1 $V/tests.json | grep -c "\"check\":\"tests\",\"head\":\"$(git rev-parse HEAD)\",\"cmd\":\"bash run-tests.sh\",\"exit\":0,\"output\":\"tests.out\"")" "true1"
+ok "...with what the tester saw kept beside it" "$(cat $V/tests.out)" "3 passed"
+ok "...and the mirror has it at once" "$(ls "$(exloom_receipt_mirror $B)" 2>/dev/null | grep -c '^tests.json$')" "1"
+ok "...and the tests guarantee is met by it" "$(g3)" "met|"
+for r in PROVED NOT_PROVED NOT_TESTABLE; do
+  ok "a proof the tester reports as $r is recorded with this commit and the branch's base" "$(step exloom:tester "$(tproof $r)" t0 | f recorded)$(tail -1 $V/proof.json | grep -c "\"check\":\"proof\",\"result\":\"$r\",\"head\":\"$(git rev-parse HEAD)\",\"base\":\"$(exloom_fork_point HEAD)\",\"reason\":\"why\"")" "true1"
+done
+ok "any other proof result is refused, and nothing is recorded for it" "$(step exloom:tester "$(tproof MAYBE)" t0 | grep -c '"permissionDecision":"deny".*PROVED, NOT_PROVED or NOT_TESTABLE')$(grep -c . $V/proof.json)" "13"
+ok "the tester's answer brings back the next step, as valid JSON" "$(step exloom:tester "$TFULL" t0 | nx)" "$(step exloom:step-next '{"step":"pending"}' | f step)"
 ok "...and so does the commit step" "$(step exloom:step-commit '{"committed":false}' | nx)" "$(step exloom:step-next '{"step":"pending"}' | f step)"
-printf 'exit 0\n' > run-tests.sh; commit; tests
+commit; tests
 ok "the review step names the reviewer and that it reads the whole branch" "$(step exloom:step-next '{"step":"pending"}' | grep -c '"step":"review".*"agent":"l1-reviewer","mode":"full"')" "1"
 
 ok "a verdict from outside an exloom run is returned but not recorded" "$(step exloom:l1-reviewer "$V1" zz | f recorded)" "false"
@@ -714,40 +673,7 @@ ok "...nor a path outside the repository" "$(step exloom:planner '{"plan":"../p.
 ok "the planner's committed plan is recorded by the hook" "$(step exloom:planner '{"plan":"docs/p.md","status":"done","note":"n"}' r5 | f recorded)" "true"
 ok "...in the checklist's Plan line, committed" "$(git show HEAD:$CL | grep -c '^\*\*Plan:\*\* docs/p.md$')" "1"
 
-repo tc1; printf '{"devDependencies":{"jest":"29"}}\n' > package.json; mkdir -p node_modules/.bin; printf '#!/bin/sh\nexit 1\n' > node_modules/.bin/jest; chmod +x node_modules/.bin/jest
-printf 'node_modules/\n' > .gitignore; commit; TF="$(git rev-parse HEAD)"; code src/a.test.js; run_started "$X/workflows/run.js" t1
-ok "after a task, the tests it changed run alone, through the hook" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | f passed)" "false"
-ok "...with the narrowed command" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | grep -c 'check: ./node_modules/.bin/jest')" "1"
-: > .exloom-jest.json; step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 >/dev/null
-ok "...and leaves no report file in the folder" "$([[ -e .exloom-jest.json ]] && echo left || echo none)" "none"
-printf '#!/bin/sh\nexit 0\n' > node_modules/.bin/jest
-ok "...and pass when they pass" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "true"
-ok "...writing no proof record" "$([[ -f $V/proof.json ]] && echo yes || echo no)" "no"
-cp package.json "$REG/pj"; printf '{"scripts":{"test":"bun test"}}\n' > package.json
-ok "a package.json that names no Jest is not run with Jest: the full suite is the check" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | grep -c 'check: not run')$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "1true"
-cp "$REG/pj" package.json
-printf '#!/bin/sh\nexit 1\n' > node_modules/.bin/jest; mkdir -p frontend/node_modules/.bin; printf '{"devDependencies":{"vitest":"2"}}\n' > frontend/package.json
-printf '#!/bin/sh\nexit 0\n' > frontend/node_modules/.bin/vitest; chmod +x frontend/node_modules/.bin/vitest; commit; TF="$(git rev-parse HEAD)"; code frontend/src/b.test.ts
-ok "a test in a folder with its own setup runs with that folder's tool" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | grep -c "check: cd 'frontend' && ./node_modules/.bin/vitest run .* 'src/b.test.ts'")" "1"
-ok "...and passes when it passes" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | f passed)" "true"
-mkdir -p "x';touch PWNED;'"; cp frontend/package.json "x';touch PWNED;'/"; code "x';touch PWNED;'/d.test.ts"
-ok "a folder name that would break the command is not run narrowed" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 >/dev/null; ls PWNED 2>/dev/null | wc -l)" "0"
-git rm -rq "x';touch PWNED;'"; commit
-code src/c.test.js
-ok "tests of two folders each run with their own tool, and either failing fails the check" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" t1 | f passed)" "false"
-step exloom:step-tests '{"passed":false,"proof":"yes"}' t1 >/dev/null
-ok "the proof is run by the hook, not by an agent" "$([[ -f $V/proof.json ]] && echo yes || echo no)" "yes"
-ok "outside a run the full command runs instead" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" zz | grep -c 'check:')" "0"
-mkdir -p bunapp/src; printf '{"scripts":{"test":"bun test"}}\n' > bunapp/package.json; commit; TF="$(git rev-parse HEAD)"; code bunapp/src/z.test.ts
-ok "a nested project whose runner exloom cannot narrow is not sent to the tool of the folder above" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | grep -c 'check: not run')" "1"
-mkdir -p pyapp/tests; : > pyapp/pyproject.toml; printf '{"devDependencies":{"husky":"9"}}\n' > pyapp/package.json; commit; TF="$(git rev-parse HEAD)"; code pyapp/tests/test_a.py
-ok "a folder of another stack with a tooling-only package.json keeps that stack's tool" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | grep -c "check: cd 'pyapp' && pytest .* 'tests/test_a.py'")" "1"
-TF="$(git rev-parse HEAD)"; code pyapp/tests/b.test.ts
-ok "...and a JavaScript test there is not handed to that tool" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | grep -c 'check: not run')" "1"
 ok "the run tests each task after it is built" "$(grep -c 'taskTests(n)' "$X/workflows/run.js")" "2"
-
-repo cw1; choose quick-fix Yes; commit; printf 'echo y >> src/base.txt\nexit 0\n' > run-tests.sh; commit "tests that edit the code"
-tests; ok "the tests run in their own checkout, so what they write never reaches this folder" "$(git status --porcelain -- src/base.txt; g G3)" "met"
 
 repo fx1; choose quick-fix Yes; commit; code src/a.txt; tests; verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 ok "a rejected review is fixed before the full suite runs" "$(next)" "fix"
@@ -863,7 +789,7 @@ if command -v jq >/dev/null 2>&1; then
 fi
 ok "a folder that is not a worktree of this repository is no job" "$(job_started j9a "$REG"; step exloom:l1-reviewer "$V1" j9a | f recorded)" "false"
 ( cd "$J1" && printf 'x\n' >> src/a.txt && git add -A >/dev/null 2>&1 && git commit -qm "feat: a" >/dev/null 2>&1 )
-ok "the tests step of a job runs in its folder" "$(step exloom:step-tests '{"passed":false}' j1a | f passed)$(grep -c "\"head\":\"$(git -C "$J1" rev-parse HEAD)\"" "$J1/$V/tests.json")$([[ -e "$V/tests.json" ]] && echo here || echo nothere)" "true1nothere"
+ok "a tester's full run in a job is recorded in its folder" "$(step exloom:tester "$TFULL" j1a | f recorded)$(grep -c "\"head\":\"$(git -C "$J1" rev-parse HEAD)\"" "$J1/$V/tests.json")$([[ -e "$V/tests.json" ]] && echo here || echo nothere)" "true1nothere"
 ok "a reviewer's verdict in a job is recorded in its folder" "$(step exloom:l1-reviewer "{\"verdict\":\"APPROVED\",\"round_needed\":\"NO\",\"head\":\"$(git -C "$J1" rev-parse HEAD)\",\"mode\":\"full\",\"findings\":[]}" j1a | f recorded)$(grep -c '"verdict":"APPROVED"' "$J1/$V/l1-reviewer.json" 2>/dev/null)" "true1"
 ask "Run the app once before review, on branch feat/y?" "Skip it"
 ok "an answer about a job is recorded in that job's folder" "$(grep -c '"key":"smoke","answer":"Waive it"' "$J2/.claude/reviews/feat/y.verdicts/person-input.jsonl" 2>/dev/null)$([[ -e .claude/reviews/feat/y.verdicts/person-input.jsonl ]] && echo here || echo nothere)" "1nothere"
@@ -886,7 +812,7 @@ $B
 J5="$PWD"; git checkout -q main; git worktree add -q "$PWD.worktrees/feat-x" $B >/dev/null 2>&1
 ask "Approve spec docs/s.md?" "Approve"
 ok "an approval clicked on the main line is recorded in the job's folder" "$(grep -c '"check":"person-input","spec":' "$J5.worktrees/feat-x/$V/person-input.jsonl" 2>/dev/null)" "1"
-printf '{"check":"change-is-tested","result":"NOT_PROVED","base":"x","head":"%s","matrix":""}\n' "$(git -C "$J5.worktrees/feat-x" rev-parse HEAD)" >> "$J5.worktrees/feat-x/$V/proof.json"
+printf '{"check":"proof","result":"NOT_PROVED","head":"%s","base":"x","reason":"","at":"t"}\n' "$(git -C "$J5.worktrees/feat-x" rev-parse HEAD)" >> "$J5.worktrees/feat-x/$V/proof.json"
 ask "Ship branch $B with no test proved to catch the change?" Yes
 ok "...and so is a yes to shipping it unproved" "$(grep -c '"key":"unproved"' "$J5.worktrees/feat-x/$V/person-input.jsonl" 2>/dev/null)" "1"
 repo job3; printf 'wip\n' > src/wip.txt
@@ -902,10 +828,6 @@ ASKSMOKE=1 repo qx1; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commi
 r="$(pre "Run the app once before review, on branch $B? It boots the server and calls the new route.")"
 ok "the dialog is refused" "$(printf '%s' "$r" | tail -1)" "rc=2"
 ok "...and the refusal gives the exact wording" "$(printf '%s' "$r" | grep -c "exactly as written, with nothing after it: Run the app once before review, on branch $B?\$")" "1"
-xset test_command 'bash run-tests.sh && true'; commit repin
-r="$(pre "Pin test command \`test_command: 'bash run-tests.sh && true'\` for branch $B?")"
-ok "a pin question that shows anything but the command is refused, with the exact wording" "$(printf '%s' "$r" | tail -1)$(printf '%s' "$r" | grep -c "nothing after it: Pin test command \`bash run-tests.sh && true\` for branch $B?\$")" "rc=21"
-ok "...the exact one is let through, and another question that only starts alike is too" "$(pre "Pin test command \`bash run-tests.sh && true\` for branch $B?" | tail -1)$(pre "Pin the dependency versions?" | tail -1)$(pre "Pin test command \`npm test\` for branch feat/other?" | tail -1)" "rc=0rc=0rc=0"
 ask "Run the app once before review, on branch $B? It boots the server and calls the new route." "Skip it" >/dev/null 2>&1
 ok "...and a click on it is not recorded" "$(cat $V/person-input.jsonl 2>/dev/null | grep -c '"key":"smoke"')" "0"
 ok "the exact question is asked" "$(pre "Run the app once before review, on branch $B?" | tail -1)" "rc=0"
@@ -922,16 +844,6 @@ git worktree add -q -b feat/far "$REG/qx1.far" main 2>/dev/null
 ok "a question about a job in another worktree is refused the same way" "$(pre "Is this a quick fix, on branch feat/far? It is tiny." | tail -1)" "rc=2"
 git worktree remove --force "$REG/qx1.far" 2>/dev/null
 
-section "a branch cannot drop the tests it is checked by"
-repo nt2; code src/a.txt; xset test_command ''; commit
-ok "the option file on this branch has no test command" "$(exloom_test_command HEAD)" ""
-ok "...and the tests cannot be met without one" "$(g G3)" "not met"
-d="$REG/nt4"; rm -rf "$d"; mkdir -p "$d/src"; cd "$d" || exit 1
-git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
-printf 'x\n' > src/base.txt; git add -A >/dev/null 2>&1; git commit -qm base; git update-ref refs/remotes/origin/main HEAD
-git checkout -q -b $B; xset test_command 'true'; commit; printf 'notes\n' > NOTES.md; commit
-ok "a first option file that only pins a test command does not raise the risk" "$(exloom_risk HEAD)" "normal"
-
 section "a run's agents cannot be forged or talked to"
 repo fg1; code src/a.txt; run_started "$X/workflows/run.js" r1
 RD="$REG/run.r1"
@@ -946,7 +858,7 @@ ok "a listing with its errors thrown away is still a read" "$(pv "{\"tool_name\"
 ok "reading a transcript stays allowed" "$(pv "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat $RD/agent-r1.jsonl\"}}")" "0"
 ok "an ordinary write is untouched" "$(pv '{"tool_name":"Write","tool_input":{"file_path":"src/b.txt","content":"x"}}')" "0"
 byhand() { printf '{"hook_event_name":"PreToolUse","tool_name":"%s","tool_input":{"description":"d","subagent_type":"%s","prompt":"fix \\"subagent_type\\":\\"exloom:fixer\\""}}' "${2:-Agent}" "$1" | bash "$X/hooks/guard-run-message.sh" 2>&1 >/dev/null | grep -c "under '## Instructions'"; }
-ok "a session cannot start the run's fixer, builder, planner or reviewers by hand, and is told where the work goes" "$(byhand exloom:fixer)$(byhand exloom:builder)$(byhand exloom:planner)$(byhand exloom:l1-reviewer)$(byhand exloom:adversarial-reviewer)$(byhand exloom:security-auditor)$(byhand exloom:step-tests)$(byhand exloom:fixer Task)" "11111111"
+ok "a session cannot start the run's fixer, builder, planner or reviewers by hand, and is told where the work goes" "$(byhand exloom:fixer)$(byhand exloom:builder)$(byhand exloom:planner)$(byhand exloom:l1-reviewer)$(byhand exloom:adversarial-reviewer)$(byhand exloom:security-auditor)$(byhand exloom:step-next)$(byhand exloom:fixer Task)" "11111111"
 ok "...the spec reviewer and any other agent it may, whatever the prompt quotes" "$(byhand exloom:spec-reviewer)$(byhand general-purpose)$(byhand exloom:fixerx)" "000"
 ok "...and the hook is wired to the agent tool" "$(grep -c '"matcher": "SendMessage|Agent|Task"' "$X/.claude-plugin/plugin.json")" "1"
 ok "a security reviewer's Medium is fixed, and a cross-tenant finding is never minor" "$(grep -c 'Medium is `MED`' "$X/agents/security-auditor.md")$(grep -c "another's data.* is never below High" "$X/agents/security-auditor.md")$(grep -c "another's data.* is always Blocking" "$X/agents/adversarial-reviewer.md")" "111"
@@ -1043,11 +955,8 @@ ok "the message says where to switch it on and that nothing changed" "$(exloom_w
 ok "/exloom checks before its first step, and not for status" "$(awk '/exloom_workflows_off/{w=NR} /^\*\*`\/exloom status`/{s=NR} /^## Steps that belong/{t=NR} END{print (s<w && w<t) ? "yes" : "no"}' "$X/skills/exloom/SKILL.md")" "yes"
 
 section "what the first run by hand found"
-repo hand1 nopin; git checkout -q -b feat/bare
+repo hand1; git checkout -q -b feat/bare
 ok "a new branch with no checklist prints no error from the library" "$(exloom_fork_point HEAD 2>&1 | grep -c 'No such file')" "0"
-git checkout -q $B; choose quick-fix No; choose work-type "Bug fix"; xset test_command 'bash run-tests.sh'; commit pin
-ok "a bug fix whose test command no person confirmed goes on with its work first" "$(next)" "review"
-ok "...and it is a step for the person" "$(grep -c "'test-command'" "$X/workflows/run.js")" "1"
 pvr() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | bash "$X/hooks/protect-verdicts.sh" >/dev/null 2>&1; echo $?; }
 ok "reading lines of the dialog recorder with sed is allowed" "$(pvr 'sed -n 30,110p hooks/record-person-input.sh')" "0"
 ok "...a sed that writes a file is not" "$(pvr 'sed -n 1w.claude/x hooks/record-person-input.sh')" "2"
@@ -1055,9 +964,9 @@ ok "...nor one given a second script" "$(pvr "sed -n 1p -e 'w .claude/x' hooks/r
 ok "...nor an edit in place" "$(pvr 'sed -n 1p -i hooks/record-person-input.sh')" "2"
 ok "...nor one followed by another command" "$(pvr 'sed -n 30,110p hooks/record-person-input.sh; bash hooks/record-person-input.sh')" "2"
 repo hand2; choose quick-fix Yes
-mkdir -p src/security && echo 'checkApiKey(req)' > src/security/ApiKeyFilter.java && printf 'version: 2\nmandatory: true\n' > .exloom.yml && git add -A && git commit -qm work
+mkdir -p src/security && echo 'checkApiKey(req)' > src/security/ApiKeyFilter.java && printf '* text\n' > .gitattributes && git add -A && git commit -qm work
 exloom_risk HEAD >/dev/null
-ok "every reason for the risk is kept" "$_EXLOOM_RISK_REASONS" "changes exloom's own settings; the changed code touches auth, secrets or crypto"
+ok "every reason for the risk is kept" "$_EXLOOM_RISK_REASONS" "changes how git shows files; the changed code touches auth, secrets or crypto"
 repo hand3; choose quick-fix Yes
 printf '\n## Instructions\n\n- Update the row for 71 in STATUS.md\n- Tests are named with the refs\n\n## Rulings\n' >> "$CL"; git add -A; git commit -qm cl
 code src/a.txt
@@ -1118,7 +1027,7 @@ ok "the tests ran with it there, so the push waits for a person" "$(g G3) $(gate
 ok "...but the review is not held up" "$(next)" "review"
 verdict l1-reviewer APPROVED
 ok "with the work done, the step is a person's" "$(next)" "leftover"
-ok "...and the run ends there for them" "$(grep -c "'test-command', 'leftover', 'accept'" "$X/workflows/run.js")" "1"
+ok "...and the run ends there for them" "$(sed -n "s/^const PERSON = //p" "$X/workflows/run.js")" "['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'leftover', 'accept', 'accept-unproved', 'blocked']"
 ok "a run with nobody to ask leaves it out itself, on the record" "$(export CLAUDE_CODE_ENTRYPOINT=sdk-t; next >/dev/null; grep -c '"what":"leftover","fingerprint":"out:' $V/headless.jsonl)" "1"
 sed -i '/"what":"leftover"/d' $V/headless.jsonl
 ok "no job starts while a person has not decided" "$(exloom_job_start $B >/dev/null 2>&1; echo $?)" "1"
@@ -1165,8 +1074,6 @@ ok "...in verify mode, from the commit it read" "$(exloom_review_plan "$CL" "$(e
 ok "the skill's first command says when nobody can be asked" "$(grep -c 'exloom_no_person && echo "exloom: nobody to ask' "$X/skills/exloom/SKILL.md")" "1"
 ok "a request still undone at the end gets one more build before the run stops" "$(grep -c "if (unconfirmed && !doneAgain)" "$X/workflows/run.js")" "1"
 ok "committing the work hands on the next step too" "$(grep -c "phase: 'Build', effort: 'low' })) || {}).next" "$X/workflows/run.js")$(grep -c '&& echo null || _next_json)' "$X/hooks/run-step.sh")" "11"
-ok "no job starts before a test command is committed" "$(cd "$(mktemp -d)" && git init -q . && git -c user.name=t -c user.email=t@t.t commit -q --allow-empty -m i && exloom_job_start x 2>&1 | grep -c 'no job yet: no test command is committed')" "1"
-ok "...and it is the branch's test command that counts, whatever this folder is on" "$(cd "$(mktemp -d)" && git init -q . && git -c user.name=t -c user.email=t@t.t commit -q --allow-empty -m i && git checkout -q -b feat/y && printf "version: 2\ntest_command: 'true'\n" > .exloom.yml && git add .exloom.yml && git -c user.name=t -c user.email=t@t.t commit -q -m pin && git checkout -q - && exloom_job_start feat/y 2>&1 | grep -c 'no test command is committed')" "0"
 ok "the proof and a fix's tests hand on the next step, so no agent starts only to ask it" "$(grep -c "ahead = ((await prove()) || {}).next" "$X/workflows/run.js")$(grep -c "ahead = c && c.passed && c.next" "$X/workflows/run.js")" "12"
 ok "the bug-fix skill and the run put the root cause in the same place, which the builder can write" "$(grep -c "root cause\*\* in the fix's commit message" "$X/skills/fixing-bugs/SKILL.md")$(grep -c 'Put the root-cause line in the commit message' "$X/workflows/run.js")" "11"
 ok "the full suite runs once, after the review, never alongside it" "$(awk "/n.step === 'review'/{r=1} r && /tests\\(\\)/{c++} r && /^    continue/{r=0} END{print c+0}" "$X/workflows/run.js")" "0"
@@ -1209,7 +1116,7 @@ section "the branch that first commits the options is not checked by them"
 d="$REG/su1"; rm -rf "$d"; mkdir -p "$d/src"; cd "$d" || exit 1
 git init -q -b main . 2>/dev/null; git config user.email t@e.com; git config user.name t
 printf 'x\n' > src/base.txt; git add -A >/dev/null 2>&1; git commit -qm base; git update-ref refs/remotes/origin/main HEAD
-git checkout -q -b chore/exloom-setup; bash "$CFG" init >/dev/null 2>&1; xset test_command 'true'; git add -A >/dev/null 2>&1; git commit -qm "chore(exloom): set up exloom"
+git checkout -q -b chore/exloom-setup; bash "$CFG" init >/dev/null 2>&1; git add -A >/dev/null 2>&1; git commit -qm "chore(exloom): set up exloom"
 ok "a setup branch is not gated itself" "$(exloom_gate_active && echo on || echo off)" "off"
 ok "...so its push goes through" "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push origin chore/exloom-setup"}}' | bash "$X/hooks/block-unverified-push.sh" >/dev/null 2>&1; echo $?)" "0"
 

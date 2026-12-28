@@ -30,8 +30,6 @@ The first `/exloom` on a branch counts as a yes once the repository is set up; b
 
 This is not enforcement. It is hooks in the developer's own session, and `EXLOOM_REVIEW_SKIP=1` turns off two of them: the push gate (`block-unverified-push.sh`) and the guard on hand-written records (`protect-verdicts.sh`). The other hooks keep running. What actually stops an unreviewed change from merging is CI and branch protection; the gate's job is to produce evidence those checks can read.
 
-With no test command committed, the first `/exloom` on a branch pins one and asks the person to confirm it, in the same dialog as the spec approval. A repository that wants one command for everyone has its lead commit it once through `/exloom-setup`.
-
 ## The loop
 
 `/exloom` runs the next step that is not done, then stops when a person has to decide. It is a priority order, not a pipeline — the same command does the right next thing whatever state the branch is in.
@@ -53,16 +51,15 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `smoke` | the person did not skip the smoke test, and it has not run on this code | `/smoke-test`, once the build is done and before the review. It is recommended only when a screen changes, and skipped when only tests or docs changed. A failure is fixed and committed, and the review then covers that commit; three tries at most, after which it is reported, not a stop |
 | `review` | a required reviewer has not covered this code | the run dispatches every required reviewer at once, the others alongside L1; they are asked again when a later commit changes risky code. Past 2000 changed lines L1 reads the branch in parts, in parallel, and its review counts only when every part has a verdict. Each returns its verdict and a hook records it |
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim; the tests the fix touched run, then the same reviewer in verify mode, before the full suite |
-| `tests` | the pinned test command has not passed on this code | a hook runs `scripts/record-tests.sh`; on a failure the builder fixes the cause, three times at most |
-| `proof` | a risky change, or one where the person answered `Prove it`, has no proof run on this code | `scripts/prove-change-is-tested.sh` |
+| `tests` | the whole suite has not passed on this code | the run's `tester` runs the project's suite the way the project itself says, and a hook records the result; on a failure the builder fixes the cause, three times at most |
+| `proof` | a risky change, or one where the person answered `Prove it`, has no proof on this code | the `tester` runs the changed tests on the old code, then on the branch, and a hook records the result |
 | `accept` | findings are still open after three fix rounds (a fixer pass that changed nothing still counts), and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket. A HIGH pre-existing finding of the security auditor is asked of the person here too |
 | `accept-unproved` | a proof is owed and no test is proved to catch the change | one click: ship it anyway, or add a test. A headless run stands in for it, on the record |
 | `leftover` | the tests ran with an untracked file the builder called generated, and no person has left it out | one click per path, bound to its contents: leave it out of git, or commit or delete it |
-| `test-command` | the branch's test command differs from the main line's (in `.exloom.yml`, or its exloom 6 file), nobody has confirmed it, and it was not answered with the spec approval | one click, at the end with the other decisions: pin it, or not. The question must show the exact command; any other wording is refused before it is asked |
 | `push` | the three guarantees hold | the gate lets it through |
 | `blocked` | a plan task could not be built (the rest is), or the gate cannot name a next step | read the reason it gives |
 
-Work comes before questions: `accept`, `accept-unproved`, `leftover` and `test-command` are reached only when no review, fix, proof or task is still owed, so a person is asked everything at once, at the end.
+Work comes before questions: `accept`, `accept-unproved` and `leftover` are reached only when no review, fix, proof or task is still owed, so a person is asked everything at once, at the end.
 
 Running the tests, the smoke test or the proof commits no code. The smoke test comes before the review so that a fix it leads to is reviewed with the rest. After a fix the reviewer checks it first and the full suite runs at the end, so the tests record is always the whole suite at the pushed commit.
 
@@ -72,7 +69,7 @@ Running the tests, the smoke test or the proof commits no code. The smoke test c
 |---|---|---|
 | G1 | A person approved the spec | their click, for the spec as it is now |
 | G2 | The final code was reviewed | each required reviewer's own verdict; an open finding needs a verify pass or the person's click |
-| G3 | The tests pass | `record-tests.sh` on the committed code |
+| G3 | The tests pass | the tester's full run on the committed code, recorded by a hook |
 
 `exloom_guarantees` prints each as met, accepted or not met; `/exloom status` shows the same in one line. Nothing written in the checklist is read.
 
@@ -80,15 +77,15 @@ Running the tests, the smoke test or the proof commits no code. The smoke test c
 
 It runs on every risky change, whatever was answered at the start, and on any change where the person answered `Prove it`.
 
-`prove-change-is-tested.sh` runs your tests at the base commit, then at the base with your tests added, then with change and tests together. If your tests pass without your change, they do not test it.
+The tester puts the old code back under the tests the branch changed and runs them, then restores the branch and runs them again. If your tests pass without your change, they do not test it.
 
-It runs **only the tests your diff touches**, which is why it takes seconds. When the diff touches no test, it runs the tests named after the changed files (`PaymentService.java` → `PaymentServiceTest.java`). The selection comes from the diff; on Gradle each test runs in its own module's and source set's task. If a narrowed command will not run — a layout the built-in adapters guessed wrong — the whole suite is retried before anything is concluded, and the record says `selection_source: fallback`. When there is nothing to narrow to, the whole suite is all the proof has; each run of it is stopped after 120 seconds and the result is then `NOT_RUN`.
+It runs **only the tests your diff touches**. A branch that changed no test is `NOT_PROVED`; one that changed only tests, documentation or comments is `NOT_TESTABLE`.
 
-When your tests need code the change adds, they cannot build at the base. The proof then puts back one changed file at a time, largest first, keeping the rest: if the tests build and their report shows an assertion failing, the change is proved (`put-back`). Only when no file does that is it recorded as not applicable.
+A test that only fails to load on the old code, and asserts nothing about the changed behaviour, proves nothing.
 
-It is a report: `n of m criteria proved`, in the checklist and the summary. It holds a push only where it is owed and nothing is proved, and then only until a person says to ship it.
+It is a report: `PROVED`, `NOT_PROVED` or `NOT_TESTABLE`, in the checklist and the summary. It holds a push only where it is owed and nothing is proved, and then only until a person says to ship it.
 
-The **whole suite** is guarantee 3: `record-tests.sh` runs the pinned command on the committed code. It runs here on every branch, with a time limit of twice its last passing run and at least an hour; a run cut off by the limit is recorded as out of time, not failed. A failed run is tried once more; when the second run passes, the record, the report and the branch summary say the tests passed on a second run after a failure. A plain Gradle 7.6+ test command runs with `--build-cache`, so a fresh job folder reuses compiled classes, and with `--rerun` after each test task, so no test result is ever taken from the cache.
+The **whole suite** is guarantee 3: the tester runs it once in the folder the work is in, the way the project itself says (its CLAUDE.md, README and build files), and edits and commits nothing. `hooks/run-step.sh` records the result in `<branch>.verdicts/tests.json` and `tests.out`, and refuses it while tracked files differ from the commit.
 
 ## What it relies on in Claude Code
 

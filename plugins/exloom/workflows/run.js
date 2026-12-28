@@ -13,7 +13,7 @@ const NEXT = obj({
   reviewers: { type: 'array', items: obj({ agent: str, mode: str, from: str }, ['agent', 'mode']) },
   findings: { type: 'array', items: obj({ agent: str, cite: str, severity: str, reason: str }, ['cite', 'reason']) },
 }, ['step'])
-const TESTS = obj({ passed: { type: 'boolean' }, exit_code: { type: 'integer' }, output: str, from: str, proof: str, next: { type: 'object' } }, ['passed'])
+const TESTS = obj({ passed: { type: 'boolean' }, kind: { type: 'string', enum: ['changed', 'full', 'proof'] }, command: str, output: str, proof: str, reason: str, recorded: { type: 'boolean' }, next: { type: 'object' } }, ['passed', 'kind', 'command', 'output'])
 const COMMIT = obj({ committed: { type: 'boolean' }, note: str, step: str, head: str, status: str, summary: str, next: { type: 'object' } }, ['committed'])
 const BUILT = obj({ task: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, commit: str, recorded: { type: 'boolean' } }, ['status', 'note'])
 const PLANNED = obj({ plan: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, recorded: { type: 'boolean' } }, ['plan', 'status', 'note'])
@@ -31,7 +31,7 @@ const FIXED = obj({ status: { type: 'string', enum: ['fixed', 'needs-decision'] 
 const ENDED = obj({ status: str, step: str, reason: str }, ['status'])
 const ASKED = obj({ items: { type: 'array', items: obj({ instruction: str, done: { type: 'boolean' }, evidence: str }, ['instruction', 'done']) } }, ['items'])
 
-const PERSON = ['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'test-command', 'leftover', 'accept', 'accept-unproved', 'blocked']
+const PERSON = ['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'leftover', 'accept', 'accept-unproved', 'blocked']
 const NOBODY = 'Nobody is there to answer a question: never ask one. '
 const folder = args && typeof args === 'object' && typeof args.folder === 'string' ? args.folder : ''
 const where = folder ? `\n\nThis job works in its own folder, ${folder}: a fresh checkout of the branch, where nothing is installed yet. Every command you run starts there. Install the project's dependencies before the first command that needs them.` : ''
@@ -39,7 +39,8 @@ const work = (prompt, opts) => agent(prompt + where, opts)
 const skipped = []
 let ahead = null   // the next step, brought back by the agent that ran last, so no agent is started only to ask
 const next = () => agent(`Return the structured output with step "pending" and task "${skipped.map(s => s.task).join(',')}".`, { agentType: 'exloom:step-next', schema: NEXT, label: 'next step', effort: 'low' })
-const tests = () => agent('Return the structured output with passed false.', { agentType: 'exloom:step-tests', schema: TESTS, label: 'tests', phase: 'Tests', effort: 'low' })
+const tester = (prompt, label, phase) => work(prompt, { agentType: 'exloom:tester', schema: TESTS, label, phase })
+const tests = (n) => tester(`Job: full. Run the whole test suite of this project once, on branch ${n.branch}.\nReturn kind "full".`, 'tests', 'Tests')
 const commit = (phase) => agent('Return the structured output with committed false.', { agentType: 'exloom:step-commit', schema: COMMIT, label: 'commit records', phase, effort: 'low' })
 const lines = (fs) => fs.map(f => `- ${f.cite}: ${f.reason}`).join('\n')
 const blocking = (v) => ((v && v.findings) || []).filter(f => f.scope === 'IN-SCOPE' && f.severity !== 'LOW')
@@ -65,7 +66,7 @@ async function notDone(n) {
   return c && Array.isArray(c.items) ? c.items.filter(i => !i.done).map(i => `- ${i.instruction}${i.evidence ? ` (${i.evidence})` : ''}`).join('\n') : null
 }
 
-const taskTests = (n, what) => agent(`Return the structured output with passed false and from "${n.head}".`, { agentType: 'exloom:step-tests', schema: TESTS, label: `${what || `task ${n.task}`} tests`, phase: what ? 'Fix' : 'Build', effort: 'low' })
+const taskTests = (n, what) => tester(`Job: changed. Run only the test files that the commits ${n.head}..HEAD added or changed on branch ${n.branch}.\nReturn kind "changed".`, `${what || `task ${n.task}`} tests`, what ? 'Fix' : 'Build')
 async function buildTask(n) {
   const what = n.task
     ? `Execute task ${n.task}${n.task_title ? ` (${n.task_title})` : ''} of the plan ${n.plan} on branch ${n.branch}. Spec: ${n.spec}.`
@@ -154,12 +155,12 @@ for (let i = 0; i < 120; i++) {
   }
   if (n.step === 'tests') {
     phase('Tests')
-    const t = await tests()
+    const t = await tests(n)
     if (t && t.passed) { failedTests = 0; ahead = t.next; continue }
-    if (++failedTests > 3 || (t && /fail at the base \S+ too/.test(t.output))) return stop('person', n, `the pinned tests fail and this branch did not fix them:\n${t ? t.output : ''}`)
-    const b = await work(`The pinned test command failed on branch ${n.branch}. Its output ends:\n${t ? t.output : '(none)'}\n\nFind the cause, fix it and commit. If there are uncommitted changes, commit them first. Do not weaken or delete a test to make it pass.\nReturn task "".`,
+    if (++failedTests > 3) return stop('person', n, `the tests fail and this branch did not fix them:\n${t ? t.output : ''}`)
+    const b = await work(`The project's tests fail on branch ${n.branch}${t && t.command ? `, run as: ${t.command}` : ''}. The output ends:\n${t ? t.output : '(none)'}\n\nFind the cause, fix it and commit. If there are uncommitted changes, commit them first. Do not weaken or delete a test to make it pass. If this branch did not cause the failure, change nothing and return status blocked, saying in note which tests fail without it.\nReturn task "".`,
       { agentType: 'exloom:builder', schema: BUILT, label: 'fix failing tests', phase: 'Tests' })
-    if (!b || b.status !== 'done') return stop('person', n, `the pinned tests fail and could not be fixed: ${b ? b.note : ''}\n${t ? t.output : ''}`)
+    if (!b || b.status !== 'done') return stop('person', n, `the tests fail and were not fixed: ${b ? b.note : ''}\n${t ? t.output : ''}`)
     last = ''
     continue
   }
@@ -170,7 +171,7 @@ for (let i = 0; i < 120; i++) {
     last = ''
     continue
   }
-  const prove = () => agent('Return the structured output with passed false and proof "yes".', { agentType: 'exloom:step-tests', schema: TESTS, label: 'proof', phase: 'Tests', effort: 'low' })
+  const prove = () => tester(`Job: proof. Show whether the tests branch ${n.branch} changed catch its change. Base: ${n.base}.\nReturn kind "proof".`, 'proof', 'Tests')
   if (n.step === 'proof') { phase('Tests'); ahead = ((await prove()) || {}).next; continue }
   if (n.step === 'review') {
     phase('Review')

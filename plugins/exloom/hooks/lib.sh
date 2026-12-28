@@ -292,18 +292,6 @@ ${seen}
 exloom_verdict_dir() { printf '%s' "${1%.md}.verdicts"; }
 
 exloom_config() { bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/config.sh" "$@"; }   # init | show | set | list | convert
-exloom_test_command() { exloom_opt test_command "${1:-HEAD}" 2>/dev/null | head -1; }   # [disk|commit]
-exloom_test_command_id() {   # [disk|commit]: what a person's confirmation and a test run are bound to
-  local c; c="$(exloom_test_command "${1:-HEAD}")"; [[ -n "$c" ]] && printf '%s\n' "$c" | git hash-object --stdin 2>/dev/null
-}
-exloom_test_command_unconfirmed() {   # <checklist> <tip> <worktree 0|1> [disk]: disk reads the working file
-  local base want old
-  base="$(exloom_fork_point "$2" 2>/dev/null)"; [[ -n "$base" ]] || return 1
-  want="$(exloom_test_command_id "$([[ "${4:-}" == disk ]] && echo disk || echo "$2")")"; [[ -n "$want" ]] || return 1
-  old="$(exloom_test_command_id "$base")"; [[ -n "$old" ]] || old="$(printf '%s\n' "$(git show "$base:.claude/exloom-test-command" 2>/dev/null | tr -d '\r' | head -1)" | git hash-object --stdin 2>/dev/null)"
-  [[ "$want" == "$old" ]] && return 1
-  ! _exloom_person_log "$1" "$2" "$3" | grep -qF "\"key\":\"test-command\",\"answer\":\"$want\""
-}
 
 exloom_ignored_settings() {   # exloom_ignored_settings <branch>
   printf '%s\n' ".claude/reviews/${1}.md" ".claude/reviews/${1}.verdicts/l1-reviewer.json" \
@@ -398,6 +386,9 @@ _exloom_left_ok() {   # [all]: the paths a person left out of git on this branch
 _exloom_dirty_lines() {
   git status --porcelain -- . ':(exclude).claude/reviews' 2>/dev/null \
     | grep -vE "^\?\? (${_EXLOOM_SCRATCH})/$" | grep -vE "^\?\? ([^ ]*/)?(${_EXLOOM_SCRATCH_ANY})/$"
+}
+_exloom_left_prints() {   # <verdict dir>: "path:fingerprint " of each file left out of git that is there now
+  tr -d '\r' 2>/dev/null < "$1/left-out.txt" | while IFS= read -r p; do [[ "$p" =~ ^[A-Za-z0-9_@+./-]+$ && -n "$(git ls-files --others -- "$p" 2>/dev/null | head -1)" ]] && printf '%s:%s ' "$p" "$(exloom_path_print "$p")"; done
 }
 exloom_work_is_dirty() {
   local left ok l p
@@ -510,25 +501,7 @@ exloom_spec_criteria() {   # exloom_spec_criteria <spec.md>
     /^[[:space:]]*AC-[0-9]+/ && r!="" { a=$0; sub(/^[[:space:]]*AC-/, "", a); sub(/[^0-9].*/, "", a); print "F-" f "/R-" r "/AC-" a }'
 }
 
-exloom_spec_existing() {   # exloom_spec_existing <spec.md>
-  local refs
-  refs="$(exloom_spec_criteria "$1")" || return 1
-  tr -d '\r' < "$1" | awk '
-    /^R-[0-9]+/ { r=$0; sub(/^R-/, "", r); sub(/[^0-9].*/, "", r) }
-    /^[[:space:]]*AC-[0-9]+/ && r!="" && /·[[:space:]]*existing([[:space:]]|$)/ { a=$0; sub(/^[[:space:]]*AC-/, "", a); sub(/[^0-9].*/, "", a); print "/R-" r "/AC-" a }' \
-    | while IFS= read -r t; do printf '%s\n' "$refs" | grep -E "^F-[0-9]+${t}\$"; done
-}
 
-_exloom_matrix_table() {   # _exloom_matrix_table <matrix> [spec.md]
-  local m="$1" c
-  printf '| Criterion | Test | Fails without the change | Passes with it |\n|---|---|---|---|\n'
-  printf '%s' "$m" | tr ';' '\n' | awk -F'=' 'NF==3 { printf "| %s | %s | %s | yes |\n", $1, $2, $3 }'
-  [[ -n "${2:-}" && -f "${2:-}" ]] || return 0
-  while IFS= read -r c; do
-    [[ -n "$c" ]] || continue
-    case ";${m}" in *";${c}="*) ;; *) printf '| %s | — | open | — |\n' "$c" ;; esac
-  done < <(exloom_spec_criteria "$2")
-}
 
 exloom_spec_fingerprint() {   # exloom_spec_fingerprint [file]
   local f="${1:-}" tmp="" h=""
@@ -719,17 +692,6 @@ _EXLOOM_ROUTE_RE+="|^[+-]([^#]*[[,])?[[:space:]]*(path|re_path|url)\\([[:space:]
 _EXLOOM_ROUTE_RE+="|^[+-][[:space:]]*((get|post|put|patch|delete|match)([[:space:]]+|\\()[\"':][^,=]*(=>|,[[:space:]]*:?(to|on|via|controller|action|as|defaults|constraints)[: ])|(get|post|put|patch|delete)[[:space:]]+([\"'][a-z0-9_/:-]+[\"']|:[a-z0-9_]+)[[:space:]]*(\$|#|do)|(resources?|namespace)([[:space:]]+|\\():[a-z]|root[[:space:]]+(to:|[\"'][a-z_/]+#))"
 _EXLOOM_ROUTE_RE+="|^[+-][[:space:]]*[\"']?/[^\"'[:space:]]*[\"']?:[[:space:]]*\\{?[[:space:]]*\$"
 # Prints "normal", "risky" or "risky security"; every reason, joined by "; ", in _EXLOOM_RISK_REASONS. 1 = no base found.
-_exloom_settings_changed() {   # <base> <tip>: an option differs; a first test command is not a change
-  local a b
-  if ! git cat-file -e "$1:.exloom.yml" 2>/dev/null; then   # a first file counts unless it only keeps defaults or adds a check
-    b="$(exloom_opt_all "$2")" || return 0
-    printf '%s\n' "$b" | grep -vE '^(version	2|test_command	.*)$' | grep -q .
-    return
-  fi
-  a="$(exloom_opt_all "$1")" || return 0; b="$(exloom_opt_all "$2")" || return 0
-  [[ "$a" == *$'\n'"test_command	"* || "$a" == "test_command	"* ]] || b="$(printf '%s\n' "$b" | grep -v '^test_command	')"
-  [[ "$a" != "$b" ]]
-}
 exloom_is_test_path() {   # <path>: a test or its setup; a production source root never is
   case "$1" in */src/main/*|*/main/java/*|*/main/kotlin/*|*/main/scala/*|*/main/resources/*|*/app/src/main/*) return 1 ;; esac
   case "$1" in
@@ -770,14 +732,14 @@ exloom_risk() {   # <tip> [from]: from what the change does. Tests and docs alon
   key="$(git rev-parse -q --verify "$tip^{commit}" 2>/dev/null)|$base"   # a primed answer for the same commits is reused
   [[ "${_EXLOOM_RISK_KEY:-}" == "$key" ]] && { _EXLOOM_RISK_REASONS="$_EXLOOM_RISK_WHY"; printf '%s' "$_EXLOOM_RISK_VAL"; return 0; }
   files="$(git -c core.quotepath=false diff --no-renames --no-ext-diff --no-textconv --name-only "$base" "$tip" -- . ':(exclude).claude/reviews' 2>/dev/null)"
-  _exloom_settings_changed "$base" "$tip" || files="$(printf '%s\n' "$files" | grep -vxF '.exloom.yml')"
+  files="$(printf '%s\n' "$files" | grep -vxF '.exloom.yml')"
   code="$(_exloom_code_files "$base" "$tip" "$files")"
   _sec() { level="risky security"; why="${why:+$why; }$1"; }
   _risky() { [[ "$level" == normal ]] && level=risky; why="${why:+$why; }$1"; }
   exloom_security_surface "$base" "$tip" && _sec "a dependency manifest or a deserialization entry point"
   [[ -n "$code" ]] || { _EXLOOM_RISK_REASONS="$why"; _EXLOOM_RISK_KEY="$key"; _EXLOOM_RISK_WHY="$why"; _EXLOOM_RISK_VAL="$level"; printf '%s' "$level"; return 0; }
   printf '%s\n' "$code" | grep -Eqi '(^|/)(migrations?|liquibase|flyway|changesets?)(/|$)|db/changelog' && _sec "data migration"
-  printf '%s\n' "$code" | grep -Eq '(^|/)\.claude/exloom-|^\.exloom\.yml$' && _sec "changes exloom's own settings"
+  printf '%s\n' "$code" | grep -Eq '(^|/)\.claude/exloom-' && _sec "changes exloom's own settings"
   printf '%s\n' "$code" | grep -Eq '(^|/)\.gitattributes$' && _sec "changes how git shows files"
   cl="$(git diff --no-ext-diff --name-only --diff-filter=A "$(exloom_fork_point "$tip" 2>/dev/null)" "$tip" -- '.claude/reviews/*.md' 2>/dev/null | head -1)"
   spec="$([[ -n "$cl" ]] && _exloom_show "$tip" "$cl" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -1 | tr -d '[:space:]')"
@@ -822,20 +784,6 @@ _exloom_last_verdict() {   # <checklist> <tip> <agent>
   printf '%s %s %s' "$kind" "$sha" "$(printf '%s' "$last" | sed -n 's/.*"at":"\([^"]*\)".*/\1/p')"
 }
 
-exloom_gradle_cached() {   # <command>: a plain Gradle run reuses compiled classes from the build cache; the init script keeps every test task from being skipped or cached
-  local c="$1" sd t skip=0
-  if [[ " $c " == *" --rerun-tasks "* ]]; then   # dropped only when every task named is test, which the init script makes run anyway
-    for t in $c; do
-      if (( skip )); then skip=0; continue; fi
-      case "$t" in gradlew|./gradlew|--rerun-tasks) ;; --tests|-x|--exclude-task|-p|--project-dir) skip=1 ;; -*) ;; *) [[ "$t" =~ ^(:[A-Za-z0-9_.-]+)*:?test$ ]] || { printf '%s' "$1"; return 0; } ;; esac
-    done
-    c="$(printf ' %s ' "$c" | sed 's/ --rerun-tasks / /g; s/^ *//; s/ *$//')"
-  fi
-  sd="$(cd "$EXLOOM_LIB_DIR/../scripts" 2>/dev/null && pwd)/tests-always-run.gradle"; command -v cygpath >/dev/null 2>&1 && sd="$(cygpath -m "$sd")"
-  [[ "$c" =~ ^(\./)?gradlew[[:space:]] && "$c" != *[\;\&\|\`\$\<\>\(\)\"\#\\]* && $(( $(printf '%s' "$c" | tr -cd "'" | wc -c) % 2 )) -eq 0 && "$c" != *build-cache* && "$c" != *init-script* && -f "$sd" && "$sd" != *[\'\ ]* ]] \
-    || { printf '%s' "$1"; return 0; }
-  printf "%s --build-cache --init-script '%s'" "$c" "$sd"
-}
 
 exloom_review_parts() {   # <base> <tip>: one part per line, paths tab-separated, each under 2000 changed lines; nothing when one part holds them
   local a d f s=0 p="" P=()
@@ -936,9 +884,8 @@ _exloom_g2() {   # <checklist> <tip>
   else printf 'met\tthe review approved this code\t\n'; fi
 }
 
-_exloom_tests_line() {   # <checklist> <tip>: the last run of the command pinned at <tip>
-  _exloom_show "$2" "$(exloom_verdict_dir "$1")/tests.json" | grep -F "\"cmd_hash\":\"$(exloom_test_command_id "$2")\"" | tail -1
-}
+_exloom_tests_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/tests.json" | grep -F '"check":"tests"' | tail -1; }   # <checklist> <tip>
+_exloom_proof_said() { printf 'proof: %s' "$(_exloom_proof_line "$1" "$2" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p' | grep . || echo 'not run')"; }   # <checklist> <tip>
 _exloom_proof_line() { _exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -F '"result":' | tail -1; }
 
 exloom_smoke_wanted() {   # <checklist> <tip>: unless the person chose to skip it, or the change has no app code to start
@@ -971,32 +918,23 @@ exloom_review_plan() {   # <checklist> <tip>
 }
 _exloom_proof_owed() { [[ "$(exloom_risk "$2" 2>/dev/null)" == risky* || "$(_exloom_person_choice "$1" prove "$2" 0)" == "Prove it" ]]; }   # <checklist> <tip>
 _exloom_g3() {   # <checklist> <tip>
-  local line sha res p how="" accepted=0 ask=0 left=""
-  if exloom_test_command_unconfirmed "$1" "$2" 0; then
-    _exloom_headless_record "$1" "$2" test-command "$(exloom_test_command_id "$2")" || ask=1   # asked once the rest is done
-    accepted=1
-  fi
-  if [[ -z "$(exloom_test_command "$2")" ]]; then
-    printf 'not met\tno test command is pinned (test_command in .exloom.yml)\ttests\n'; return 1
-  else
-    line="$(_exloom_tests_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
-    [[ -n "$sha" ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\tthe pinned test command has not run on this code\ttests\n'; return 1; }
-    [[ "$line" == *'"exit":124,'* ]] && { printf 'not met\tthe pinned test command ran out of time at %s\ttests\n' "${sha:0:12}"; return 1; }
-    [[ "$line" == *'"exit":0,'* ]] || { printf 'not met\tthe pinned test command failed at %s\ttests\n' "${sha:0:12}"; return 1; }
-    how="the pinned test command passed at ${sha:0:12}"
-    for p in $(printf '%s' "$line" | sed -n 's/.*"left":"\([^"]*\)".*/\1/p'); do   # path:fingerprint of each untracked file the run had; a person's click on that content leaves it out
-      _exloom_person_log "$1" "$2" 0 | grep -qF "\"key\":\"leave-out\",\"answer\":\"leave\",\"path\":\"${p%%:*}\",\"print\":\"${p#*:}\"" && continue
-      [[ "$(exloom_path_print "${p%%:*}" 2>/dev/null)" == "${p#*:}" ]] || { printf 'not met\t%s with %s there, which is not in git\ttests\n' "$how" "${p%%:*}"; return 1; }
-      _exloom_headless_record "$1" "$2" leftover "$p" && { accepted=1; continue; }
-      [[ -n "$left" ]] || left="${p%%:*}"   # asked once the proof is done
-    done
-  fi
+  local line sha res p how="" accepted=0 left=""
+  line="$(_exloom_tests_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
+  [[ -n "$sha" ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\tthe tests have not run on this code\ttests\n'; return 1; }
+  [[ "$line" == *'"exit":0,'* ]] || { printf 'not met\tthe tests failed at %s\ttests\n' "${sha:0:12}"; return 1; }
+  how="the tests passed at ${sha:0:12}"
+  for p in $(printf '%s' "$line" | sed -n 's/.*"left":"\([^"]*\)".*/\1/p'); do   # path:fingerprint of each untracked file the run had; a person's click on that content leaves it out
+    _exloom_person_log "$1" "$2" 0 | grep -qF "\"key\":\"leave-out\",\"answer\":\"leave\",\"path\":\"${p%%:*}\",\"print\":\"${p#*:}\"" && continue
+    [[ "$(exloom_path_print "${p%%:*}" 2>/dev/null)" == "${p#*:}" ]] || { printf 'not met\t%s with %s there, which is not in git\ttests\n' "$how" "${p%%:*}"; return 1; }
+    _exloom_headless_record "$1" "$2" leftover "$p" && { accepted=1; continue; }
+    [[ -n "$left" ]] || left="${p%%:*}"   # asked once the proof is done
+  done
   if _exloom_proof_owed "$1" "$2"; then
     line="$(_exloom_proof_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
     res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
     [[ -n "$sha" && "$line" == *"\"base\":\"$(exloom_fork_point "$2" 2>/dev/null)\""* ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this change has no proof run on this code\tproof\n' "$how"; return 1; }
     case "$res" in
-      PROVED|TESTS_ONLY|NOT_TESTABLE) ;;
+      PROVED|NOT_TESTABLE) ;;
       *) accepted=1
          if _exloom_headless_record "$1" "$2" unproved "$sha"; then :; else
          _exloom_person_log "$1" "$2" 0 | grep -F '"key":"unproved"' | grep -qF "\"answer\":\"$sha\"" || { printf 'not met\t%s, but no test is proved to catch this change (%s)\taccept-unproved\n' "$how" "$res"; return 1; }
@@ -1004,7 +942,6 @@ _exloom_g3() {   # <checklist> <tip>
     esac
   fi
   [[ -z "$left" ]] || { printf 'not met\t%s with %s there, which is not in git and no person has left out\tleftover\n' "$how" "$left"; return 1; }
-  [[ $ask -eq 0 ]] || { printf 'not met\tno person confirmed the test command pinned on this branch\ttest-command\n'; return 1; }
   if [[ $accepted -eq 1 ]]; then printf 'accepted\t%s\t\n' "$how"; else printf 'met\t%s\t\n' "$how"; fi
 }
 
@@ -1118,7 +1055,7 @@ _exloom_next_step_core() {   # <branch>: sets _EXLOOM_STEP, and leaves the tip a
   step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4=="tests"{print $4; exit}')"
   [[ "$step" == tests ]] && r="$(printf '%s\n' "$g" | awk -F'\t' '$1=="G2" && $2=="not met" && $4 ~ /^(review|fix)$/{print $4}')" \
     && [[ -n "$r" ]] && step="$r"   # the full suite runs once, after the review approves the final code
-  [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4 !~ /^(accept|leftover|test-command|spec-approval)/{print $4; exit}')"   # work before questions
+  [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met" && $4 !~ /^(accept|leftover|spec-approval)/{print $4; exit}')"   # work before questions
   [[ -n "$step" ]] || step="$(printf '%s\n' "$g" | awk -F'\t' '$2=="not met"{print $4; exit}')"
   _EXLOOM_STEP="${step:-blocked}"
 }
@@ -1128,23 +1065,7 @@ exloom_next_step() {   # <branch>
   printf '%s\n' "$_EXLOOM_STEP"
 }
 
-exloom_criteria_matrix() {   # <checklist> <tip> [spec.md]
-  _exloom_matrix_table "$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -F '"result":"PROVED"' | tail -1 | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p')" "${3:-}"
-}
 
-_exloom_proved_count() {   # <checklist> <tip> <spec>: "n of m criteria proved", or why there is no count
-  local refs existing total matrix line res
-  line="$(_exloom_proof_line "$1" "$2")"; res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
-  if [[ -z "$3" || "$3" == none || ! -f "$3" ]]; then printf 'proof: %s' "${res:-not run}"; return 0; fi
-  existing="$(exloom_spec_existing "$3")"
-  refs="$(exloom_spec_criteria "$3" | grep -vxF -f <(printf '%s\n' "${existing:-//none//}"))"
-  total="$(printf '%s' "$refs" | grep -c .)"
-  [[ "$total" -gt 0 ]] || { printf 'proof: %s, no countable criteria' "${res:-not run}"; return 0; }
-  matrix="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -F '"result":"PROVED"' | tail -1 | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p' | tr ';' '\n')"
-  printf '%s of %s criteria proved' "$(printf '%s\n' "$matrix" | grep '=yes$' | cut -d= -f1 | sort -u | grep -cxF -f <(printf '%s\n' "$refs"))" "$total"
-  [[ "$res" == NOT_APPLICABLE ]] && printf ': the tests do not load without the change'
-  return 0
-}
 
 _exloom_minutes() { if [[ $1 -lt 60 ]]; then printf '%s min' "$1"; else printf '%s h %s min' "$(( $1 / 60 ))" "$(( $1 % 60 ))"; fi; }
 
@@ -1234,7 +1155,6 @@ exloom_gate_active_anywhere() {   # records are guarded wherever the repository 
 exloom_job_start() {   # <branch>
   local b="$1" top wt back="" c dest f sp own step
   top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
-  [[ -n "$(exloom_test_command "$(git rev-parse -q --verify "refs/heads/$b" || echo HEAD)")" ]] || { echo 'exloom: no job yet: no test command is committed; pin one as the step "init" says' >&2; return 1; }
   wt="$(_exloom_worktree_of "$b")"
   [[ -n "$wt" && "$wt" != "$top" ]] && { printf '%s\n' "$wt"; return 0; }
   c="$(_exloom_person_choice ".claude/reviews/$b.md" job-folder "$(exloom_review_tip)" 0)"
@@ -1251,7 +1171,7 @@ exloom_job_start() {   # <branch>
   fi
   step="$(exloom_next_step "$b" 2>/dev/null)"
   # commit-work is not in this list: the run commits what is work and sets aside what a tool generated, in this folder.
-  case "$step" in setup|branch|init|commit|leftover|spec|spec-review|design|spec-approval|test-command)
+  case "$step" in setup|branch|init|commit|leftover|spec|spec-review|design|spec-approval)
     echo "exloom: no job yet: the step \"$step\" comes first, in this conversation" >&2; return 1 ;;
   esac
   [[ -n "$(git status --porcelain -- ':/.claude/reviews' 2>/dev/null)" ]] && { echo "exloom: .claude/reviews holds uncommitted files of another branch, so the job runs in this folder" >&2; return 0; }
@@ -1327,8 +1247,7 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
     case "$n|$st" in
       G1\|met) [[ "$say" == "a person approved "* ]] && say="Approved by $(_exloom_by "$log" "\"spec\":\"$(_exloom_show "$tip" "$spec" | exloom_spec_fingerprint)\""). Spec: \`$spec\`" ;;
       G2\|met|G2\|accepted) hl="$([[ "$say" == *"headless stand-in"* ]] && echo 1)"; say="$(exloom_required_reviewers "$tip" | sed 's/ /, /g') approved this code$(r=$(( $(exloom_round_count "$cl" "$tip") - 1 )); [[ $r -gt 0 ]] && printf ', after %s fix round%s' "$r" "$([[ $r -gt 1 ]] && echo s)")$( [[ "$st" == accepted ]] && { [[ -n "$hl" ]] && printf '; a headless run, not a person, accepted the findings left open' || printf '; a person accepted the findings left open'; })" ;;
-      G3\|met|G3\|accepted) line="$(_exloom_tests_line "$cl" "$tip")"; f="$(printf '%s' "$line" | sed -n 's/.*"secs":\([0-9]*\).*/\1/p')"
-        say="The full test suite passed${f:+ ($([[ $f -lt 60 ]] && echo "under a minute" || _exloom_minutes $(( (f + 30) / 60 ))))}$(_exloom_proved_count "$cl" "$tip" "$spec" | sed -n 's/^\([0-9]* of [0-9]*\) criteria proved$/. \1 acceptance criteria have a test that fails without the change/p')" ;;
+      G3\|met|G3\|accepted) say="The tests passed$([[ "$(_exloom_proof_line "$cl" "$tip")" == *'"result":"PROVED"'* ]] && printf '. A test is shown to fail without the change')" ;;
     esac
     printf '| %s | %s | %s |\n' "$(printf '%s' "$_EXLOOM_G_NAMES" | awk -F'\t' -v n="$n" '$1==n {print $2}')" "$(case "$st" in met) echo Passed ;; accepted) echo Accepted ;; *) echo "Not passed" ;; esac)" "$say"
   done)"
@@ -1408,8 +1327,7 @@ exloom_branch_summary() {   # <branch> [end-time]
   fi
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$cl" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   printf '%s · %s review pass(es) · %s · %s%s\n' "$dur" "$(exloom_round_count "$cl" "$tip")" \
-    "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "$(_exloom_proved_count "$cl" "$tip" "$spec")" \
-    "$([[ "$(_exloom_tests_line "$cl" "$tip")" == *'"retried":true'* ]] && printf ' · the tests passed on a second run after a failure')"
+    "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "$(_exloom_proof_said "$cl" "$tip")" ""
 }
 
 exloom_status_line() {   # <branch> [next step, when the caller already knows it]
@@ -1464,7 +1382,7 @@ exloom_render_report() {   # <branch>
     exloom_guarantees "$file" "$tip" | _exloom_guarantee_text
     printf '\n### Decisions by a person\n\n'
     printf '%s\n' "$log" | sed -n 's/.*"check":"person-input","spec":"\([0-9a-f]\{12\}\).*"at":"\([^"]*\)".*/- Spec approved (\1) at \2/p'
-    printf '%s\n' "$log" | sed -n 's/.*"key":"\(test-command\|unproved\|quick-fix\|work-type\)","answer":"\([^"]*\)".*"at":"\([^"]*\)".*/- \1: \2 at \3/p'
+    printf '%s\n' "$log" | sed -n 's/.*"key":"\(unproved\|quick-fix\|work-type\)","answer":"\([^"]*\)".*"at":"\([^"]*\)".*/- \1: \2 at \3/p'
     printf '%s\n' "$log" | sed -n 's/.*"key":"finding","answer":"\([a-z]*\)","finding":"[^"]*","cite":"\([^"]*\)".*"at":"\([^"]*\)".*/- Finding \2: \1 at \3/p'
     _exloom_show "$tip" "$v/headless.jsonl" | sed -nE 's/.*"what":"([a-z-]*)".*"by":"([^"]*)".*"at":"([^"]*)".*/- \1: headless stand-in (\2) at \3, not a person/p; s/.*"what":"([a-z-]*)".*"at":"([^"]*)".*/- \1: headless stand-in at \2, not a person/p'
     _exloom_review_text "$file" "$tip"
@@ -1476,16 +1394,15 @@ exloom_render_report() {   # <branch>
     printf '\n### Tests, smoke and proof\n\n'
     line="$(_exloom_tests_line "$file" "$tip")"
     if [[ -n "$line" ]]; then printf -- '- Tests: `%s`, exit %s, at %s%s\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p')" \
-      "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{12\}\).*/\1/p')" "$([[ "$line" == *'"retried":true'* ]] && printf ', on a second run after a failure')"
+      "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{12\}\).*/\1/p')" ""
     else printf -- '- Tests: none recorded\n'; fi
     line="$(_exloom_show "$tip" "$v/smoke.json" | tail -1)"
     if [[ -n "$line" ]]; then printf -- '- Smoke: `%s`, exit %s (output in smoke.out)\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p')" \
       "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')"
     else printf -- '- Smoke: none recorded\n'; fi
-    printf -- '- Proof: %s\n\n' "$(_exloom_proved_count "$file" "$tip" "$spec")"
+    printf -- '- Proof: %s\n\n' "$(_exloom_proof_said "$file" "$tip")"
     line="$(printf '%s\n' "$log" | sed -n 's/.*"key":"leave-out","answer":"leave","path":"\([^"]*\)".*"at":"\([^"]*\)".*/- `\1`, by a person at \2/p')"
     [[ -z "$line" ]] || printf '### Left out of git\n\nNot part of the branch: untracked on the machine that built it, and a person chose to leave each out.\n\n%s\n\n' "$line"
-    exloom_criteria_matrix "$file" "$tip" "$spec"
     printf '\n### Summary\n\n%s\n<!-- /exloom:report -->\n' "$(exloom_branch_summary "$branch")"
   } >> "$file"
 }

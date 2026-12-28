@@ -42,7 +42,7 @@ exloom now has three parts, each doing the one thing it is suited to:
 Four things follow from that:
 
 - **A step cannot be skipped by persuasion.** The script decides what runs next, from the records, not from what an agent says it did.
-- **Nobody marks their own work.** The agent that builds does not review; a reviewer returns a verdict and a hook records it; the test result is the command's exit code, not a sentence.
+- **Nobody marks their own work.** The agent that builds does not review; a reviewer returns a verdict and a hook records it; the tests are run by an agent that builds nothing, and a hook records what it reports.
 - **A person is needed twice, not throughout.** At the start: the questions and the spec approval. At the end: any decision still open. In between the run never asks. It does all the work it can first (the other reviewers, the fixes, the proof, the rest of the plan), then ends either ready to push or with every open decision together, so the developer can leave it running.
 - **Only the run does the run's work.** A session that tries to start the builder, planner, fixer or a code reviewer by hand is refused and told to put what it wants under `## Instructions` in the checklist and run `/exloom`. A review started by hand would be paid for and never counted.
 
@@ -54,7 +54,7 @@ On a feature branch, `/exloom` asks the person its few questions, then runs each
 2. **Plan** — a step-by-step plan someone other than its author can execute.
 3. **Build** — one task at a time, one commit each. The builder and the reviewer work from the same checklist (`shared/code-checks.md`), and the tests a task changed run as soon as it is built.
 4. **Review** — the app is run once first unless the person skipped it or only tests or docs changed; then the whole branch is reviewed once against the code, the spec and its design, a large branch in parts; a fixer agent fixes only what is reported, its tests run, and the reviewer checks the fix; and after three fix rounds (a fixer pass that changed nothing still counts) a person decides what is left, once everything else is done. A security reviewer's medium finding is fixed like a high one, and a finding where one tenant or user reaches another's data is never treated as minor.
-5. **Tests** — once the review approves, the pinned test command runs once on the final committed code. A risky change, and any change where the person answered `Prove it`, then gets the proof once (the tests are rerun without the change to show they catch it).
+5. **Tests** — once the review approves, a tester agent, separate from the builder, runs the project's whole suite once, the way the project itself says. A risky change, and any change where the person answered `Prove it`, then gets the proof once (the changed tests are run against the old code to show they catch the change).
 6. **Push** — allowed once three guarantees hold.
 
 The steps are guidance a model follows. The last one is enforced: when a repository opts in, the Claude Code harness, not the model, refuses the push until a person approved the spec, the final code was reviewed, and the tests pass. Each is read from a recorded event, so a reviewer, a lead or the next developer can see what was asked for, what was built and what a person accepted, without taking the author's word for it.
@@ -64,7 +64,7 @@ The steps are guidance a model follows. The last one is enforced: when a reposit
 - **Claude Code 2.1.353 or later** (`claude --version`), with the Workflow tool on ("Dynamic workflows" in `/config`).
 - **Git.** The gate binds evidence to commits, so it needs history to check.
 - **Bash.** On Windows, Claude Code runs plugin hooks through Git Bash. If you run the proof or lint scripts by hand, use Git Bash rather than WSL or PowerShell.
-- **`jq` or `python3`**, for the full gate and for the run. Either one is enough; a `python` with neither beside it is not. Without `python3` the proof cannot count criteria or read test reports. Without either, the push block still works but falls back to coarse text matching, which can occasionally over-block a benign command that mentions `git push`. Git Bash bundles neither: install one.
+- **`jq` or `python3`**, for the full gate and for the run. Either one is enough; a `python` with neither beside it is not. Without either, the push block still works but falls back to coarse text matching, which can occasionally over-block a benign command that mentions `git push`. Git Bash bundles neither: install one.
 
 Optional, and not bundled: a **Playwright** browser plugin lets exloom look at a screen when it themes a new project or compares a result with its mock, and **Context7** lets it check current library versions when it starts a project. With neither installed, exloom says what it did not check and carries on.
 
@@ -81,7 +81,7 @@ Updating requires a session restart, not just a reload — hooks are read at ses
 
 ## Quick start
 
-1. `/exloom-setup` — once per repository: turns the gate on, pins your test command, and commits the settings.
+1. `/exloom-setup` — once per repository: turns the gate on and commits the settings file.
 2. `/exloom` — on any feature branch: runs the next step (spec, plan, build, review, fix, tests) until the branch can be pushed. `/exloom status` prints where it stands in one line.
 
 [How it works](HOW-IT-WORKS.md) has the start questions and every step `/exloom` runs, for when you want to run one yourself. [Roadmap](ROADMAP.md) says what comes after 7.0.
@@ -94,9 +94,7 @@ Three guarantees, and nothing else:
 |---|---|---|---|
 | G1 | A person approved the spec | their click on the approval question, for the spec as it is now | no, except by a headless run, shown as accepted. A quick fix, a bug fix and a change to existing code need none |
 | G2 | The final code was reviewed | each required reviewer's own recorded APPROVED; L1's must cover the pushed code | yes, one click per open finding |
-| G3 | The tests pass | the pinned test command, run by `record-tests.sh` on the committed code, exit 0 | only "no test is proved to catch the change", by click |
-
-The tests guarantee is met only by the pinned command.
+| G3 | The tests pass | the project's whole suite, run by the tester agent on the committed code and recorded by a hook | only "no test is proved to catch the change", by click |
 
 The report in `.claude/reviews/<branch>.md` prints each as **met**, **accepted** or **not met**, with the reason. Under **Review** it lists every finding with where it stands now (fixed, accepted by a person, open or noted), and each reviewer's own account of what it checked. A branch with an accepted finding does not read the same as a clean one.
 
@@ -107,7 +105,7 @@ The report in `.claude/reviews/<branch>.md` prints each as **met**, **accepted**
 - **A finding stays open** until a verify pass marks it addressed or a person accepts it. A fresh review that does not mention it does not close it, and neither does a second run at the same commit.
 - **Leftover files are a person's call.** Well-known generated folders (`node_modules`, `.venv`, `*.egg-info`, build output and the like) are ignored. For any other untracked path the builder calls generated, the run carries on without committing it and exloom asks a person at the end, records the click, and lists the path in the checklist under **Left out of git**. The project's `.gitignore` is never touched.
 - **Records only grow.** They are mirrored outside the working tree; one deleted or cut back blocks the push.
-- **Tests run on a clean commit.** `record-tests.sh` refuses uncommitted work, so the result belongs to the code that is pushed. A failed run is tried once more; when the second run passes, the record, the report and the branch summary say the tests passed on a second run after a failure. A test command changed on the branch needs the person's yes again: with the spec approval, or else at the end with the other decisions. The same command moved from the exloom 6 file into `.exloom.yml` is not a change and asks nothing.
+- **The test result belongs to a commit.** The tester's answer is refused while tracked files differ from the commit, so the result belongs to the code that is pushed. A failing run goes to the builder, three times at most; when the branch did not cause the failure the builder says so and a person decides.
 
 ### Risk decides who reviews
 
@@ -131,7 +129,7 @@ Once the spec is approved, the rest is a job, and a job has its own folder: a gi
 
 The proof runs where it is owed. The smoke test is recommended only when a screen changes, and is skipped when only tests or docs changed or the person answers "Skip it" at the start, which the record says.
 
-- **The proof is an experiment.** `prove-change-is-tested.sh` runs your tests at the base commit, then at the base with your tests added, then with change and tests together. If your tests pass without your change, they do not test it. The report says `n of m criteria proved`; tests that cannot even load without the change prove nothing and count as zero. It is owed on every risky change, whatever was answered at the start, and on any change where the person answered `Prove it`. Where it is owed and nothing is proved, the push waits until a person says to ship it.
+- **The proof is an experiment.** The tester puts the old code back under the tests the branch changed, where they must fail because the changed behaviour is missing, then restores the branch, where they must pass. If your tests pass without your change, they do not test it. It is owed on every risky change, whatever was answered at the start, and on any change where the person answered `Prove it`. Where it is owed and nothing is proved, the push waits until a person says to ship it.
 - **The smoke test** runs once, before the review: the command and what it printed, recorded by `record-smoke.sh`. A failure is fixed and committed, and the review then covers that commit; it is tried three times at most, and a run that still fails is shown in the report and holds nothing up.
 
 ### What the reviewers can and cannot do
@@ -144,7 +142,7 @@ The spec reviewer is advisory: it reads the spec and the code but never the conv
 
 ## Turn on the gate
 
-Run `/exloom-setup` once: it pins and dry-runs the test command and checks that review files are not git-ignored.
+Run `/exloom-setup` once: it creates `.exloom.yml` and checks that review files are not git-ignored.
 
 **Per branch.** The first `/exloom` on a branch counts as a yes once the repository is set up; before that it asks "Use exloom on this branch?". A yes commits the branch's checklist, which is what the hooks read, so every later session on that branch behaves the same. A branch with no checklist is never gated. In a set-up repository the review records are guarded on every branch.
 
@@ -152,43 +150,21 @@ The gate is not enforcement. It is hooks in the developer's own session, and `EX
 
 It applies to **feature branches only**: work committed directly to `main`, `master`, `dev` or `develop` is not gated, so start on a branch.
 
-`.exloom.yml` holds one option, written by `/exloom-setup`. exloom reads the committed file only.
+`.exloom.yml` holds only `version: 2`, written by `/exloom-setup`. exloom reads the committed file only.
 
-| Option | Default | Effect |
-|---|---|---|
-| `test_command` | none | the command `record-tests.sh` runs; a change to it waits for a person's yes |
+Everything is fixed: the tests run here on every branch, the way the project itself says; the proof runs on every risky change and wherever the person answered `Prove it`; the smoke test runs unless a person skips it or only tests or docs changed; three fix rounds; the pull request ends with what exloom checked. A key from an earlier exloom (`mandatory`, `ci`, `proof`, `risk` and the rest) is ignored, with the lines beneath it; `/exloom status` and `/exloom-setup` name each one they find. Any other unknown key or a bad value blocks the push. A repository with option files from exloom 6 (`.claude/exloom-*`) is stopped until `/exloom-setup` converts them.
 
-Everything else is fixed: the tests run here on every branch, with a time limit of twice their last passing run and at least an hour; the proof runs on every risky change and wherever the person answered `Prove it`; the smoke test runs unless a person skips it or only tests or docs changed; three fix rounds; the pull request ends with what exloom checked. A key from exloom 7.0 (`mandatory`, `ci`, `proof`, `risk` and the rest) is ignored, with the lines beneath it; `/exloom status` and `/exloom-setup` name each one they find. Any other unknown key or a bad value blocks the push. A repository with option files from exloom 6 (`.claude/exloom-*`) is stopped until `/exloom-setup` converts them.
+The proof records one of three results, shown in the report:
 
-Pin `test_command` in every repo. Auto-detection guesses, and for some stacks the guess hangs or tests nothing:
+- `PROVED`: a changed test fails on the old code because the changed behaviour is missing, and every changed test passes on the branch.
+- `NOT_PROVED`: the changed tests pass without the change, or the branch changed no test.
+- `NOT_TESTABLE`: the branch changed nothing a test could notice: only tests, documentation or comments.
 
-| Stack | Pinned command |
-|---|---|
-| Angular | `./node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless` (plain `npm test` watches and opens a browser) |
-| React (Vite / Vitest) | `./node_modules/.bin/vitest run` |
-| React (CRA / Jest) | `CI=true npm test` |
-| Strapi | `npm test`, once the repo defines a test script; Strapi scaffolds none |
-| .NET | `dotnet test <App>.sln` |
-| Flutter | `flutter test` |
-| Java | `./gradlew test` (exloom adds `--rerun` to each test task and the build cache) or `./mvnw -q test` |
-
-The proof records one of these results, all shown in the report:
-
-- `PROVED`: a test fails without the change and passes with it.
-- `NOT_PROVED`: the tests ran and passed without the change.
-- `NOT_APPLICABLE`: the tests do not load without the change. Nothing is proved.
-- `NOT_TESTABLE`: every changed file is a style, asset, lockfile, dependency manifest, config file or document.
-- `TESTS_ONLY`: only tests changed.
-- `NO_NEW_BEHAVIOUR`, `NO_TEST_CHANGED`: no test changed.
-- `VOID`: the tests fail at the base already, so the runs cannot be compared.
-- `NOT_RUN`: the proof did not run to an end. When exloom cannot narrow to the changed tests it runs the whole suite, and stops each such run after 120 seconds.
-- `PROOF_ERROR`: without the change the tests stop on an error instead of failing an assertion, so nothing is shown.
-
-Where the proof is owed, anything but `PROVED`, `TESTS_ONLY` or `NOT_TESTABLE` needs a person's yes before the push.
+Where the proof is owed, anything but `PROVED` or `NOT_TESTABLE` needs a person's yes before the push.
 
 **Upgrading from 6.x:**
 
-- Options live in one committed file, `.exloom.yml`. The `.claude/exloom-*` files of exloom 6 are no longer read: until they are converted, `/exloom` names `setup` as the next step and a push is refused. `/exloom` does the conversion itself, once per repository: it keeps the test command, removes the old files and commits that on the branch, asking nothing.
+- Options live in one committed file, `.exloom.yml`. The `.claude/exloom-*` files of exloom 6 are no longer read: until they are converted, `/exloom` names `setup` as the next step and a push is refused. `/exloom` does the conversion itself, once per repository: it removes the old files and commits that on the branch, asking nothing.
 - Tiers, lanes, strict mode, the minimum tier, rulings written in the checklist and the signed checklist commit are gone.
 - After the spec is approved the work runs as one scripted job, in its own worktree beside the repository. It needs Claude Code's Workflow tool ("Dynamic workflows" in `/config`); where that is off, `/exloom` says how to switch it on and stops before asking anything.
 - A branch in flight keeps its recorded approvals and verdicts and continues from the step `/exloom` names.
@@ -196,7 +172,7 @@ Where the proof is owed, anything but `PROVED`, `TESTS_ONLY` or `NOT_TESTABLE` n
 
 Emergency bypass: `EXLOOM_REVIEW_SKIP=1` in your Claude Code session env. Those two hooks honour it unconditionally, and it records itself in `.claude/reviews/<branch>.bypass.json` — commit that with the change so the bypass is findable afterwards.
 
-Runs with no one present: a run you start with nobody to ask (`claude -p`, the SDK, CI) is headless; that is your choice, per run, and nothing in the repository turns it on. It asks nothing: it answers the start questions from the request, and stands in for the spec approval, a changed test command, a file left out of git, findings still open after the fix rounds (a serious security finding in code from before the branch included) and an unproved change. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl`, and the report and the pull request show it as accepted by a headless run, not a person. The session waits for its job and ends with one line a caller can read: `exloom: ready, <branch>` or `exloom: needs a decision, <step>, <branch>`. A wrapper of your own that starts a job and ends its turn must set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, or Claude Code stops background work 10 minutes after the last turn.
+Runs with no one present: a run you start with nobody to ask (`claude -p`, the SDK, CI) is headless; that is your choice, per run, and nothing in the repository turns it on. It asks nothing: it answers the start questions from the request, and stands in for the spec approval, a file left out of git, findings still open after the fix rounds (a serious security finding in code from before the branch included) and an unproved change. Each stand-in is written to `.claude/reviews/<branch>.verdicts/headless.jsonl`, and the report and the pull request show it as accepted by a headless run, not a person. The session waits for its job and ends with one line a caller can read: `exloom: ready, <branch>` or `exloom: needs a decision, <step>, <branch>`. A wrapper of your own that starts a job and ends its turn must set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, or Claude Code stops background work 10 minutes after the last turn.
 
 ## Try it in two minutes
 
@@ -243,9 +219,9 @@ Every loop is bounded:
 ## What's inside
 
 - **20 skills** — four you type as commands: `/exloom`, `/exloom-setup`, `/harden`, `/review-cleanup`. The rest are playbooks `/exloom` uses (`review-init`, `smoke-test` and `review-complete` among them), plus `starting-a-project` for a new project (product and architecture docs, and a skeleton whose commands pass) and `defining-a-design-system` (tokens, components and UI patterns in one document, checked at review): `brainstorming` (with a UI mock step for new screens, and a change-note mode for edits to existing code), `fixing-bugs` (reproduce, then test and fix in one commit), `planning-for-handoff`, `isolating-execution`, `executing-handoff-plans`, `auditing-plan-fidelity`, `review-gate`, `capturing-learnings`, `authoring-claude-md`, `maintaining-reference-docs`, and `using-exloom` (the index).
-- **11 agents** — `l1-reviewer` once over the branch, and per plan task when the person asks for that; `adversarial-reviewer` and `security-auditor` alongside it, when the risk calls for them; `spec-reviewer`, which reads a finished spec against the code and never gates anything; `planner`, `builder` and `fixer`, which write the plan, build one task and apply the smallest fix for findings they are given; `step-next`, `step-tests`, `step-commit` and `step-end`, placeholders whose answers a hook fills in by running the real check. No reviewer can edit a file or create a worktree, and none records its own verdict: it returns it, and a hook writes the record.
+- **11 agents** — `l1-reviewer` once over the branch, and per plan task when the person asks for that; `adversarial-reviewer` and `security-auditor` alongside it, when the risk calls for them; `spec-reviewer`, which reads a finished spec against the code and never gates anything; `planner`, `builder` and `fixer`, which write the plan, build one task and apply the smallest fix for findings they are given; `tester`, which runs the tests and edits nothing; `step-next`, `step-commit` and `step-end`, placeholders whose answers a hook fills in by running the real check. No reviewer can edit a file or create a worktree, and none records its own verdict: it returns it, and a hook writes the record.
 - **1 scripted run** — `workflows/run.js`, started by `/exloom` as `exloom:run`. It holds the order of the steps after the spec is approved.
-- **6 scripts** — `config.sh` (the one writer of `.exloom.yml`), `record-tests.sh` (the pinned test command on the committed code), `prove-change-is-tested.sh` (narrowed to the tests the diff touches, falling back to the whole suite when that command will not run), `record-smoke.sh`, `lint-spec.sh` (gapless refs, a criterion under every requirement, no placeholders), and `record-verdict.sh`, which only the run's hook calls, with the verdict a reviewer returned.
+- **4 scripts** — `config.sh` (the one writer of `.exloom.yml`), `record-smoke.sh`, `lint-spec.sh` (gapless refs, a criterion under every requirement, no placeholders), and `record-verdict.sh`, which only the run's hook calls, with the verdict a reviewer returned.
 - **9 hook scripts**, 10 registrations — record a person's click, fill in and record each step of the run (the next step, a test run, a reviewer's verdict), register a run, place a job's agents in its folder, deny writing a record by hand, refuse to message an agent of a run or start one by hand, keep a reviewer's shell read-only, block the push until the three guarantees hold, announce the flow at session start in a repository with the gate on. They run as `bash -p`, so a `BASH_ENV` set in the environment cannot run code inside them.
 - **2 templates** — the head of the review checklist, and the spec format.
 

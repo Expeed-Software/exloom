@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # exloom — Pre/PostToolUse(AskUserQuestion) hook. Records the option a person clicked for exloom's own
-# questions (spec approval, test command, start questions, findings, unproved change), each worded
+# questions (spec approval, start questions, findings, unproved change), each worded
 # exactly. An answer the agent filled in is never recorded. Refuses (exit 2) only a question that
 # adds text to one of exloom's own, before it is asked; otherwise exits 0.
 set -u
@@ -34,8 +34,6 @@ cd "$top" 2>/dev/null || exit 0
 b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
 spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' ".claude/reviews/$b.md" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
 [[ -n "$spec" && "$spec" != none && -f "$spec" ]] || spec=""
-qtest=""; cmd="$(exloom_test_command disk)"
-[[ -n "$cmd" && "$cmd" != *'`'* ]] && qtest="Pin test command \`${cmd}\` for branch ${b}?"
 qspec="${spec:+Approve spec ${spec}?}"
 if [[ -n "$spec" ]]; then   # the same file named by its absolute path is the same question
   abs="$top/$spec"; IN="${IN//"Approve spec ${abs}?"/"$qspec"}"; IN="${IN//"Approve spec ${abs//\//\\\\}?"/"$qspec"}"
@@ -65,7 +63,7 @@ jqf='($qs|split("\n")|map(select(length>0))) as $Q
   elif ($a|length)==0 then empty else
   (if .hook_event_name=="PreToolUse" and ((.tool_input.answers // {})|length>0) then "PrefilledByAgent" else .hook_event_name end),
   ($a[] as $x | $x.q + "\t" + ((.tool_response.answers[$x.t]? // "")|tostring)) end'
-qs="$(printf '%s\n' "$qspec" "$qtest" "$qwork" "$qquick" "$qproof" "$qprove" "$qtask" "$qsmoke" "$qwhere" "$qleft" "$qfind")"
+qs="$(printf '%s\n' "$qspec" "$qwork" "$qquick" "$qproof" "$qprove" "$qtask" "$qsmoke" "$qwhere" "$qleft" "$qfind")"
 if python3 -I -c '' >/dev/null 2>&1; then out="$(printf '%s' "$IN" | EXLOOM_QS="$qs" python3 -I -c "$py" 2>/dev/null)"
 else out="$(printf '%s' "$IN" | jq -r --arg qs "$qs" "$jqf" 2>/dev/null)"; fi
 [[ -n "$out" ]] || exit 0
@@ -85,7 +83,6 @@ case "$ev" in
     { printf 'asked\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf '%s\n' "$out" | sed 1d | cut -f1 | while IFS= read -r q; do
       if [[ "$q" == "$qspec" ]]; then printf 'spec\t%s\n' "$(exloom_spec_fingerprint "$spec")"
-      elif [[ "$q" == "$qtest" ]]; then printf 'test\t%s\n' "$(exloom_test_command_id disk)"
       elif [[ "$q" == "$qproof" ]]; then printf 'proof\t%s\n' "$(sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p' "$v/proof.json" 2>/dev/null | tail -1)"
       elif [[ "$q" == Finding\ * ]]; then c="${q#Finding }"; c="${c%% on branch *}"
         printf '%s\n' "$open" | awk -F'\t' -v c="$c" '$2==c {print "finding\t" c "\t" $3}'
@@ -125,10 +122,6 @@ printf '%s\n' "$out" | sed 1d | tr -d '\r' | while IFS=$'\t' read -r q a; do
     [[ "$a" == Approve ]] && printf '%s\n' "$pend" | grep -qxF "spec	$h" || continue
     printf '{"check":"person-input","spec":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
     _exloom_mark_spec_approved "$spec"
-  elif [[ -n "$qtest" && "$q" == "$qtest" ]]; then
-    h="$(exloom_test_command_id disk)"; [[ -n "$h" ]] || continue
-    [[ "$a" == Yes ]] && printf '%s\n' "$pend" | grep -qxF "test	$h" \
-      && printf '{"check":"person-choice","key":"test-command","answer":"%s","branch":"%s","asked":"%s","at":"%s"}\n' "$h" "$fk" "$asked" "$now"
   elif [[ "$q" == "$qproof" ]]; then
     h="$(sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p' "$v/proof.json" 2>/dev/null | tail -1)"
     [[ "$a" == Yes && -n "$h" ]] && printf '%s\n' "$pend" | grep -qxF "proof	$h" \

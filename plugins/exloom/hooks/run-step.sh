@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # exloom — PreToolUse(StructuredOutput). A step of the exloom:run script returns what this hook
-# fills in, never what the agent wrote: the next step, the test run, the verdict record, the commit.
+# fills in, never what the agent wrote: the next step, the verdict record, the commit. It records what the tester reports.
 # The agent's identity comes from Claude Code, so an agent cannot choose which step it is.
 set -u
 IN=""
@@ -12,7 +12,7 @@ case "$_DIR" in /*|[A-Za-z]:*) ;; *) _DIR="$PWD/$_DIR" ;; esac
 . "$_DIR/lib.sh" 2>/dev/null || exit 0
 AT="$(exloom_json_field "$IN" agent_type)"; AID="$(exloom_json_field "$IN" agent_id | tr -cd 'A-Za-z0-9_-')"
 case "$AT" in
-  exloom:step-next|exloom:step-tests|exloom:step-commit|exloom:step-end|exloom:builder|exloom:planner|exloom:fixer|exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor) ;;
+  exloom:step-next|exloom:tester|exloom:step-commit|exloom:step-end|exloom:builder|exloom:planner|exloom:fixer|exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor) ;;
   *) exit 0 ;;
 esac
 TRUSTED=0; JOB="$(exloom_agent_root "$IN")" && TRUSTED=1
@@ -34,6 +34,11 @@ _in() {   # <field of tool_input>: a string or number, else empty
   else printf '%s' "$IN" | K="$1" python3 -I -c 'import json,os,sys
 v=(json.load(sys.stdin).get("tool_input") or {}).get(os.environ["K"])
 print(v if isinstance(v,(str,int)) and not isinstance(v,bool) else "")' 2>/dev/null | tr -d '\r'; fi
+}
+_bool() {   # <field of tool_input>: true only when it is the boolean true
+  if command -v jq >/dev/null 2>&1; then printf '%s' "$IN" | jq -r --arg k "$1" '.tool_input[$k] == true' 2>/dev/null | tr -d '\r'
+  else printf '%s' "$IN" | K="$1" python3 -I -c 'import json,os,sys
+print("true" if (json.load(sys.stdin).get("tool_input") or {}).get(os.environ["K"]) is True else "false")' 2>/dev/null | tr -d '\r'; fi
 }
 _findings() {   # tool_input.findings as "SEVERITY<TAB>SCOPE<TAB>cite<TAB>reason", tabs and line ends inside a field made spaces
   if command -v jq >/dev/null 2>&1; then
@@ -86,12 +91,21 @@ case "$AT" in
 exloom:step-next)
   _fill "$(_next_json "$(_in task | tr -cd '0-9A-Za-z.,-')")"
   ;;
-exloom:step-tests)
-  from="$(git rev-parse --verify -q "$(_in from | tr -cd '0-9a-f')^{commit}" 2>/dev/null)"
-  if [[ "$(_in proof)" == yes ]] && _trusted; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" 2>&1)"; rc=$?
-  elif [[ -n "$from" ]] && _trusted && git merge-base --is-ancestor "$from" HEAD 2>/dev/null; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" --check --base "$from" 2>&1)"; rc=$?
-  else out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?; fi
-  _fill "{\"passed\":$([[ $rc -eq 0 ]] && echo true || echo false),\"exit_code\":$rc,\"output\":\"$(_js "$(printf '%s\n' "$out" | tail -40 | cut -c1-400)")\",\"next\":$(_next_json)}"
+exloom:tester)
+  git diff --quiet HEAD -- . ':(exclude).claude/reviews' 2>/dev/null || _deny "Tracked files differ from the commit. Put them back with: git checkout HEAD -- ':(top)' ':(top,exclude).claude/reviews'  Then return the structured output again."
+  ok=false; [[ "$(_bool passed)" == true ]] && ok=true; kind="$(_in kind | tr -cd 'a-z')"; proof="$(_in proof | tr -cd 'A-Z_')"; rec=false
+  out="$(_in output | tail -40 | cut -c1-400)"; cmd="$(_in command | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)"
+  if _trusted && [[ -f "$CL" ]] && mkdir -p "$V" 2>/dev/null; then
+    h="$(git rev-parse HEAD)"; now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    case "$kind" in
+      full) printf '%s\n' "$out" > "$V/tests.out"; rec=true
+        printf '{"check":"tests","head":"%s","cmd":"%s","exit":%s,"output":"tests.out","at":"%s","left":"%s"}\n' "$h" "$cmd" "$([[ $ok == true ]] && echo 0 || echo 1)" "$now" "$(_exloom_left_prints "$V")" >> "$V/tests.json" ;;
+      proof) case "$proof" in PROVED|NOT_PROVED|NOT_TESTABLE) ;; *) _deny "proof must be PROVED, NOT_PROVED or NOT_TESTABLE" ;; esac; rec=true
+        printf '{"check":"proof","result":"%s","head":"%s","base":"%s","reason":"%s","at":"%s"}\n' "$proof" "$h" "$(exloom_fork_point HEAD 2>/dev/null)" "$(_in reason | tr -cd 'A-Za-z0-9 ._:/@=+,()-' | cut -c1-300)" "$now" >> "$V/proof.json" ;;
+    esac
+    [[ $rec == true ]] && exloom_sync_receipts "$B"
+  fi
+  _fill "{\"passed\":$ok,\"kind\":\"$kind\",\"command\":\"$(_js "$cmd")\",\"output\":\"$(_js "$out")\",\"proof\":\"$proof\",\"recorded\":$rec,\"next\":$(_next_json)}"
   ;;
 exloom:step-end)   # how the run ended, where a session that waits for it reads it
   st="$(_in status | tr -cd 'a-z')"; gd="$(git rev-parse --absolute-git-dir 2>/dev/null)"

@@ -15,7 +15,7 @@ Matching is text-based and binds this session only. exloom judges a push before 
 |---|---|---|---|
 | G1 | A person approved the spec | their click on `Approve spec <path>?`, for the spec as it is now | no, except by a headless run, shown as accepted: a quick fix, bug fix or change to existing code needs none |
 | G2 | The final code was reviewed | every required reviewer's APPROVED, recorded by the run's hook; `l1-reviewer`'s must cover the pushed code, the others the risky code | yes: one click per open finding |
-| G3 | The tests pass | `record-tests.sh` running the pinned command on the pushed code, exit 0, within twice its last passing time or an hour | only "no test is proved to catch the change", by click |
+| G3 | The tests pass | the project's whole suite, run by `exloom:tester` on the pushed code and recorded by the run's hook | only "no test is proved to catch the change", by click |
 
 `exloom_guarantees <checklist> <tip>` prints each as `met`, `accepted` or `not met`, with the reason. The report in `.claude/reviews/<branch>.md` shows the same lines, so a reader of the pull request sees which were accepted and by which click.
 
@@ -33,7 +33,7 @@ Every one is read from a recorded event: a person's click, a reviewer's verdict 
 
 The proof runs on a risky change, or when the person chose `Prove it`. The smoke test is recommended only when a screen changes, and skipped when only tests or docs changed or the person chose `Skip it`.
 
-- **The proof**: `scripts/prove-change-is-tested.sh` runs the tests at the base (must pass), at the base with your tests (must fail), and with both (must pass), and reports `n of m criteria proved`. With nothing proved the push waits until a person accepts that.
+- **The proof**: `exloom:tester` runs the tests the branch changed on the old code (they must fail because the changed behaviour is missing) and on the branch (they must pass), and the run's hook records `PROVED`, `NOT_PROVED` or `NOT_TESTABLE`. With nothing proved the push waits until a person accepts that.
 - **The smoke test**: the command run and what it printed, recorded by `record-smoke.sh`. A failure is fixed and committed, and the review then covers that commit.
 
 The gate proves a reviewer ran, never that the review was good.
