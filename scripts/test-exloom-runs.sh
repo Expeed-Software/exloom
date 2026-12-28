@@ -285,8 +285,7 @@ ok "a proof measured from anywhere but the start of the branch does not count" "
 proof NOT_RUN
 ok "a proof that did not run needs a person's yes" "$(next)" "accept-unproved"
 proof NOT_APPLICABLE
-ok "tests that fail without a new feature show they depend on it, so nobody is asked" "$(g G3) $(next)" "met push"
-proof NOT_RUN
+ok "tests that do not load without the change prove nothing by themselves" "$(next)" "accept-unproved"
 ok "G3 is not met" "$(g G3)" "not met"
 ask "Ship branch $B with no test proved to catch the change?" Yes
 ok "the person's yes is recorded as accepted" "$(g G3)" "accepted"
@@ -300,6 +299,10 @@ ok "F-001/R-2/AC-2 ...only the Ship answer does" "$(g G3) $(next)" "accepted pus
 printf 'R-1 · event: WHEN a user signs in THE SYSTEM SHALL issue a JWT\n' > "$REG/spec-a.md"; printf 'R-1 · event: WHEN asked THE SYSTEM SHALL list sports\n' > "$REG/spec-b.md"
 ok "the proof is recommended from the spec: for auth, not for a plain listing" "$(exloom_prove_recommended "$REG/spec-a.md")|$(exloom_prove_recommended "$REG/spec-b.md")" "Prove it|Skip it"
 ok "...and the pull request note names who chose it" "$(exloom_pr_note "$B" | grep -c 'no test is proved to catch this change; t chose')" "1"
+code src/AuthService.java 'checkAuth(new)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_APPLICABLE
+ok "...so a change nobody called a new feature still asks" "$(g G3)" "not met"
+choose work-type "New feature"
+ok "where a person chose New feature, its tests failing without it is the proof, and nobody is asked" "$(g G3)" "met"
 ok "the run fixes a listed finding in the code and never ticks it by hand" "$(grep -c 'Never edit .claude/reviews: a finding listed there is done once the code no longer has the problem' "$X/workflows/run.js")" "1"
 ok "the run stops naming any reviewer whose verdict was not recorded" "$(grep -c 'no verdict was recorded for ${lost.join' "$X/workflows/run.js")$(grep -c 'no verdict was recorded for l1-reviewer' "$X/workflows/run.js")" "11"
 ok "the push step stops after three commits that do not lead to push" "$(grep -c "if (++notPushed > 3) return stop('stuck'" "$X/workflows/run.js")" "1"

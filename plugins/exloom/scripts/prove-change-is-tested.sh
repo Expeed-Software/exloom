@@ -583,7 +583,7 @@ else
     fi
   fi
   # One more go before the proof is void: on a busy machine a timing test fails once and passes the next time.
-  [[ $base_rc -eq 0 ]] || { echo "run 1/3: failed (exit $base_rc); once more…"; _in_wt "$CMD_BASE" "$WT/.base-out"; base_rc=$?; }
+  [[ $base_rc -eq 0 ]] || { echo "run 1/3: failed (exit $base_rc); once more…"; FLAKY=1; _in_wt "$CMD_BASE" "$WT/.base-out"; base_rc=$?; }
 fi
 if [[ $base_rc -ne 0 ]]; then
   echo
@@ -634,6 +634,10 @@ _stage_tests
 echo "run 2/3: base source + your $copied test file(s) (must fail)…"
 _in_wt "$CMD_HEAD" "$WT/.exloom-out"
 rc=$?
+if [[ -n "${FLAKY:-}" && $rc -ne 0 ]]; then   # the control failed once by chance, so one failure here shows nothing: it must fail again
+  _in_wt "$CMD_HEAD" "$WT/.flaky-out" || FLAKY=""
+  [[ -z "$FLAKY" ]] || { echo "PROOF VOID — the tests fail and pass by chance here, so the runs cannot be compared."; _receipt VOID control; exit 2; }
+fi
 
 # Criteria whose tests pass on the base source do not notice the change; run 3's set minus this one is
 # what is proved. Read now, because run 3 overwrites the reports.
@@ -772,7 +776,7 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
   echo "     That earns the three-run proof, which is the strongest evidence here."
   echo "  2. If the change is PURELY ADDITIVE — a new API, a new control — then"
   echo "     no such interface exists and this proof cannot apply, however the"
-  echo "     test is written. It counts where a proof is owed: the tests fail without the change."
+  echo "     test is written. It counts where a person chose New feature at the start."
   echo
   echo "--- last 25 lines ---"; tail -25 "$WT/.exloom-out" 2>/dev/null
   exit 0

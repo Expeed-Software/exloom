@@ -820,6 +820,15 @@ printf 'calc(){ echo 5; }\n' > src/l.sh; sed -i 's/= "4"/= "5"/' tests/t.sh
 git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
 ok "a control run that fails once and then passes does not void the proof" "$(prvrun "$PB")" "0"
 
+prv flaky2
+printf 'calc(){ echo 4; }\n' > src/l.sh
+printf '[ -f "%s/f2.a" ] || { : > "%s/f2.a"; exit 1; }\n. ./src/l.sh\n[ -n "$(calc)" ]\n' "$REG" "$REG" > tests/t.sh
+git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1; PB="$(git rev-parse HEAD)"
+printf 'calc(){ echo 5; }\n' > src/l.sh
+printf '[ -f "%s/f2.b" ] || { : > "%s/f2.b"; exit 1; }\n. ./src/l.sh\n[ -n "$(calc)" ]\n' "$REG" "$REG" > tests/t.sh
+git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
+ok "...and after such a control run, tests that fail once and then pass prove nothing" "$(prvrun "$PB")" "2"
+
 prv voidrec
 printf 'g(){ return 0; }\n' > src/l.sh; printf '. ./missing/dep.sh\ng\n' > tests/t.sh
 git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1; PB="$(git rev-parse HEAD)"; git checkout -q -b feat/vr; optin

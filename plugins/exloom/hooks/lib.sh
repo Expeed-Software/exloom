@@ -995,8 +995,10 @@ _exloom_g3() {   # <checklist> <tip>
     line="$(_exloom_proof_line "$1" "$2")"; sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
     res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
     [[ -n "$sha" && "$line" == *"\"base\":\"$(exloom_fork_point "$2" 2>/dev/null)\""* ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this change has no proof run on this code\tproof\n' "$how"; return 1; }
+    # A person said the work is a new feature: its tests cannot run without it, and that they fail there is the proof.
+    [[ "$res" == NOT_APPLICABLE && "$(_exloom_person_choice "$1" work-type "$2" 0)" == "New feature" ]] && res=PROVED
     case "$res" in
-      PROVED|TESTS_ONLY|NOT_TESTABLE|NOT_APPLICABLE) ;;
+      PROVED|TESTS_ONLY|NOT_TESTABLE) ;;
       *) accepted=1
          if _exloom_headless_record "$1" "$2" unproved "$sha"; then :; else
          _exloom_person_log "$1" "$2" 0 | grep -F '"key":"unproved"' | grep -qF "\"answer\":\"$sha\"" || { printf 'not met\t%s, but no test is proved to catch this change (%s)\taccept-unproved\n' "$how" "$res"; return 1; }
