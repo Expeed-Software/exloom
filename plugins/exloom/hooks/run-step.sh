@@ -99,7 +99,9 @@ exloom:tester)
     h="$(git rev-parse HEAD)"; now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     case "$kind" in
       full) printf '%s\n' "$out" > "$V/tests.out"; rec=true
-        printf '{"check":"tests","head":"%s","cmd":"%s","exit":%s,"output":"tests.out","at":"%s","left":"%s"}\n' "$h" "$cmd" "$([[ $ok == true ]] && echo 0 || echo 1)" "$now" "$(_exloom_left_prints "$V")" >> "$V/tests.json" ;;
+        prev="$(grep -F '"check":"tests"' "$V/tests.json" 2>/dev/null | tail -1)"; re=""   # a pass of code whose last run failed is a second run, and stays one
+        [[ $ok == true ]] && [[ "$prev" == *'"exit":1,'* || "$prev" == *'"retried":true'* ]] && _exloom_same_tree "$(printf '%s' "$prev" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')" "$h" && re=',"retried":true'
+        printf '{"check":"tests","head":"%s","cmd":"%s","exit":%s,"output":"tests.out","at":"%s","left":"%s"%s}\n' "$h" "$cmd" "$([[ $ok == true ]] && echo 0 || echo 1)" "$now" "$(_exloom_left_prints "$V")" "$re" >> "$V/tests.json" ;;
       proof) case "$proof" in PROVED|NOT_PROVED|NOT_TESTABLE) ;; *) _deny "proof must be PROVED, NOT_PROVED or NOT_TESTABLE" ;; esac; rec=true
         printf '{"check":"proof","result":"%s","head":"%s","base":"%s","reason":"%s","at":"%s"}\n' "$proof" "$h" "$(exloom_fork_point HEAD 2>/dev/null)" "$(_in reason | tr -cd 'A-Za-z0-9 ._:/@=+,()-' | cut -c1-300)" "$now" >> "$V/proof.json" ;;
     esac

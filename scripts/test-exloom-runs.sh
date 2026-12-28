@@ -604,6 +604,16 @@ ok "a full run that passed is recorded with exit 0 at this commit" "$(step exloo
 ok "...with what the tester saw kept beside it" "$(cat $V/tests.out)" "3 passed"
 ok "...and the mirror has it at once" "$(ls "$(exloom_receipt_mirror $B)" 2>/dev/null | grep -c '^tests.json$')" "1"
 ok "...and the tests guarantee is met by it" "$(g3)" "met|"
+ok "a pass after a failure at the same commit is recorded as a second run" "$(tail -1 $V/tests.json | grep -c '"exit":0,.*"retried":true}$')" "1"
+commit "the records of the two runs"
+ok "...and the branch summary says so" "$(exloom_branch_summary $B | grep -c ' · the tests passed on a second run after a failure$')" "1"
+ok "...and so does the pull request note" "$(exloom_pr_note $B | grep -c '| The tests pass | Passed | The tests passed on a second run after a failure')" "1"
+ok "...and the report's tests line" "$(exloom_render_report $B >/dev/null 2>&1; grep -c '^- Tests: .*, on a second run after a failure$' "$CL")" "1"
+git checkout -q HEAD -- "$CL" 2>/dev/null
+code src/b.txt
+ok "a failure, then a pass after the code changed, is a plain pass" "$(step exloom:tester '{"passed":false,"kind":"full","command":"bash run-tests.sh","output":"1 failed"}' t0 >/dev/null; code src/b.txt fixed; step exloom:tester "$TFULL" t0 | f recorded)$(tail -1 $V/tests.json | grep -c retried)" "true0"
+commit "the records of the plain pass"
+ok "...and the summary mentions no second run" "$(exloom_branch_summary $B | grep -c 'second run')$(exloom_pr_note $B | grep -c 'second run')" "00"
 for r in PROVED NOT_PROVED NOT_TESTABLE; do
   ok "a proof the tester reports as $r is recorded with this commit and the branch's base" "$(step exloom:tester "$(tproof $r)" t0 | f recorded)$(tail -1 $V/proof.json | grep -c "\"check\":\"proof\",\"result\":\"$r\",\"head\":\"$(git rev-parse HEAD)\",\"base\":\"$(exloom_fork_point HEAD)\",\"reason\":\"why\"")" "true1"
 done

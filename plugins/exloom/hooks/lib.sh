@@ -1247,7 +1247,7 @@ exloom_pr_note() {   # <branch>: what a pull request body ends with, for the per
     case "$n|$st" in
       G1\|met) [[ "$say" == "a person approved "* ]] && say="Approved by $(_exloom_by "$log" "\"spec\":\"$(_exloom_show "$tip" "$spec" | exloom_spec_fingerprint)\""). Spec: \`$spec\`" ;;
       G2\|met|G2\|accepted) hl="$([[ "$say" == *"headless stand-in"* ]] && echo 1)"; say="$(exloom_required_reviewers "$tip" | sed 's/ /, /g') approved this code$(r=$(( $(exloom_round_count "$cl" "$tip") - 1 )); [[ $r -gt 0 ]] && printf ', after %s fix round%s' "$r" "$([[ $r -gt 1 ]] && echo s)")$( [[ "$st" == accepted ]] && { [[ -n "$hl" ]] && printf '; a headless run, not a person, accepted the findings left open' || printf '; a person accepted the findings left open'; })" ;;
-      G3\|met|G3\|accepted) say="The tests passed$([[ "$(_exloom_proof_line "$cl" "$tip")" == *'"result":"PROVED"'* ]] && printf '. A test is shown to fail without the change')" ;;
+      G3\|met|G3\|accepted) say="The tests passed$([[ "$(_exloom_tests_line "$cl" "$tip")" == *'"retried":true'* ]] && printf ' on a second run after a failure')$([[ "$(_exloom_proof_line "$cl" "$tip")" == *'"result":"PROVED"'* ]] && printf '. A test is shown to fail without the change')" ;;
     esac
     printf '| %s | %s | %s |\n' "$(printf '%s' "$_EXLOOM_G_NAMES" | awk -F'\t' -v n="$n" '$1==n {print $2}')" "$(case "$st" in met) echo Passed ;; accepted) echo Accepted ;; *) echo "Not passed" ;; esac)" "$say"
   done)"
@@ -1327,7 +1327,8 @@ exloom_branch_summary() {   # <branch> [end-time]
   fi
   spec="$(sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' "$cl" 2>/dev/null | head -1 | tr -d '\r[:space:]')"
   printf '%s · %s review pass(es) · %s · %s%s\n' "$dur" "$(exloom_round_count "$cl" "$tip")" \
-    "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "$(_exloom_proof_said "$cl" "$tip")" ""
+    "$(exloom_guarantees "$cl" "$tip" | awk -F'\t' '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')" "$(_exloom_proof_said "$cl" "$tip")" \
+    "$([[ "$(_exloom_tests_line "$cl" "$tip")" == *'"retried":true'* ]] && printf ' · the tests passed on a second run after a failure')"
 }
 
 exloom_status_line() {   # <branch> [next step, when the caller already knows it]
@@ -1394,7 +1395,7 @@ exloom_render_report() {   # <branch>
     printf '\n### Tests, smoke and proof\n\n'
     line="$(_exloom_tests_line "$file" "$tip")"
     if [[ -n "$line" ]]; then printf -- '- Tests: `%s`, exit %s, at %s%s\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p')" \
-      "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{12\}\).*/\1/p')" ""
+      "$(printf '%s' "$line" | sed -n 's/.*"exit":\([0-9]*\).*/\1/p')" "$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{12\}\).*/\1/p')" "$([[ "$line" == *'"retried":true'* ]] && printf ', on a second run after a failure')"
     else printf -- '- Tests: none recorded\n'; fi
     line="$(_exloom_show "$tip" "$v/smoke.json" | tail -1)"
     if [[ -n "$line" ]]; then printf -- '- Smoke: `%s`, exit %s (output in smoke.out)\n' "$(printf '%s' "$line" | sed -n 's/.*"cmd":"\([^"]*\)".*/\1/p')" \

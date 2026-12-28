@@ -105,7 +105,7 @@ The report in `.claude/reviews/<branch>.md` prints each as **met**, **accepted**
 - **A finding stays open** until a verify pass marks it addressed or a person accepts it. A fresh review that does not mention it does not close it, and neither does a second run at the same commit.
 - **Leftover files are a person's call.** Well-known generated folders (`node_modules`, `.venv`, `*.egg-info`, build output and the like) are ignored. For any other untracked path the builder calls generated, the run carries on without committing it and exloom asks a person at the end, records the click, and lists the path in the checklist under **Left out of git**. The project's `.gitignore` is never touched.
 - **Records only grow.** They are mirrored outside the working tree; one deleted or cut back blocks the push.
-- **The test result belongs to a commit.** The tester's answer is refused while tracked files differ from the commit, so the result belongs to the code that is pushed. A failing run goes to the builder, three times at most; when the branch did not cause the failure the builder says so and a person decides.
+- **The test result belongs to a commit.** The tester's answer is refused while tracked files differ from the commit, so the result belongs to the code that is pushed. When a run fails and a second run of the same code passes, the record, the report, the branch summary and the pull request note say the tests passed on a second run after a failure. A failing run goes to the builder, three times at most; when the branch did not cause the failure the builder says so and a person decides.
 
 ### Risk decides who reviews
 

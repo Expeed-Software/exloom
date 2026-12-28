@@ -85,7 +85,7 @@ A test that only fails to load on the old code, and asserts nothing about the ch
 
 It is a report: `PROVED`, `NOT_PROVED` or `NOT_TESTABLE`, in the checklist and the summary. It holds a push only where it is owed and nothing is proved, and then only until a person says to ship it.
 
-The **whole suite** is guarantee 3: the tester runs it once in the folder the work is in, the way the project itself says (its CLAUDE.md, README and build files), and edits and commits nothing. `hooks/run-step.sh` records the result in `<branch>.verdicts/tests.json` and `tests.out`, and refuses it while tracked files differ from the commit.
+The **whole suite** is guarantee 3: the tester runs it once in the folder the work is in, the way the project itself says (its CLAUDE.md, README and build files), and edits and commits nothing. `hooks/run-step.sh` records the result in `<branch>.verdicts/tests.json` and `tests.out`, and refuses it while tracked files differ from the commit. When a run fails and a second run of the same code passes, the record, the report, the branch summary and the pull request note say the tests passed on a second run after a failure.
 
 ## What it relies on in Claude Code
 
