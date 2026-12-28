@@ -598,14 +598,6 @@ ok "a tracked file that differs from the commit is refused, and nothing is recor
 git checkout -q HEAD -- src/a.txt
 ok "a full run that names no command is refused" "$(step exloom:tester '{"passed":true,"kind":"full","command":"","output":"o"}' t0 | grep -c '"permissionDecision":"deny".*names the command')$([[ -f $V/tests.json ]] && echo yes || echo no)" "1no"
 ok "exloom's own records, not yet committed, are no such difference" "$(git status --porcelain -- "$V" | grep -c .)$(step exloom:tester '{"passed":true,"kind":"changed","command":"c","output":"o"}' t0 | grep -c '"permissionDecision":"allow"')" "11"
-UB="$(exloom_fork_point HEAD)"; git rm -q src/base.txt; printf 'branch\n' > src/a.txt; printf 'n\n' > src/new.txt; commit "feat: delete one, change one, add one"
-git show "$UB:src/base.txt" > src/base.txt; git add src/base.txt; git restore --source="$UB" --worktree -- src/a.txt 2>/dev/null || rm -f src/a.txt; rm -f src/new.txt
-ok "files a proof left as the base had them are put back before the tester's answer is read" "$(step exloom:tester '{"passed":true,"kind":"changed","command":"c","output":"o"}' t0 | grep -c '"permissionDecision":"allow"')$([[ -e src/base.txt ]] && echo left)$(cat src/a.txt)$(cat src/new.txt)$(git status --porcelain -- src | grep -c .)" "1branchn0"
-git show "$UB:src/base.txt" > src/base.txt
-ok "...and before the next step is named, when the tester never answered" "$(step exloom:step-next '{"step":"pending"}' t0 >/dev/null; [[ -e src/base.txt ]] && echo left || echo gone)" "gone"
-printf 'mine\n' > src/base.txt
-ok "a file that is not as the base had it is left alone" "$(exloom_proof_undo "$UB"; cat src/base.txt)" "mine"
-rm -f src/base.txt
 ok "a run of only the changed tests is recorded nowhere" "$(step exloom:tester '{"passed":true,"kind":"changed","command":"c","output":"o"}' t0 | f recorded)$([[ -f $V/tests.json ]] && echo yes || echo no)" "falseno"
 ok "a full run that failed is recorded as failed at this commit, whatever else the answer says" "$(step exloom:tester '{"passed":false,"kind":"full","command":"bash run-tests.sh","output":"1 failed","recorded":true}' t0 | f passed)$(tail -1 $V/tests.json | grep -c "\"head\":\"$(git rev-parse HEAD)\",.*\"exit\":1,")" "false1"
 ok "...so the tests are still the step that is owed" "$(g3)" "not met|tests"
@@ -1216,6 +1208,22 @@ printf '{"agent":"l1-reviewer","key":"final","at":"%s"}\n' "$(ago 180)" >> "$V/d
 ok "hours with nothing recorded are shown as idle, not as work" "$(exloom_branch_summary $B | grep -cE '^3 h [0-9]+ min \([0-9] min working, (2 h 59|3 h [0-9]+) min idle\)')" "1"
 printf '{"check":"person-choice","key":"quick-fix","answer":"Yes","branch":"x","asked":"%s","at":"%s"}\n' "$(ago 150)" "$(ago 30)" >> "$V/person-input.jsonl"
 ok "time a question was open is waiting, not idle" "$(exloom_branch_summary $B | grep -cE '^3 h [0-9]+ min \(1 h [0-9]+ min working, 2 h 0 min waiting for a person\)')" "1"
+
+repo undo; choose quick-fix Yes; choose prove "Prove it"; UB="$(exloom_fork_point HEAD)"
+git rm -q src/base.txt; mkdir -p src; printf 'n\n' > src/new.txt; printf 'exit 0\n#\n' > run-tests.sh; commit "feat: delete one, change one, add one"
+run_started "$X/workflows/run.js" u0
+left_as_base() { mkdir -p src; git show "$UB:src/base.txt" > src/base.txt; git show "$UB:run-tests.sh" > run-tests.sh; rm -f src/new.txt; }
+left_as_base
+ok "before the proof is owed, a file left as the base had it is not touched" "$(step exloom:step-next '{"step":"pending"}' u0 >/dev/null; [[ -e src/base.txt ]] && echo left)" "left"
+ok "...and a full run on such files is refused, not repaired" "$(step exloom:tester "$TFULL" u0 | grep -c '"permissionDecision":"deny".*Tracked files differ from the commit')" "1"
+git checkout -q HEAD -- run-tests.sh; rm -f src/base.txt; printf 'n\n' > src/new.txt; tests; verdict l1-reviewer APPROVED
+ok "the proof is the next step" "$(next)" "proof"
+left_as_base
+ok "files a proof left as the base had them are put back before the next step is named, when the tester never answered" "$(step exloom:step-next '{"step":"pending"}' u0 >/dev/null; [[ -e src/base.txt ]] && echo left || echo gone)$(cat src/new.txt)" "gonen"
+left_as_base
+ok "...and before the tester's answer is read" "$(step exloom:tester "$(tproof PROVED)" u0 | grep -c '"permissionDecision":"allow"')$([[ -e src/base.txt ]] && echo left)$(cat src/new.txt)$(git status --porcelain -- src run-tests.sh | grep -c .)" "1n0"
+printf 'mine\n' > src/base.txt
+ok "a file that is not as the base had it is left alone" "$(exloom_proof_undo "$UB"; cat src/base.txt)" "mine"
 
 echo "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]

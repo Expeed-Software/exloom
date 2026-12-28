@@ -40,6 +40,7 @@ _bool() {   # <field of tool_input>: true only when it is the boolean true
   else printf '%s' "$IN" | K="$1" python3 -I -c 'import json,os,sys
 print("true" if (json.load(sys.stdin).get("tool_input") or {}).get(os.environ["K"]) is True else "false")' 2>/dev/null | tr -d '\r'; fi
 }
+_proof_is_next() { [[ -f "$CL" && "$(exloom_guarantees "$CL" "$(exloom_review_tip)" 2>/dev/null | awk -F'\t' '$1=="G3"{print $4}')" == proof ]]; }
 _findings() {   # tool_input.findings as "SEVERITY<TAB>SCOPE<TAB>cite<TAB>reason", tabs and line ends inside a field made spaces
   if command -v jq >/dev/null 2>&1; then
     printf '%s' "$IN" | jq -r '.tool_input.findings // [] | .[] | select(type=="object") | [.severity,.scope,.cite,.reason] | map((. // "")|tostring|gsub("[\t\r\n]";" ")) | join("\t")' 2>/dev/null | tr -d '\r'
@@ -89,11 +90,11 @@ _next_json() {   # <tasks the run passed over>: the next step, as the run reads 
 
 case "$AT" in
 exloom:step-next)
-  _trusted && exloom_proof_undo "$(exloom_fork_point HEAD 2>/dev/null)"
+  _trusted && _proof_is_next && exloom_proof_undo "$(exloom_fork_point HEAD 2>/dev/null)"
   _fill "$(_next_json "$(_in task | tr -cd '0-9A-Za-z.,-')")"
   ;;
 exloom:tester)
-  exloom_proof_undo "$(exloom_fork_point HEAD 2>/dev/null)"
+  [[ "$(_in kind)" == proof ]] && _trusted && _proof_is_next && exloom_proof_undo "$(exloom_fork_point HEAD 2>/dev/null)"
   git diff --quiet HEAD -- . ':(exclude).claude/reviews' 2>/dev/null || _deny "Tracked files differ from the commit: $(git diff --name-only HEAD -- . ':(exclude).claude/reviews' | head -5 | tr '\n' ' '). Put each back as the commit has it, then return the structured output again."
   ok=false; [[ "$(_bool passed)" == true ]] && ok=true; kind="$(_in kind | tr -cd 'a-z')"; proof="$(_in proof | tr -cd 'A-Z_')"; rec=false
   out="$(_in output | tail -40 | cut -c1-400)"; cmd="$(_in command | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)"

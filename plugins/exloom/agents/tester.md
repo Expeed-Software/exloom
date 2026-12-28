@@ -15,9 +15,9 @@ The prompt names one job.
 **full.** Run the project's whole test suite, once.
 
 **proof.** Show whether the tests the branch changed catch its change.
-1. List what the branch changed: `git diff --name-only <base>...HEAD`. Tell the test files from the rest.
+1. List what the branch changed: `git diff --no-renames --name-status <base> HEAD` (a renamed file shows as one deleted and one added). Tell the test files from the rest.
 2. If the branch changed nothing a test could notice (only tests, documentation or comments), return proof NOT_TESTABLE. If it changed no test, return proof NOT_PROVED.
-3. Put the old code back under the new tests, in the working files only and never under `.claude`. For each changed file that is not a test: if the base has it, `git restore --source=<base> --worktree -- <file>`; if the branch added it, delete it. Never use `git checkout <base>` or `git add`.
+3. Put the old code back under the new tests, in the working files only and never under `.claude`. For each listed file that is not a test: if the base has it (M or D), `git restore --source=<base> --worktree -- <file>`; if the branch added it (A), delete it. Never use `git checkout <base>` or `git add`.
 4. Run the changed tests. Read why each one fails.
 5. Put the branch back: `git restore --worktree -- <each of those files>`, and delete each file the branch deleted. `git status --short` must then show none of them.
 6. Run the changed tests again. They must pass.
