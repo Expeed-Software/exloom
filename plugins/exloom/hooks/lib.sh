@@ -1234,6 +1234,7 @@ exloom_gate_active_anywhere() {   # records are guarded wherever the repository 
 exloom_job_start() {   # <branch>
   local b="$1" top wt back="" c dest f sp own step
   top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [[ -n "$(exloom_test_command HEAD)" ]] || { echo 'exloom: no job yet: no test command is committed; pin one as the step "init" says' >&2; return 1; }
   wt="$(_exloom_worktree_of "$b")"
   [[ -n "$wt" && "$wt" != "$top" ]] && { printf '%s\n' "$wt"; return 0; }
   c="$(_exloom_person_choice ".claude/reviews/$b.md" job-folder "$(exloom_review_tip)" 0)"

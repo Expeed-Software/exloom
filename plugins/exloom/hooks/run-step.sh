@@ -143,7 +143,7 @@ exloom:builder)
     grep -qxF -- "$task" "$f" 2>/dev/null || printf '%s\n' "$task" >> "$f"
     rec=true
   fi
-  _fill "{\"task\":\"$task\",\"status\":\"$(_js "$status")\",\"note\":\"$(_js "$(_in note | cut -c1-600)")\",\"commit\":\"$(git rev-parse HEAD)\",\"recorded\":$rec,\"generated\":\"$(_js "$_EXLOOM_LEFT")\"}"
+  _fill "{\"task\":\"$task\",\"status\":\"$(_js "$status")\",\"note\":\"$(_js "$(_in note | cut -c1-600)")\",\"commit\":\"$(git rev-parse HEAD)\",\"recorded\":$rec,\"generated\":\"$(_js "$_EXLOOM_LEFT")\",\"next\":$([[ -n "$task" ]] && echo null || _next_json)}"
   ;;
 *)
   agent="${AT#exloom:}"; verdict="$(_in verdict)"; head="$(_in head)"; mode="$(_in mode)"; from="$(_in from)"
