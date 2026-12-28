@@ -738,6 +738,8 @@ ok "tests of two folders each run with their own tool, and either failing fails 
 step exloom:step-tests '{"passed":false,"proof":"yes"}' t1 >/dev/null
 ok "the proof is run by the hook, not by an agent" "$([[ -f $V/proof.json ]] && echo yes || echo no)" "yes"
 ok "outside a run the full command runs instead" "$(step exloom:step-tests "{\"passed\":true,\"from\":\"$TF\"}" zz | grep -c 'check:')" "0"
+mkdir -p bunapp/src; printf '{"scripts":{"test":"bun test"}}\n' > bunapp/package.json; commit; TF="$(git rev-parse HEAD)"; code bunapp/src/z.test.ts
+ok "a nested project whose runner exloom cannot narrow is not sent to the tool of the folder above" "$(step exloom:step-tests "{\"passed\":false,\"from\":\"$TF\"}" t1 | grep -c 'check: not run')" "1"
 ok "the run tests each task after it is built" "$(grep -c 'taskTests(n)' "$X/workflows/run.js")" "2"
 
 repo cw1; choose quick-fix Yes; commit; printf 'echo y >> src/base.txt\nexit 0\n' > run-tests.sh; commit "tests that edit the code"
