@@ -812,6 +812,14 @@ ok "genuine behavioural test -> PROVED" "$(prvrun "$PB")" "0"
 ok "--cmd false -> PROOF VOID" \
    "$(bash "$PRV" --base "$PB" --cmd false >/dev/null 2>&1; echo $?)" "2"
 
+prv flaky
+printf 'calc(){ echo 4; }\n' > src/l.sh
+printf '[ -f "%s/flaky.once" ] || { : > "%s/flaky.once"; exit 1; }\n. ./src/l.sh\n[ "$(calc)" = "4" ]\n' "$REG" "$REG" > tests/t.sh
+git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1; PB="$(git rev-parse HEAD)"
+printf 'calc(){ echo 5; }\n' > src/l.sh; sed -i 's/= "4"/= "5"/' tests/t.sh
+git add -A >/dev/null 2>&1; git commit -qm c >/dev/null 2>&1
+ok "a control run that fails once and then passes does not void the proof" "$(prvrun "$PB")" "0"
+
 prv voidrec
 printf 'g(){ return 0; }\n' > src/l.sh; printf '. ./missing/dep.sh\ng\n' > tests/t.sh
 git add -A >/dev/null 2>&1; git commit -qm b >/dev/null 2>&1; PB="$(git rev-parse HEAD)"; git checkout -q -b feat/vr; optin

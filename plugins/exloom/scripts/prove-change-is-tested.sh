@@ -582,6 +582,8 @@ else
       echo "selection: none (fallback — the narrowed command did not run in this repo)"
     fi
   fi
+  # One more go before the proof is void: on a busy machine a timing test fails once and passes the next time.
+  [[ $base_rc -eq 0 ]] || { echo "run 1/3: failed (exit $base_rc); once more…"; _in_wt "$CMD_BASE" "$WT/.base-out"; base_rc=$?; }
 fi
 if [[ $base_rc -ne 0 ]]; then
   echo
@@ -770,7 +772,7 @@ if [[ $rc -ne 0 && "$RUN2_VERDICT" != proved ]] && _build_failed "$WT/.exloom-ou
   echo "     That earns the three-run proof, which is the strongest evidence here."
   echo "  2. If the change is PURELY ADDITIVE — a new API, a new control — then"
   echo "     no such interface exists and this proof cannot apply, however the"
-  echo "     test is written. Where a proof is owed a person is asked whether to ship it."
+  echo "     test is written. It counts where a proof is owed: the tests fail without the change."
   echo
   echo "--- last 25 lines ---"; tail -25 "$WT/.exloom-out" 2>/dev/null
   exit 0

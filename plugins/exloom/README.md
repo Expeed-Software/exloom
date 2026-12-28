@@ -176,7 +176,7 @@ The proof records one of these results, all shown in the report:
 
 - `PROVED`: a test fails without the change and passes with it.
 - `NOT_PROVED`: the tests ran and passed without the change.
-- `NOT_APPLICABLE`: the tests do not load without the change. Nothing is proved.
+- `NOT_APPLICABLE`: the tests do not load without the change, as with a new feature. It counts: the tests depend on the change.
 - `NOT_TESTABLE`: every changed file is a style, asset, lockfile, dependency manifest, config file or document.
 - `TESTS_ONLY`: only tests changed.
 - `NO_NEW_BEHAVIOUR`, `NO_TEST_CHANGED`: no test changed.

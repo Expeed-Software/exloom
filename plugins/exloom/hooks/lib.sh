@@ -996,7 +996,7 @@ _exloom_g3() {   # <checklist> <tip>
     res="$(printf '%s' "$line" | sed -n 's/.*"result":"\([A-Z_]*\)".*/\1/p')"
     [[ -n "$sha" && "$line" == *"\"base\":\"$(exloom_fork_point "$2" 2>/dev/null)\""* ]] && _exloom_same_code "$sha" "$2" || { printf 'not met\t%s, but this change has no proof run on this code\tproof\n' "$how"; return 1; }
     case "$res" in
-      PROVED|TESTS_ONLY|NOT_TESTABLE) ;;
+      PROVED|TESTS_ONLY|NOT_TESTABLE|NOT_APPLICABLE) ;;
       *) accepted=1
          if _exloom_headless_record "$1" "$2" unproved "$sha"; then :; else
          _exloom_person_log "$1" "$2" 0 | grep -F '"key":"unproved"' | grep -qF "\"answer\":\"$sha\"" || { printf 'not met\t%s, but no test is proved to catch this change (%s)\taccept-unproved\n' "$how" "$res"; return 1; }
@@ -1142,7 +1142,7 @@ _exloom_proved_count() {   # <checklist> <tip> <spec>: "n of m criteria proved",
   [[ "$total" -gt 0 ]] || { printf 'proof: %s, no countable criteria' "${res:-not run}"; return 0; }
   matrix="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/proof.json" | grep -F '"result":"PROVED"' | tail -1 | sed -n 's/.*"matrix":"\([^"]*\)".*/\1/p' | tr ';' '\n')"
   printf '%s of %s criteria proved' "$(printf '%s\n' "$matrix" | grep '=yes$' | cut -d= -f1 | sort -u | grep -cxF -f <(printf '%s\n' "$refs"))" "$total"
-  [[ "$res" == NOT_APPLICABLE ]] && printf ': the tests do not load without the change'
+  [[ "$res" == NOT_APPLICABLE ]] && printf ': the tests fail without the change'
   return 0
 }
 

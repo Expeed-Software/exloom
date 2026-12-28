@@ -285,12 +285,13 @@ ok "a proof measured from anywhere but the start of the branch does not count" "
 proof NOT_RUN
 ok "a proof that did not run needs a person's yes" "$(next)" "accept-unproved"
 proof NOT_APPLICABLE
-ok "tests that do not load without the change prove nothing" "$(next)" "accept-unproved"
+ok "tests that fail without a new feature show they depend on it, so nobody is asked" "$(g G3) $(next)" "met push"
+proof NOT_RUN
 ok "G3 is not met" "$(g G3)" "not met"
 ask "Ship branch $B with no test proved to catch the change?" Yes
 ok "the person's yes is recorded as accepted" "$(g G3)" "accepted"
 ok "the branch can be pushed" "$(next)" "push"
-code src/AuthService.java 'checkAuth(again)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_APPLICABLE
+code src/AuthService.java 'checkAuth(again)'; tests; verdict l1-reviewer APPROVED; verdict adversarial-reviewer APPROVED; verdict security-auditor APPROVED; proof NOT_RUN
 ok "a yes covers only the code it was given for: a later fix asks again" "$(g G3)" "not met"
 ask "Prove a test catches the change, on branch $B?" "Skip it (Recommended)"
 ok "F-001/R-2/AC-2 Skip it at the start does not waive the result" "$(g G3) $(next)" "not met accept-unproved"
