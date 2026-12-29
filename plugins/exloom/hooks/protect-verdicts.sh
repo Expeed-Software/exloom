@@ -73,14 +73,14 @@ _writes_remote_refs() {   # the command names remote-tracking refs and some part
 _part_has() {   # <regex> <regex>: one part of the command, split at ; && and ||, matches both; a command that can carry a path between parts is judged whole
   local s re="$2"
   [[ "$re" == "^"* ]] && re="(^|[;&|(])${re#^}"
-  local nl=""; case "$RAW_CMD" in *$'\n'*|*$'\r'*) nl=1 ;; esac
-  [[ -n "$nl" && "$2" == "^"* ]] && { re="${2#^}"; re="(^|[^[:alnum:]_.-])${re#'[[:space:](]*'}"; }   # a newline was flattened to a space
-  if [[ -n "$nl" ]] || printf '%s' "$SCAN_CMD" | grep -Eq '[$`"\\'"'"'()]|(^|[^[:alnum:]_])(xargs|eval|read|cd|pushd|python[0-9.]*|perl|node|sh|bash|env)([^[:alnum:]_]|$)'; then
-    printf '%s' "$SCAN_CMD" | grep -Eq "$1" && printf '%s' "$SCAN_CMD" | grep -Eq "$re"; return
+  if printf '%s' "$PART_CMD" | grep -Eq '[$`"\\'"'"'()]|(^|[^[:alnum:]_])(xargs|eval|read|cd|pushd|python[0-9.]*|perl|node|sh|bash|env)([^[:alnum:]_]|$)'; then
+    printf '%s' "$PART_CMD" | grep -Eq "$1" && printf '%s' "$PART_CMD" | grep -Eq "$re"; return
   fi
-  while IFS= read -r s; do printf '%s' "$s" | grep -Eq "$1" && printf '%s' "$s" | grep -Eq "$re" && return 0; done < <(printf '%s\n' "$SCAN_CMD" | awk '{gsub(/\|\||&&|;/,"\n"); print}')
+  while IFS= read -r s; do printf '%s' "$s" | grep -Eq "$1" && printf '%s' "$s" | grep -Eq "$re" && return 0; done < <(printf '%s\n' "$PART_CMD" | awk '{gsub(/\|\||&&|;/,"\n"); print}')
   return 1
 }
+
+_scan() { exloom_strip_heredocs "$1" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g" | sed -E 's/(-m|--message=?)[[:space:]]*"[^"]*"//g'; }   # <command>: without heredoc bodies and -m messages
 
 # Bare `.verdicts/` rather than the full `.claude/reviews/` prefix: an absolute
 # Windows path uses backslashes.
@@ -116,9 +116,10 @@ case "$TOOL" in
     # Match TARGETS, not content. Heredoc bodies and `-m` messages are stripped
     # so that a command which merely NAMES the directory is allowed;
     # over-blocking is what teaches people to reach for EXLOOM_REVIEW_SKIP.
-    SCAN_CMD="$(exloom_strip_heredocs "$CMD")"
-    SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g")"
-    SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E 's/(-m|--message=?)[[:space:]]*"[^"]*"//g')"
+    SCAN_CMD="$(_scan "$CMD")"
+    # For _part_has a newline ends a command, unless a backslash or a pipe carries it on.
+    LINES_CMD="${RAW_CMD//\\$'\n'/ }"; LINES_CMD="${LINES_CMD//$'\r'/ }"; LINES_CMD="${LINES_CMD//$'\t'/ }"
+    PART_CMD="$(_scan "${LINES_CMD//$'\n'/ ; }" | sed -E 's/\|[[:space:]]*;/|/g')"
     # A command line that only reads, such as a search naming these files, is let through.
     if { [[ "$RAW_CMD" == *record-verdict* ]] || printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input|CLAUDE_CODE_ENTRYPOINT[[:space:]]*='; } && ! _only_reads "$RAW_CMD"; then
       TARGET="$CMD"
@@ -131,8 +132,10 @@ case "$TOOL" in
     elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(apply|am)([[:space:]]|$)' \
          && _patch_writes_receipts "$SCAN_CMD"; then
       TARGET="$CMD"
-    elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+[^;&|]*(\.verdicts|\.claude|\.git)' \
-         && printf '%s' "$SCAN_CMD" | grep -Eq '>[>|]?[[:space:]]*[^[:space:]&/>]|>&[[:space:]]*[^[:space:]0-9-]|(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|git[[:space:]]+(clean|checkout|restore|rm)[[:space:]]|sed[[:space:]]+[^|;]*-i|sort[[:space:]]+[^|;]*-o'; then
+    elif { printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+[^;&|]*(\.verdicts|\.claude|\.git)' \
+         && printf '%s' "$SCAN_CMD" | grep -Eq '>[>|]?[[:space:]]*[^[:space:]&/>]|>&[[:space:]]*[^[:space:]0-9-]|(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|sort[[:space:]]+[^|;]*-o'; } \
+      || { printf '%s' "$PART_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+[^;&|]*(\.verdicts|\.claude([/\\]+reviews|[/\\"'"'"']*([[:space:];&|<>)]|$)))' \
+         && printf '%s' "$PART_CMD" | grep -Eq 'git[[:space:]]+(clean|checkout|restore|rm)[[:space:]]'; }; then
       # After a cd into the receipts folder a relative write names no guarded path.
       TARGET="$CMD"
     elif ! printf '%s' "$SCAN_CMD" | grep -Eq "$VERDICT_RE"; then

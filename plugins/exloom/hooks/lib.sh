@@ -905,10 +905,10 @@ exloom_smoke_wanted() {   # <checklist> <tip>: unless the person chose to skip i
   [[ "$(_exloom_person_choice "$1" smoke "$2" 0)" != "Waive it" ]] && base="$(exloom_fork_point "$2" 2>/dev/null)" || return 1
   [[ -z "$base" ]] || _exloom_code_files "$base" "$2" "$(git -c core.quotepath=false diff --no-renames --no-ext-diff --no-textconv --name-only "$base" "$2" -- . ':(exclude).claude' 2>/dev/null)" >/dev/null
 }
-_exloom_smoke_done() {   # <checklist> <tip>: the app was run once on this branch; a review fix does not run it again, a failed run is reported
+_exloom_smoke_done() {   # <checklist> <tip>: a passed run counts for the branch; a failed one only for the code it ran
   local line sha; line="$(_exloom_show "$2" "$(exloom_verdict_dir "$1")/smoke.json" | grep -F '"check":"smoke"' | tail -1)"
   sha="$(printf '%s' "$line" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"
-  [[ -n "$sha" ]] && git merge-base --is-ancestor "$sha" "$2" 2>/dev/null
+  [[ -n "$sha" ]] && git merge-base --is-ancestor "$sha" "$2" 2>/dev/null && { [[ "$line" == *'"exit":0,'* ]] || _exloom_same_code "$sha" "$2"; }
 }
 # What the review step dispatches: "<agent>\t<full|verify>\t<from>", one line per reviewer that has to read this code.
 exloom_review_plan() {   # <checklist> <tip>
