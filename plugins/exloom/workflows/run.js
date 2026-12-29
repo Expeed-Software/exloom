@@ -119,7 +119,7 @@ for (let i = 0; i < 120; i++) {
   }
   if (n.step === 'plan') {
     phase('Plan')
-    const p = await work(`Write the plan for the spec ${n.spec} on branch ${n.branch}.${asked(n, 'The person also asked for this along with the work. Follow each line that is a rule for the plan, and give every other line a task:')}`, { agentType: 'exloom:planner', schema: PLANNED, label: 'plan', phase: 'Plan' })
+    const p = await work(`Write the plan for the spec ${n.spec} on branch ${n.branch}.${asked(n, 'The person also asked for this along with the work. Follow each line that is a rule for the plan, and give every other line a task. A line on how the whole branch is tested gets no task: the run\'s tester runs those tests once, after the review:')}`, { agentType: 'exloom:planner', schema: PLANNED, label: 'plan', phase: 'Plan' })
     if (!p || p.status !== 'done' || !p.recorded) return stop('person', n, `no plan was recorded: ${p ? p.note : 'the planner did not finish'}`)
     continue
   }
