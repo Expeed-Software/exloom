@@ -2981,6 +2981,7 @@ ok "...or by a script whose ; sits inside its quotes" "$(pvc "python3 -c \"impor
 ok "a delete of the reviews folder after a cd is refused" "$(pvc 'cd . && rm -rf .claude/reviews/feat')" "2"
 ok "...and a copy from a process substitution onto a record" "$(pvc 'cp <(cat a; cat b) .claude/reviews/feat/plan.verdicts/l1-reviewer.json')" "2"
 ok "...and a record path piped into a write" "$(pvc 'echo .claude/reviews/feat/plan.verdicts/l1-reviewer.json | parallel cp a.json')" "2"
+ok "...and a delete or copy after a pipe" "$(pvc 'yes | rm -r .claude/reviews/feat')$(pvc 'yes | cp -r forged .claude/reviews/feat')" "22"
 ok "a quoted --output beside remote refs is refused" "$(pvc "git log refs/remotes/origin/main '--output=refs/remotes/origin/x'")" "2"
 ok "a remote-ref write between double-quoted single quotes is refused" "$(pvc "echo \"'\"; git update-ref refs/remotes/origin/main HEAD; echo \"'\"")" "2"
 section "a reviewer states its findings, instead of them being read out of prose"

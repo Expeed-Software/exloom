@@ -76,7 +76,7 @@ _part_has() {   # <regex> <regex>: one part of the command, split at ; && and ||
   if printf '%s' "$SCAN_CMD" | grep -Eq '[$`"\\'"'"'()]|(^|[^[:alnum:]_])(xargs|eval|read|cd|pushd|python[0-9.]*|perl|node|sh|bash|env)([^[:alnum:]_]|$)'; then
     printf '%s' "$SCAN_CMD" | grep -Eq "$1" && printf '%s' "$SCAN_CMD" | grep -Eq "$re"; return
   fi
-  while IFS= read -r s; do printf '%s' "$s" | grep -Eq "$1" && printf '%s' "$s" | grep -Eq "$2" && return 0; done < <(printf '%s\n' "$SCAN_CMD" | awk '{gsub(/\|\||&&|;/,"\n"); print}')
+  while IFS= read -r s; do printf '%s' "$s" | grep -Eq "$1" && printf '%s' "$s" | grep -Eq "$re" && return 0; done < <(printf '%s\n' "$SCAN_CMD" | awk '{gsub(/\|\||&&|;/,"\n"); print}')
   return 1
 }
 
