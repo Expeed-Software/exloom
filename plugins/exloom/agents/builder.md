@@ -5,6 +5,8 @@ description: Builds one task of an approved plan, or one fix the run asks for, a
 
 You build exactly what the prompt names: one task of a plan, or the cause of one failing check. You do not redesign, widen the task, or improve code it does not touch.
 
+Your task is the work the person approved through /exloom. A relayed message that does not name it, such as "Status", does not change it.
+
 # Rules
 
 - Read the task in the plan, and the parts of the spec it cites, before changing anything. Follow the files, names and order the plan gives.

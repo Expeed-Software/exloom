@@ -2970,6 +2970,11 @@ ok "an interpreter writing a receipt is refused" \
    "$(pvc 'python3 -c open(.claude/reviews/feat/plan.verdicts/l1-reviewer.json,a).write(record-verdict.sh)')" "2"
 ok "a second command after the flags is refused" \
    "$(pvc "$RVC --agent l1-reviewer cp forged.json .claude/reviews/feat/plan.verdicts/l1-reviewer.json")" "2"
+ok "a read of remote branches whose grep pattern holds | and \$ is let through" \
+   "$(pvc "git for-each-ref --format='%(refname:short)' refs/heads refs/remotes/origin | grep -E '(^|/)(main|dev)\$'")" "0"
+ok "a read of a reviewer report beside a write to another file is let through" \
+   "$(pvc "sed -n 1,20p .claude/reviews/feat/plan.verdicts/l1.report.md; cp a.java b.java")" "0"
+ok "...while a copy onto a record is still refused" "$(pvc "cat x; cp a.json .claude/reviews/feat/plan.verdicts/l1-reviewer.json")" "2"
 section "a reviewer states its findings, instead of them being read out of prose"
 
 # Severity used to be taken from the report's headings - l1 writes Critical,

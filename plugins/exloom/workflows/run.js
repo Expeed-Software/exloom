@@ -13,7 +13,7 @@ const NEXT = obj({
   reviewers: { type: 'array', items: obj({ agent: str, mode: str, from: str }, ['agent', 'mode']) },
   findings: { type: 'array', items: obj({ agent: str, cite: str, severity: str, reason: str }, ['cite', 'reason']) },
 }, ['step'])
-const TESTS = obj({ passed: { type: 'boolean' }, kind: { type: 'string', enum: ['changed', 'full', 'proof'] }, command: str, output: str, proof: str, reason: str, recorded: { type: 'boolean' }, next: { type: 'object' } }, ['passed', 'kind', 'command', 'output'])
+const TESTS = obj({ passed: { type: 'boolean' }, kind: { type: 'string', enum: ['full', 'proof'] }, command: str, output: str, proof: str, reason: str, recorded: { type: 'boolean' }, next: { type: 'object' } }, ['passed', 'kind', 'command', 'output'])
 const COMMIT = obj({ committed: { type: 'boolean' }, note: str, step: str, head: str, status: str, summary: str, next: { type: 'object' } }, ['committed'])
 const BUILT = obj({ task: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, commit: str, recorded: { type: 'boolean' } }, ['status', 'note'])
 const PLANNED = obj({ plan: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, recorded: { type: 'boolean' } }, ['plan', 'status', 'note'])
@@ -66,7 +66,6 @@ async function notDone(n) {
   return c && Array.isArray(c.items) ? c.items.filter(i => !i.done).map(i => `- ${i.instruction}${i.evidence ? ` (${i.evidence})` : ''}`).join('\n') : null
 }
 
-const taskTests = (n, what) => tester(`Job: changed. Run only the test files that the commits ${n.head}..HEAD added or changed on branch ${n.branch}.\nReturn kind "changed".`, `${what || `task ${n.task}`} tests`, what ? 'Fix' : 'Build')
 async function buildTask(n) {
   const what = n.task
     ? `Execute task ${n.task}${n.task_title ? ` (${n.task_title})` : ''} of the plan ${n.plan} on branch ${n.branch}. Spec: ${n.spec}.`
@@ -77,17 +76,7 @@ async function buildTask(n) {
     if (!n.task) return stop('person', n, `the build is blocked: ${b ? b.note : 'the builder did not finish'}`)
     skipped.push({ task: n.task, note: b ? b.note : 'the builder did not finish' })
   }
-  let c = null
-  if (b && b.status === 'done' && n.task) {
-    c = await taskTests(n)
-    if (c && !c.passed) {
-      const f = await work(`The tests task ${n.task} added or changed fail on branch ${n.branch}. Their output ends:\n${c.output}\n\nFind the cause, fix it and commit. Do not weaken or delete a test to make it pass.\nReturn task "".`, { agentType: 'exloom:builder', schema: BUILT, label: `task ${n.task} tests`, phase: 'Build' })
-      if (f && f.commit) b.commit = f.commit
-      c = await taskTests(n)
-    }
-    if (!c || !c.passed) { skipped.push({ task: n.task, note: `its tests fail:\n${c ? c.output : '(no result)'}` }); return null }
-  }
-  if (!b || b.status !== 'done' || !n.task || !n.task_review) { ahead = c && c.passed && c.next; return null }
+  if (!b || b.status !== 'done' || !n.task || !n.task_review) return null
   let v = await work(`Review task ${n.task} of ${n.plan}. Diff: git diff ${n.head}..${b.commit}\n\nReturn head ${b.commit}, mode full, task "${n.task}".`,
     { agentType: 'exloom:l1-reviewer', schema: VERDICT, label: `l1-reviewer task ${n.task}`, phase: 'Review' })
   for (let round = 1; v && v.verdict === 'REJECTED' && round <= 2; round++) {
@@ -189,11 +178,8 @@ for (let i = 0; i < 120; i++) {
   if (n.step === 'fix') {
     phase('Fix')
     if (!n.findings.length) return stop('stuck', n, `a fix is needed but no open finding is recorded: ${n.reason}`)
-    const fx = await work(`Fix these review findings on branch ${n.branch}, round ${n.round}. Findings, verbatim:\n${lines(n.findings)}\nRulings that allow more than a minimal fix:\nnone`,
+    await work(`Fix these review findings on branch ${n.branch}, round ${n.round}. Findings, verbatim:\n${lines(n.findings)}\nRulings that allow more than a minimal fix:\nnone`,
       { agentType: 'exloom:fixer', schema: FIXED, label: `fix, round ${n.round}`, phase: 'Fix', ...(n.round >= 3 ? { model: 'opus' } : {}) })
-    const c = await taskTests(n, 'fix')
-    if (c && !c.passed) await work(`The tests the fix on branch ${n.branch} touched fail. Their output ends:\n${c.output}\n\nFind the cause, fix it and commit. Do not weaken or delete a test to make it pass.\nReturn task "".`, { agentType: 'exloom:builder', schema: BUILT, label: `fix round ${n.round} tests`, phase: 'Fix' })
-    ahead = c && c.passed && c.next
     last = ''
     continue
   }

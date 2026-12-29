@@ -21,7 +21,7 @@ The others run alongside `l1-reviewer`, and are asked again when a later commit 
 
 ## 2. A rejected review
 
-The open findings go to `exloom:fixer`, verbatim. After its commit the tests it touched run, and the same reviewer verifies the fix range, answering every earlier finding by the reference it was given. A finding stays open until a verify pass marks it addressed or the person accepts it.
+The open findings go to `exloom:fixer`, verbatim. After its commit the same reviewer verifies the fix range, answering every earlier finding by the reference it was given. A finding stays open until a verify pass marks it addressed or the person accepts it.
 
 There are three fix rounds; a fixer pass that changed nothing still counts. After that `/exloom` reaches `accept` and the person decides each open finding by click. Never write that decision into the checklist; text there is not read.
 

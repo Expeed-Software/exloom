@@ -66,7 +66,12 @@ _writes_remote_refs() {   # the command names remote-tracking refs and some part
     printf '%s' "$seg" | grep -Eq '^[[:space:]]*$|^[[:space:]]*(git[[:space:]]+(-C[[:space:]]+[^[:space:]$`]+[[:space:]]+)?(for-each-ref|rev-parse|log|diff|show-ref|merge-base|rev-list|show|status|cat-file|symbolic-ref[[:space:]]+((-q|--short)[[:space:]]+)*[^[:space:]-][^[:space:]]*[[:space:]]*$|remote([[:space:]]+(-v|--verbose))?[[:space:]]*$)|cat|head|tail|grep|wc|cut|echo|printf)([[:space:]][^$`<>&]*)?$' \
       && ! printf '%s' "$seg" | tr -d "'\"\\\\" | grep -Eq -- '--output|[$`<>&]|\{[^}]*(,|\.\.)' && continue
     return 0
-  done < <(printf '%s\n' "$c" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
+  done < <(printf '%s\n' "$c" | sed -E "s/'[^']*'/''/g" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
+  return 1
+}
+_part_has() {   # <regex> <regex>: one part of the command, split at ; && || and |, matches both
+  local s
+  while IFS= read -r s; do printf '%s' "$s" | grep -Eq "$1" && printf '%s' "$s" | grep -Eq "$2" && return 0; done < <(printf '%s\n' "$SCAN_CMD" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
   return 1
 }
 
@@ -114,14 +119,13 @@ case "$TOOL" in
       # A remote branch made by hand would move where exloom thinks this branch started.
       # Only Claude Code runs this hook, with the person's own answer; run by hand it would forge one.
       TARGET="$CMD"
-    elif printf '%s' "$SCAN_CMD" | grep -Eq '[.]claude/reviews' \
-       && printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(rm|mv|cp|ln|rsync|tar|install|git[[:space:]]+(clean|checkout|restore|rm))([[:space:]]|$)'; then
+    elif _part_has '[.]claude/reviews' '^[[:space:](]*(rm|mv|cp|ln|rsync|tar|install|git[[:space:]]+(clean|checkout|restore|rm))([[:space:]]|$)'; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(apply|am)([[:space:]]|$)' \
          && _patch_writes_receipts "$SCAN_CMD"; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+[^;&|]*(\.verdicts|\.claude|\.git)' \
-         && printf '%s' "$SCAN_CMD" | grep -Eq '>[>|]?[[:space:]]*[^[:space:]&/>]|>&[[:space:]]*[^[:space:]0-9-]|(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|sort[[:space:]]+[^|;]*-o'; then
+         && printf '%s' "$SCAN_CMD" | grep -Eq '>[>|]?[[:space:]]*[^[:space:]&/>]|>&[[:space:]]*[^[:space:]0-9-]|(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|git[[:space:]]+(clean|checkout|restore|rm)[[:space:]]|sed[[:space:]]+[^|;]*-i|sort[[:space:]]+[^|;]*-o'; then
       # After a cd into the receipts folder a relative write names no guarded path.
       TARGET="$CMD"
     elif ! printf '%s' "$SCAN_CMD" | grep -Eq "$VERDICT_RE"; then
@@ -130,7 +134,7 @@ case "$TOOL" in
       # Reading, staging and committing receipts keeps working: only a redirect whose target is a
       # guarded path, or a command that changes files, is a write. Any `>` starts a redirect.
       REDIR="$(printf '%s' "$SCAN_CMD" | grep -oE '>[>|&]?[[:space:]]*[^[:space:];|&()<>]+' | sed -E 's/^>[>|&]?[[:space:]]*//')"
-      if ! printf '%s' "$REDIR" | grep -Eq "$VERDICT_RE"          && ! printf '%s' "$SCAN_CMD" | grep -Eq '(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sort[[:space:]]+[^|;]*-o|sed[[:space:]]+[^|;]*-i|python[0-9.]*[[:space:]]+-c|perl[[:space:]]+-[a-z]*e|node[[:space:]]+(-e|--eval|-p|--print)'; then
+      if ! printf '%s' "$REDIR" | grep -Eq "$VERDICT_RE" && ! _part_has "$VERDICT_RE" '(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sort[[:space:]]+[^|;]*-o|sed[[:space:]]+[^|;]*-i|python[0-9.]*[[:space:]]+-c|perl[[:space:]]+-[a-z]*e|node[[:space:]]+(-e|--eval|-p|--print)'; then
         exit 0
       fi
       TARGET="$CMD"
