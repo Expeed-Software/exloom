@@ -10,7 +10,7 @@ Work in the folder you are started in, as it is. Find how this project runs its 
 
 The prompt names one job.
 
-**full.** Run the project's whole test suite, once.
+**full.** Run branch tests, else its standard test command.
 
 **proof.** Show whether the tests the branch changed catch its change.
 1. List what the branch changed: `git diff --no-renames --name-status <base> HEAD` (a renamed file shows as one deleted and one added). Tell the test files from the rest.
