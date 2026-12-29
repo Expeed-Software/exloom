@@ -51,7 +51,7 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 | `smoke` | the person did not skip the smoke test, and it has not passed on this branch; a failed run is repeated on the fixed code | `/smoke-test`, once the build is done and before the review. It is recommended only when a screen changes, and skipped when only tests or docs changed. A failure is fixed and committed, and the review then covers that commit; three tries at most, after which it is reported, not a stop |
 | `review` | a required reviewer has not covered this code | the run dispatches every required reviewer at once, the others alongside L1; they are asked again when a later commit changes risky code. Past 2000 changed lines L1 reads the branch in parts, in parallel, and its review counts only when every part has a verdict. Each returns its verdict and a hook records it |
 | `fix` | a reviewer rejected, and fix rounds remain | `exloom:fixer`, on the open findings verbatim; then the same reviewer in verify mode, before the full suite |
-| `tests` | the whole suite has not passed on this code | the run's `tester` runs the project's suite the way the project itself says, and a hook records the result; on a failure the builder fixes the cause, three times at most |
+| `tests` | the branch's tests have not passed on this code | the run's `tester` runs the tests the project runs for a branch, the way it says, with the person's instructions, and a hook records the result; on a failure the builder fixes the cause, three times at most |
 | `proof` | a risky change, or one where the person answered `Prove it`, has no proof on this code | the `tester` runs the changed tests on the old code, then on the branch, and a hook records the result |
 | `accept` | findings are still open after three fix rounds (a fixer pass that changed nothing still counts), and no other work is owed | one click per finding: fix again, accept as not a real problem, or accept to fix later with a ticket. A HIGH pre-existing finding of the security auditor is asked of the person here too |
 | `accept-unproved` | a proof is owed and no test is proved to catch the change | one click: ship it anyway, or add a test. A headless run stands in for it, on the record |
@@ -61,7 +61,7 @@ The steps up to the approval are a conversation, and `/exloom` holds it. Every s
 
 Work comes before questions: `accept`, `accept-unproved` and `leftover` are reached only when no review, fix, proof or task is still owed, so a person is asked everything at once, at the end.
 
-Running the tests, the smoke test or the proof commits no code. The smoke test comes before the review so that a fix it leads to is reviewed with the rest. After a fix the reviewer checks it first and the full suite runs at the end, so the tests record is always the whole suite at the pushed commit.
+Running the tests, the smoke test or the proof commits no code. The smoke test comes before the review so that a fix it leads to is reviewed with the rest. After a fix the reviewer checks it first and the branch's tests run at the end, so the tests record is always of the pushed commit.
 
 ## What a push needs
 
@@ -85,7 +85,7 @@ Tests that cannot be compiled or loaded on the old code show nothing either way:
 
 It is a report: `PROVED`, `NOT_PROVED`, `NOT_TESTABLE` or `NOT_RUNNABLE`, in the checklist and the summary. It holds a push only where it is owed and the result is `NOT_PROVED`, and then only until a person says to ship it.
 
-The **whole suite** is guarantee 3: the tester runs it once in the folder the work is in, the way the project itself says (its CLAUDE.md, README and build files), and edits and commits nothing. `hooks/run-step.sh` records the result in `<branch>.verdicts/tests.json` and `tests.out`, and refuses it while tracked files differ from the commit. When a run fails and a second run of the same code passes, the record, the report, the branch summary and the pull request note say the tests passed on a second run after a failure.
+The **branch's tests** are guarantee 3: the project's whole suite unless its CLAUDE.md or README says a branch runs fewer. The tester runs them once in the folder the work is in, the way the project itself says (its CLAUDE.md, README and build files), and edits and commits nothing. `hooks/run-step.sh` records the result in `<branch>.verdicts/tests.json` and `tests.out`, and refuses it while tracked files differ from the commit. When a run fails and a second run of the same code passes, the record, the report, the branch summary and the pull request note say the tests passed on a second run after a failure.
 
 ## What it relies on in Claude Code
 

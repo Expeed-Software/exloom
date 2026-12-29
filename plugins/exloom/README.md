@@ -54,7 +54,7 @@ On a feature branch, `/exloom` asks the person its few questions, then runs each
 2. **Plan** — a step-by-step plan someone other than its author can execute.
 3. **Build** — one task at a time, one commit each. The builder and the reviewer work from the same checklist (`shared/code-checks.md`); the builder runs the tests it writes.
 4. **Review** — the app is run once first unless the person skipped it or only tests or docs changed; then the whole branch is reviewed once against the code, the spec and its design, a large branch in parts; a fixer agent fixes only what is reported, its tests run, and the reviewer checks the fix; and after three fix rounds (a fixer pass that changed nothing still counts) a person decides what is left, once everything else is done. A security reviewer's medium finding is fixed like a high one, and a finding where one tenant or user reaches another's data is never treated as minor.
-5. **Tests** — once the review approves, a tester agent, separate from the builder, runs the project's whole suite once, the way the project itself says. A risky change, and any change where the person answered `Prove it`, then gets the proof once (the changed tests are run against the old code to show they catch the change).
+5. **Tests** — once the review approves, a tester agent, separate from the builder, runs the tests the project runs for a branch once, the way the project itself says (the whole suite unless it says a branch runs fewer), following the person's instructions. A risky change, and any change where the person answered `Prove it`, then gets the proof once (the changed tests are run against the old code to show they catch the change).
 6. **Push** — allowed once three guarantees hold.
 
 The steps are guidance a model follows. The last one is enforced: when a repository opts in, the Claude Code harness, not the model, refuses the push until a person approved the spec, the final code was reviewed, and the tests pass. Each is read from a recorded event, so a reviewer, a lead or the next developer can see what was asked for, what was built and what a person accepted, without taking the author's word for it.
@@ -94,7 +94,7 @@ Three guarantees, and nothing else:
 |---|---|---|---|
 | G1 | A person approved the spec | their click on the approval question, for the spec as it is now | no, except by a headless run, shown as accepted. A quick fix, a bug fix and a change to existing code need none |
 | G2 | The final code was reviewed | each required reviewer's own recorded APPROVED; L1's must cover the pushed code | yes, one click per open finding |
-| G3 | The tests pass | the project's whole suite, run by the tester agent on the committed code and recorded by a hook | only "no test is proved to catch the change", by click |
+| G3 | The tests pass | the tests the project runs for a branch, run by the tester agent on the committed code and recorded by a hook | only "no test is proved to catch the change", by click |
 
 The report in `.claude/reviews/<branch>.md` prints each as **met**, **accepted** or **not met**, with the reason. Under **Review** it lists every finding with where it stands now (fixed, accepted by a person, open or noted), and each reviewer's own account of what it checked. A branch with an accepted finding does not read the same as a clean one.
 

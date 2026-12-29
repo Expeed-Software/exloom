@@ -40,7 +40,7 @@ const skipped = []
 let ahead = null   // the next step, brought back by the agent that ran last, so no agent is started only to ask
 const next = () => agent(`Return the structured output with step "pending" and task "${skipped.map(s => s.task).join(',')}".`, { agentType: 'exloom:step-next', schema: NEXT, label: 'next step', effort: 'low' })
 const tester = (prompt, label, phase) => work(prompt, { agentType: 'exloom:tester', schema: TESTS, label, phase })
-const tests = (n) => tester(`Job: full. Run the whole test suite of this project once, on branch ${n.branch}.\nReturn kind "full".`, 'tests', 'Tests')
+const tests = (n) => tester(`Job: full. Run the tests a branch of this project is tested with, once, on branch ${n.branch}.${asked(n, 'The person gave these instructions with the work; follow each one about running the tests:')}\nReturn kind "full".`, 'tests', 'Tests')
 const commit = (phase) => agent('Return the structured output with committed false.', { agentType: 'exloom:step-commit', schema: COMMIT, label: 'commit records', phase, effort: 'low' })
 const lines = (fs) => fs.map(f => `- ${f.cite}: ${f.reason}`).join('\n')
 const blocking = (v) => ((v && v.findings) || []).filter(f => f.scope === 'IN-SCOPE' && f.severity !== 'LOW')
@@ -160,7 +160,7 @@ for (let i = 0; i < 120; i++) {
     last = ''
     continue
   }
-  const prove = () => tester(`Job: proof. Show whether the tests branch ${n.branch} changed catch its change. Base: ${n.base}.\nReturn kind "proof".`, 'proof', 'Tests')
+  const prove = () => tester(`Job: proof. Show whether the tests branch ${n.branch} changed catch its change. Base: ${n.base}.${asked(n, 'The person gave these instructions with the work; follow each one about running the tests:')}\nReturn kind "proof".`, 'proof', 'Tests')
   if (n.step === 'proof') { phase('Tests'); ahead = ((await prove()) || {}).next; continue }
   if (n.step === 'review') {
     phase('Review')
