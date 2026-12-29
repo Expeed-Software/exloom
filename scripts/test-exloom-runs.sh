@@ -694,7 +694,7 @@ ok "after a fix the reviewer checks it before the full suite runs again" "$(next
 verdict l1-reviewer APPROVED "$(printf 'HIGH\tADDRESSED\tsrc/a.txt:1\tbroken\n')" --mode verify --from "$FR"
 ok "...and the full suite runs once the fix is approved" "$(next)" "tests"
 ok "the run never proves alongside a review" "$(grep -c 'proving' "$X/workflows/run.js")" "0"
-ok "the tester runs the tests the project runs for a branch, with the person's instructions" "$(grep -c 'whole test suite' "$X/workflows/run.js")$(grep -c "follow each one about running the tests" "$X/workflows/run.js")" "02"
+ok "the tester runs the tests the project runs for a branch, with the person's instructions" "$(grep -c 'whole test suite' "$X/workflows/run.js")$(grep -c "follow each one about running the tests" "$X/workflows/run.js")$(grep -c '^\*\*full\.\*\* Run branch tests' "$X/agents/tester.md")" "011"
 
 repo wt1; choose work-type "Bug fix"
 ok "F-001/R-12/AC-1 the step says the work is a bug fix" "$(step exloom:step-next '{"step":"pending"}' | f work_type)" "bug fix"

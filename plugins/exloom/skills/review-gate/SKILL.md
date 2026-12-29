@@ -15,7 +15,7 @@ Matching is text-based and binds this session only. exloom judges a push before 
 |---|---|---|---|
 | G1 | A person approved the spec | their click on `Approve spec <path>?`, for the spec as it is now | no, except by a headless run, shown as accepted: a quick fix, bug fix or change to existing code needs none |
 | G2 | The final code was reviewed | every required reviewer's APPROVED, recorded by the run's hook; `l1-reviewer`'s must cover the pushed code, the others the risky code | yes: one click per open finding |
-| G3 | The tests pass | the tests the project runs for a branch, run by `exloom:tester` on the pushed code and recorded by the run's hook | only "no test is proved to catch the change", by click |
+| G3 | The tests pass | the branch's tests, run by `exloom:tester` on the pushed code and recorded by the run's hook | only "no test is proved to catch the change", by click |
 
 `exloom_guarantees <checklist> <tip>` prints each as `met`, `accepted` or `not met`, with the reason. The report in `.claude/reviews/<branch>.md` shows the same lines, so a reader of the pull request sees which were accepted and by which click.
 
