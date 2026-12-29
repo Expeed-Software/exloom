@@ -12,7 +12,7 @@ A branch can be pushed only when three facts are on record:
 
 ## How the promise is kept
 
-- **Evidence, not claims.** A fact counts only when exloom recorded it from what happened: a person's click, a reviewer's verdict, a command's exit code. An agent saying it is done counts for nothing.
+- **Evidence, not claims.** A fact counts only when exloom recorded it from what happened: a person's click, a reviewer's verdict, the report of the tester, an agent that runs the tests and wrote none of the code. The builder saying it is done counts for nothing.
 - **Nobody marks their own work.** The builder does not review, the reviewer does not fix, nothing writes its own record.
 - **The person is needed twice.** At the start, to say what to build and approve it. At the end, only for a decision that is theirs. In between exloom works alone.
 - **Existing code wins.** exloom follows the project's conventions and never rewrites what was there before the branch.
