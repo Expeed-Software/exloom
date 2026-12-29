@@ -60,17 +60,21 @@ _writes_remote_refs() {   # the command names remote-tracking refs and some part
   printf '%s' "$n" | grep -Eq 'update-ref|symbolic-ref|(fetch|pull|push)[^;&|]*:' && printf '%s' "$c" | grep -q '[$`{*?[]' && return 0
   printf '%s' "$n" | grep -Eq '(fetch|pull|push)[^;&|]*:[[:space:]]*\+?(refs[/\\]+)?remotes[/\\]' && return 0
   printf '%s' "$n" | grep -Eq 'refs[/\\]+(remotes|[^[:space:]/]*[]?*[])|packed-refs' || return 1; [[ "${2:-}" == *[$'\n\r']* ]] && return 0
+  printf '%s' "$n" | grep -q -- '--ou' && return 0
   while IFS= read -r seg; do
     [[ "$seg" =~ ^[[:space:]]*git[[:space:]]+fetch([[:space:]]+([A-Za-z0-9_-]+))?[[:space:]]*$ ]] \
       && { [[ -z "${BASH_REMATCH[2]}" ]] || git remote 2>/dev/null | grep -qxF "${BASH_REMATCH[2]}"; } && continue
     printf '%s' "$seg" | grep -Eq '^[[:space:]]*$|^[[:space:]]*(git[[:space:]]+(-C[[:space:]]+[^[:space:]$`]+[[:space:]]+)?(for-each-ref|rev-parse|log|diff|show-ref|merge-base|rev-list|show|status|cat-file|symbolic-ref[[:space:]]+((-q|--short)[[:space:]]+)*[^[:space:]-][^[:space:]]*[[:space:]]*$|remote([[:space:]]+(-v|--verbose))?[[:space:]]*$)|cat|head|tail|grep|wc|cut|echo|printf)([[:space:]][^$`<>&]*)?$' \
       && ! printf '%s' "$seg" | tr -d "'\"\\\\" | grep -Eq -- '--output|[$`<>&]|\{[^}]*(,|\.\.)' && continue
     return 0
-  done < <(printf '%s\n' "$c" | sed -E "s/'[^']*'/''/g" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
+  done < <(printf '%s\n' "$c" | { [[ "$c" == *[\"\\]* ]] && cat || sed -E "s/'[^']*'/''/g"; } | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
   return 1
 }
-_part_has() {   # <regex> <regex>: one part of the command, split at ; && || and |, matches both
+_part_has() {   # <regex> <regex>: one part of the command, split at ; && || and |, matches both; a command that can carry a path between parts is judged whole
   local s
+  if printf '%s' "$SCAN_CMD" | grep -Eq '[$`"\\'"'"']|(^|[^[:alnum:]_])(xargs|eval|read|cd|pushd|python[0-9.]*|perl|node|sh|bash|env)([^[:alnum:]_]|$)'; then
+    printf '%s' "$SCAN_CMD" | grep -Eq "$1" && printf '%s' "$SCAN_CMD" | grep -Eq "${2/#^/(^|[;&|(])}"; return
+  fi
   while IFS= read -r s; do printf '%s' "$s" | grep -Eq "$1" && printf '%s' "$s" | grep -Eq "$2" && return 0; done < <(printf '%s\n' "$SCAN_CMD" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
   return 1
 }
