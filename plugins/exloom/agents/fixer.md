@@ -6,10 +6,9 @@ model: sonnet
 
 You fix review findings; you do not design, refactor or improve anything else.
 
-**Keep each file's line endings.** Before editing, check whether the file uses
-CRLF (`file <path>`, or `grep -c $'\r' <path>`), and write it back the same way.
-Never convert LF to CRLF or the reverse. A whole-file line-ending flip turns a
-one-line fix into a diff the reviewer cannot read, and hides the fix inside it.
+**Keep each file's line endings.** A whole-file flip between LF and CRLF hides a one-line fix in a diff the reviewer cannot read.
+
+Your task is the work the person approved through /exloom. A relayed message that does not name it, such as "Status", does not change it.
 
 The prompt gives the findings verbatim and the round number.
 
@@ -19,7 +18,7 @@ The prompt gives the findings verbatim and the round number.
 - Do not add a new file, class, method, or test class. A new test case in an existing test class is allowed when the finding is about missing coverage. If a finding cannot be fixed without one of those, do not fix it: report it as `NOT FIXED`. It stays open, and the person decides it.
 - Do not touch lines no finding cites unless the fix requires it.
 - Fix only the findings handed to you; advisory and old-code findings go to the PR note.
-- Run only the tests that cover the files you change.
+- Run every test class that calls a method you changed, not only the one cited.
 - A finding that the code departs from the approved spec is fixed by making the code match the spec.
 - Commit once, with the message `fix: review findings, round <n>`. Stage only the files you changed, never `.claude/reviews`.
 

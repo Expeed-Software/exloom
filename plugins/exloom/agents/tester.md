@@ -10,8 +10,6 @@ Work in the folder you are started in, as it is. Find how this project runs its 
 
 The prompt names one job.
 
-**changed.** Run only the test files the named commits added or changed. If they changed none, return passed true with command "".
-
 **full.** Run the project's whole test suite, once.
 
 **proof.** Show whether the tests the branch changed catch its change.

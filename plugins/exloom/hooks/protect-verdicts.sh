@@ -60,15 +60,27 @@ _writes_remote_refs() {   # the command names remote-tracking refs and some part
   printf '%s' "$n" | grep -Eq 'update-ref|symbolic-ref|(fetch|pull|push)[^;&|]*:' && printf '%s' "$c" | grep -q '[$`{*?[]' && return 0
   printf '%s' "$n" | grep -Eq '(fetch|pull|push)[^;&|]*:[[:space:]]*\+?(refs[/\\]+)?remotes[/\\]' && return 0
   printf '%s' "$n" | grep -Eq 'refs[/\\]+(remotes|[^[:space:]/]*[]?*[])|packed-refs' || return 1; [[ "${2:-}" == *[$'\n\r']* ]] && return 0
+  printf '%s' "$n" | grep -q -- '--ou' && return 0
   while IFS= read -r seg; do
     [[ "$seg" =~ ^[[:space:]]*git[[:space:]]+fetch([[:space:]]+([A-Za-z0-9_-]+))?[[:space:]]*$ ]] \
       && { [[ -z "${BASH_REMATCH[2]}" ]] || git remote 2>/dev/null | grep -qxF "${BASH_REMATCH[2]}"; } && continue
     printf '%s' "$seg" | grep -Eq '^[[:space:]]*$|^[[:space:]]*(git[[:space:]]+(-C[[:space:]]+[^[:space:]$`]+[[:space:]]+)?(for-each-ref|rev-parse|log|diff|show-ref|merge-base|rev-list|show|status|cat-file|symbolic-ref[[:space:]]+((-q|--short)[[:space:]]+)*[^[:space:]-][^[:space:]]*[[:space:]]*$|remote([[:space:]]+(-v|--verbose))?[[:space:]]*$)|cat|head|tail|grep|wc|cut|echo|printf)([[:space:]][^$`<>&]*)?$' \
       && ! printf '%s' "$seg" | tr -d "'\"\\\\" | grep -Eq -- '--output|[$`<>&]|\{[^}]*(,|\.\.)' && continue
     return 0
-  done < <(printf '%s\n' "$c" | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
+  done < <(printf '%s\n' "$c" | { [[ "$c" == *[\"\\]* ]] && cat || sed -E "s/'[^']*'/''/g"; } | awk '{gsub(/\|\||&&|;|\|/,"\n"); print}')
   return 1
 }
+_part_has() {   # <regex> <regex>: one part of the command, split at ; && and ||, matches both; a command that can carry a path between parts is judged whole
+  local s re="$2"
+  [[ "$re" == "^"* ]] && re="(^|[;&|(])${re#^}"
+  if printf '%s' "$PART_CMD" | grep -Eq '[$`"\\'"'"'()]|(^|[^[:alnum:]_])(xargs|eval|read|cd|pushd|python[0-9.]*|perl|node|sh|bash|env)([^[:alnum:]_]|$)'; then
+    printf '%s' "$PART_CMD" | grep -Eq "$1" && printf '%s' "$PART_CMD" | grep -Eq "$re"; return
+  fi
+  while IFS= read -r s; do printf '%s' "$s" | grep -Eq "$1" && printf '%s' "$s" | grep -Eq "$re" && return 0; done < <(printf '%s\n' "$PART_CMD" | awk '{gsub(/\|\||&&|;/,"\n"); print}')
+  return 1
+}
+
+_scan() { exloom_strip_heredocs "$1" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g" | sed -E 's/(-m|--message=?)[[:space:]]*"[^"]*"//g'; }   # <command>: without heredoc bodies and -m messages
 
 # Bare `.verdicts/` rather than the full `.claude/reviews/` prefix: an absolute
 # Windows path uses backslashes.
@@ -104,9 +116,10 @@ case "$TOOL" in
     # Match TARGETS, not content. Heredoc bodies and `-m` messages are stripped
     # so that a command which merely NAMES the directory is allowed;
     # over-blocking is what teaches people to reach for EXLOOM_REVIEW_SKIP.
-    SCAN_CMD="$(exloom_strip_heredocs "$CMD")"
-    SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E "s/(-m|--message=?)[[:space:]]*'[^']*'//g")"
-    SCAN_CMD="$(printf '%s' "$SCAN_CMD" | sed -E 's/(-m|--message=?)[[:space:]]*"[^"]*"//g')"
+    SCAN_CMD="$(_scan "$CMD")"
+    # For _part_has a newline ends a command, unless a backslash or a pipe carries it on.
+    LINES_CMD="${RAW_CMD//\\$'\n'/ }"; LINES_CMD="${LINES_CMD//$'\r'/ }"; LINES_CMD="${LINES_CMD//$'\t'/ }"
+    PART_CMD="$(_scan "${LINES_CMD//$'\n'/ ; }" | sed -E 's/\|[[:space:]]*;/|/g')"
     # A command line that only reads, such as a search naming these files, is let through.
     if { [[ "$RAW_CMD" == *record-verdict* ]] || printf '%s' "$SCAN_CMD" | grep -Eq 'record-person-input|CLAUDE_CODE_ENTRYPOINT[[:space:]]*='; } && ! _only_reads "$RAW_CMD"; then
       TARGET="$CMD"
@@ -114,14 +127,15 @@ case "$TOOL" in
       # A remote branch made by hand would move where exloom thinks this branch started.
       # Only Claude Code runs this hook, with the person's own answer; run by hand it would forge one.
       TARGET="$CMD"
-    elif printf '%s' "$SCAN_CMD" | grep -Eq '[.]claude/reviews' \
-       && printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(rm|mv|cp|ln|rsync|tar|install|git[[:space:]]+(clean|checkout|restore|rm))([[:space:]]|$)'; then
+    elif _part_has '[.]claude/reviews' '^[[:space:](]*(rm|mv|cp|ln|rsync|tar|install|git[[:space:]]+(clean|checkout|restore|rm))([[:space:]]|$)'; then
       TARGET="$CMD"
     elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)git[[:space:]]+(apply|am)([[:space:]]|$)' \
          && _patch_writes_receipts "$SCAN_CMD"; then
       TARGET="$CMD"
-    elif printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+[^;&|]*(\.verdicts|\.claude|\.git)' \
-         && printf '%s' "$SCAN_CMD" | grep -Eq '>[>|]?[[:space:]]*[^[:space:]&/>]|>&[[:space:]]*[^[:space:]0-9-]|(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|sort[[:space:]]+[^|;]*-o'; then
+    elif { printf '%s' "$SCAN_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+[^;&|]*(\.verdicts|\.claude|\.git)' \
+         && printf '%s' "$SCAN_CMD" | grep -Eq '>[>|]?[[:space:]]*[^[:space:]&/>]|>&[[:space:]]*[^[:space:]0-9-]|(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sed[[:space:]]+[^|;]*-i|sort[[:space:]]+[^|;]*-o'; } \
+      || { printf '%s' "$PART_CMD" | grep -Eq '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]+[^;&|]*(\.verdicts|\.claude([/\\]+reviews|[/\\"'"'"']*([[:space:];&|<>)]|$)))' \
+         && printf '%s' "$PART_CMD" | grep -Eq 'git[[:space:]]+(clean|checkout|restore|rm)[[:space:]]'; }; then
       # After a cd into the receipts folder a relative write names no guarded path.
       TARGET="$CMD"
     elif ! printf '%s' "$SCAN_CMD" | grep -Eq "$VERDICT_RE"; then
@@ -130,7 +144,7 @@ case "$TOOL" in
       # Reading, staging and committing receipts keeps working: only a redirect whose target is a
       # guarded path, or a command that changes files, is a write. Any `>` starts a redirect.
       REDIR="$(printf '%s' "$SCAN_CMD" | grep -oE '>[>|&]?[[:space:]]*[^[:space:];|&()<>]+' | sed -E 's/^>[>|&]?[[:space:]]*//')"
-      if ! printf '%s' "$REDIR" | grep -Eq "$VERDICT_RE"          && ! printf '%s' "$SCAN_CMD" | grep -Eq '(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sort[[:space:]]+[^|;]*-o|sed[[:space:]]+[^|;]*-i|python[0-9.]*[[:space:]]+-c|perl[[:space:]]+-[a-z]*e|node[[:space:]]+(-e|--eval|-p|--print)'; then
+      if ! printf '%s' "$REDIR" | grep -Eq "$VERDICT_RE" && ! _part_has "$VERDICT_RE" '(^|[^[:alnum:]_])(rm|mv|cp|ln|rsync|tar|tee|truncate|touch|install|dd|chmod)([^[:alnum:]_]|$)|sort[[:space:]]+[^|;]*-o|sed[[:space:]]+[^|;]*-i|python[0-9.]*[[:space:]]+-c|perl[[:space:]]+-[a-z]*e|node[[:space:]]+(-e|--eval|-p|--print)'; then
         exit 0
       fi
       TARGET="$CMD"

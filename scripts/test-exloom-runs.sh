@@ -685,7 +685,7 @@ ok "...nor a path outside the repository" "$(step exloom:planner '{"plan":"../p.
 ok "the planner's committed plan is recorded by the hook" "$(step exloom:planner '{"plan":"docs/p.md","status":"done","note":"n"}' r5 | f recorded)" "true"
 ok "...in the checklist's Plan line, committed" "$(git show HEAD:$CL | grep -c '^\*\*Plan:\*\* docs/p.md$')" "1"
 
-ok "the run tests each task after it is built" "$(grep -c 'taskTests(n)' "$X/workflows/run.js")" "2"
+ok "no test agent runs after a task or a fix: only the full run is recorded" "$(grep -c 'Job: changed' "$X/workflows/run.js")" "0"
 
 repo fx1; choose quick-fix Yes; commit; code src/a.txt; tests; verdict l1-reviewer REJECTED "$(printf 'HIGH\tIN-SCOPE\tsrc/a.txt:1\tbroken\n')"
 ok "a rejected review is fixed before the full suite runs" "$(next)" "fix"
@@ -693,7 +693,7 @@ FR=$(git rev-parse HEAD); code src/a.txt fixed
 ok "after a fix the reviewer checks it before the full suite runs again" "$(next) $(step exloom:step-next '{"step":"pending"}' | f suite)" "review true"
 verdict l1-reviewer APPROVED "$(printf 'HIGH\tADDRESSED\tsrc/a.txt:1\tbroken\n')" --mode verify --from "$FR"
 ok "...and the full suite runs once the fix is approved" "$(next)" "tests"
-ok "the run tests what a fix touched, and never proves alongside a review" "$(grep -c "taskTests(n, 'fix')" "$X/workflows/run.js")$(grep -c 'proving' "$X/workflows/run.js")" "10"
+ok "the run never proves alongside a review" "$(grep -c 'proving' "$X/workflows/run.js")" "0"
 
 repo wt1; choose work-type "Bug fix"
 ok "F-001/R-12/AC-1 the step says the work is a bug fix" "$(step exloom:step-next '{"step":"pending"}' | f work_type)" "bug fix"
@@ -718,6 +718,8 @@ commit; code src/a.txt; tests
 ok "with the smoke test chosen it runs once the tests pass, before the review" "$(next)" "smoke"
 bash "$X/scripts/record-smoke.sh" -- true >/dev/null 2>&1
 ok "...and after it passes the review follows" "$(next)" "review"
+code src/a.txt fixed; tests
+ok "a review fix does not run the app again" "$(next)" "review"
 repo sm2; printf '# c\n**Spec:** none\n**Plan:** none\n' > $CL; commit; choose quick-fix Yes; commit
 ask "Run the app once before review, on branch $B?" "Run it (Recommended)"; commit; mkdir -p tests; printf 'x\n' > tests/a.test.js; commit; tests
 ok "a change to tests alone has no app to run, so the smoke step does not apply" "$(next)" "review"
@@ -1086,7 +1088,7 @@ ok "...in verify mode, from the commit it read" "$(exloom_review_plan "$CL" "$(e
 ok "the skill's first command says when nobody can be asked" "$(grep -c 'exloom_no_person && echo "exloom: nobody to ask' "$X/skills/exloom/SKILL.md")" "1"
 ok "a request still undone at the end gets one more build before the run stops" "$(grep -c "if (unconfirmed && !doneAgain)" "$X/workflows/run.js")" "1"
 ok "committing the work hands on the next step too" "$(grep -c "phase: 'Build', effort: 'low' })) || {}).next" "$X/workflows/run.js")$(grep -c '&& echo null || _next_json)' "$X/hooks/run-step.sh")" "11"
-ok "the proof and a fix's tests hand on the next step, so no agent starts only to ask it" "$(grep -c "ahead = ((await prove()) || {}).next" "$X/workflows/run.js")$(grep -c "ahead = c && c.passed && c.next" "$X/workflows/run.js")" "12"
+ok "the proof hands on the next step, so no agent starts only to ask it" "$(grep -c "ahead = ((await prove()) || {}).next" "$X/workflows/run.js")" "1"
 ok "the bug-fix skill and the run put the root cause in the same place, which the builder can write" "$(grep -c "root cause\*\* in the fix's commit message" "$X/skills/fixing-bugs/SKILL.md")$(grep -c 'Put the root-cause line in the commit message' "$X/workflows/run.js")" "11"
 ok "the full suite runs once, after the review, never alongside it" "$(awk "/n.step === 'review'/{r=1} r && /tests\\(\\)/{c++} r && /^    continue/{r=0} END{print c+0}" "$X/workflows/run.js")" "0"
 ok "every ending of the run is noted" "$(grep -c "agentType: 'exloom:step-end'" "$X/workflows/run.js")$(grep -c '^try { result = await main() } catch' "$X/workflows/run.js")" "11"

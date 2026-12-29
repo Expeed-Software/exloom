@@ -52,7 +52,7 @@ On a feature branch, `/exloom` asks the person its few questions, then runs each
 
 1. **Brainstorm and spec** — the request becomes a spec with numbered requirements and acceptance criteria. A change to existing code gets a short change note; a bug fix starts from a failing test.
 2. **Plan** — a step-by-step plan someone other than its author can execute.
-3. **Build** — one task at a time, one commit each. The builder and the reviewer work from the same checklist (`shared/code-checks.md`), and the tests a task changed run as soon as it is built.
+3. **Build** — one task at a time, one commit each. The builder and the reviewer work from the same checklist (`shared/code-checks.md`); the builder runs the tests it writes.
 4. **Review** — the app is run once first unless the person skipped it or only tests or docs changed; then the whole branch is reviewed once against the code, the spec and its design, a large branch in parts; a fixer agent fixes only what is reported, its tests run, and the reviewer checks the fix; and after three fix rounds (a fixer pass that changed nothing still counts) a person decides what is left, once everything else is done. A security reviewer's medium finding is fixed like a high one, and a finding where one tenant or user reaches another's data is never treated as minor.
 5. **Tests** — once the review approves, a tester agent, separate from the builder, runs the project's whole suite once, the way the project itself says. A risky change, and any change where the person answered `Prove it`, then gets the proof once (the changed tests are run against the old code to show they catch the change).
 6. **Push** — allowed once three guarantees hold.
