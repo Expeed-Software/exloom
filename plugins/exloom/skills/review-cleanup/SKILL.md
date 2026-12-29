@@ -44,11 +44,10 @@ Load the library as `/exloom` does and run `exloom_merged_worktrees`: each line 
 
 ```bash
 git worktree remove "<path>"
-[ -d "<path>.exloom-tests" ] && git worktree remove --force "<path>.exloom-tests"
 git branch -d "<branch>"
 ```
 
-`--force` only for `.exloom-tests`, exloom's test checkout: a worktree with uncommitted changes is kept; say what is in it. If `git branch -d` refuses because the merge was a squash, ask once before `git branch -D`. Run this from the main checkout; a session inside the worktree cannot remove it.
+Never pass `--force`: a worktree with uncommitted changes is kept; say what is in it. If `git branch -d` refuses because the merge was a squash, ask once before `git branch -D`. Run this from the main checkout; a session inside the worktree cannot remove it.
 
 ## 4. Commit
 

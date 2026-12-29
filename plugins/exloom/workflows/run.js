@@ -1,6 +1,6 @@
 export const meta = {
   name: 'run',
-  description: 'exloom: plan, build, test, review and fix this branch until it is ready to push or a person has to decide',
+  description: 'exloom: plan, build, review, fix and test this branch until it is ready to push or a person has to decide',
   whenToUse: 'Started by /exloom once the person has answered the start questions and approved the spec. Do not start it directly.',
   phases: [{ title: 'Plan' }, { title: 'Build' }, { title: 'Tests' }, { title: 'Review' }, { title: 'Fix' }, { title: 'Report' }],
 }
@@ -8,16 +8,16 @@ export const meta = {
 const str = { type: 'string' }
 const obj = (properties, required) => ({ type: 'object', properties, required })
 const NEXT = obj({
-  step: str, branch: str, head: str, base: str, root: str, folder: str, spec: str, plan: str, task: str, task_title: str,
-  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, instructions: str, suite: { type: 'boolean' }, proof: { type: 'boolean' },
+  step: str, branch: str, head: str, base: str, root: str, folder: str, spec: str, plan: str, task: str, task_title: str, work_type: str,
+  task_review: { type: 'boolean' }, round: { type: 'integer' }, reason: str, instructions: str, suite: { type: 'boolean' },
   reviewers: { type: 'array', items: obj({ agent: str, mode: str, from: str }, ['agent', 'mode']) },
   findings: { type: 'array', items: obj({ agent: str, cite: str, severity: str, reason: str }, ['cite', 'reason']) },
 }, ['step'])
-const TESTS = obj({ passed: { type: 'boolean' }, exit_code: { type: 'integer' }, output: str, from: str, proof: str, next: { type: 'object' } }, ['passed'])
+const TESTS = obj({ passed: { type: 'boolean' }, kind: { type: 'string', enum: ['changed', 'full', 'proof'] }, command: str, output: str, proof: str, reason: str, recorded: { type: 'boolean' }, next: { type: 'object' } }, ['passed', 'kind', 'command', 'output'])
 const COMMIT = obj({ committed: { type: 'boolean' }, note: str, step: str, head: str, status: str, summary: str, next: { type: 'object' } }, ['committed'])
 const BUILT = obj({ task: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, commit: str, recorded: { type: 'boolean' } }, ['status', 'note'])
 const PLANNED = obj({ plan: str, status: { type: 'string', enum: ['done', 'blocked'] }, note: str, recorded: { type: 'boolean' } }, ['plan', 'status', 'note'])
-const LEFT = obj({ status: { type: 'string', enum: ['done', 'blocked'] }, note: str, generated: str }, ['status', 'note', 'generated'])
+const LEFT = obj({ status: { type: 'string', enum: ['done', 'blocked'] }, note: str, generated: str, next: { type: 'object' } }, ['status', 'note', 'generated'])
 const DONE = obj({ status: { type: 'string', enum: ['done', 'blocked'] }, note: str }, ['status', 'note'])
 const VERDICT = obj({
   verdict: { type: 'string', enum: ['APPROVED', 'REJECTED'] }, round_needed: { type: 'string', enum: ['YES', 'NO'] },
@@ -31,7 +31,7 @@ const FIXED = obj({ status: { type: 'string', enum: ['fixed', 'needs-decision'] 
 const ENDED = obj({ status: str, step: str, reason: str }, ['status'])
 const ASKED = obj({ items: { type: 'array', items: obj({ instruction: str, done: { type: 'boolean' }, evidence: str }, ['instruction', 'done']) } }, ['items'])
 
-const PERSON = ['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'test-command', 'leftover', 'accept', 'accept-unproved', 'blocked']
+const PERSON = ['setup', 'branch', 'init', 'spec', 'spec-review', 'design', 'spec-approval', 'leftover', 'accept', 'accept-unproved', 'blocked']
 const NOBODY = 'Nobody is there to answer a question: never ask one. '
 const folder = args && typeof args === 'object' && typeof args.folder === 'string' ? args.folder : ''
 const where = folder ? `\n\nThis job works in its own folder, ${folder}: a fresh checkout of the branch, where nothing is installed yet. Every command you run starts there. Install the project's dependencies before the first command that needs them.` : ''
@@ -39,7 +39,8 @@ const work = (prompt, opts) => agent(prompt + where, opts)
 const skipped = []
 let ahead = null   // the next step, brought back by the agent that ran last, so no agent is started only to ask
 const next = () => agent(`Return the structured output with step "pending" and task "${skipped.map(s => s.task).join(',')}".`, { agentType: 'exloom:step-next', schema: NEXT, label: 'next step', effort: 'low' })
-const tests = () => agent('Return the structured output with passed false.', { agentType: 'exloom:step-tests', schema: TESTS, label: 'tests', phase: 'Tests', effort: 'low' })
+const tester = (prompt, label, phase) => work(prompt, { agentType: 'exloom:tester', schema: TESTS, label, phase })
+const tests = (n) => tester(`Job: full. Run the whole test suite of this project once, on branch ${n.branch}.\nReturn kind "full".`, 'tests', 'Tests')
 const commit = (phase) => agent('Return the structured output with committed false.', { agentType: 'exloom:step-commit', schema: COMMIT, label: 'commit records', phase, effort: 'low' })
 const lines = (fs) => fs.map(f => `- ${f.cite}: ${f.reason}`).join('\n')
 const blocking = (v) => ((v && v.findings) || []).filter(f => f.scope === 'IN-SCOPE' && f.severity !== 'LOW')
@@ -65,12 +66,13 @@ async function notDone(n) {
   return c && Array.isArray(c.items) ? c.items.filter(i => !i.done).map(i => `- ${i.instruction}${i.evidence ? ` (${i.evidence})` : ''}`).join('\n') : null
 }
 
-const taskTests = (n, what) => agent(`Return the structured output with passed false and from "${n.head}".`, { agentType: 'exloom:step-tests', schema: TESTS, label: `${what || `task ${n.task}`} tests`, phase: what ? 'Fix' : 'Build', effort: 'low' })
+const taskTests = (n, what) => tester(`Job: changed. Run only the test files that the commits ${n.head}..HEAD added or changed on branch ${n.branch}.\nReturn kind "changed".`, `${what || `task ${n.task}`} tests`, what ? 'Fix' : 'Build')
 async function buildTask(n) {
   const what = n.task
     ? `Execute task ${n.task}${n.task_title ? ` (${n.task_title})` : ''} of the plan ${n.plan} on branch ${n.branch}. Spec: ${n.spec}.`
     : `Make the change that ${n.spec && n.spec !== 'none' ? `the spec ${n.spec} describes` : `the checklist .claude/reviews/${n.branch}.md describes`} on branch ${n.branch}, with its tests, and commit it.`
-  const b = await work(`${what}${asked(n, 'The person also asked for this along with the work; do what belongs to this change:')}\nReturn task "${n.task}".`, { agentType: 'exloom:builder', schema: BUILT, label: n.task ? `task ${n.task}` : 'build', phase: 'Build' })
+  const bug = n.work_type === 'bug fix' ? '\nThis is a bug fix: load the skill exloom:fixing-bugs with the Skill tool and follow its steps 1 to 4: reproduce the bug, write the failing test first, and commit the test and the fix together. Put the root-cause line in the commit message.' : ''
+  const b = await work(`${what}${bug}${asked(n, 'The person also asked for this along with the work; do what belongs to this change:')}\nReturn task "${n.task}".`, { agentType: 'exloom:builder', schema: BUILT, label: n.task ? `task ${n.task}` : 'build', phase: 'Build' })
   if (!b || b.status !== 'done') {
     if (!n.task) return stop('person', n, `the build is blocked: ${b ? b.note : 'the builder did not finish'}`)
     skipped.push({ task: n.task, note: b ? b.note : 'the builder did not finish' })
@@ -100,8 +102,8 @@ async function buildTask(n) {
 }
 
 async function main() {
-let askedChecked = false, unconfirmed = ''
-let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0, fixedAt = '', fixerSaid = '', suiteFailed = null, proving = null
+let askedChecked = false, unconfirmed = '', doneAgain = false
+let last = '', repeats = 0, failedTests = 0, failedSmoke = 0, notPushed = 0
 for (let i = 0; i < 120; i++) {
   const n = (!skipped.length && ahead) || await next(); ahead = null
   if (n && folder && n.folder !== folder) return stop('stuck', n, n.folder ? `this run was started for the folder ${folder} but its steps are read from ${n.folder}; run /exloom again` : RELOAD)
@@ -109,15 +111,21 @@ for (let i = 0; i < 120; i++) {
   const key = `${n.step}|${n.head}|${n.task || ''}|${n.round || 0}`
   repeats = key === last ? repeats + 1 : 0; last = key
   if (repeats >= 2) return stop('stuck', n, `the step "${n.step}" did not move the branch forward: ${n.reason}`)
-  if (proving && (PERSON.includes(n.step) || ['proof', 'push'].includes(n.step))) { await proving; last = ''; continue }
   if (PERSON.includes(n.step)) return { ...stop('person', n), findings: n.findings || [] }
-  if (n.step === 'push' && unconfirmed) unconfirmed = (await notDone(n)) ?? '- the run could not check what the person asked for'   // never ready while something asked for is undone
+  if (n.step === 'push' && unconfirmed) {   // never ready while something asked for is undone; the builder gets one more go first
+    unconfirmed = (await notDone(n)) ?? '- the run could not check what the person asked for'
+    if (unconfirmed && !doneAgain) {
+      doneAgain = true
+      await work(`On branch ${n.branch} the person asked for these along with the work, and they are still not done:\n${unconfirmed}\nDo each one and commit. Never edit .claude/reviews.\nReturn task "".`, { agentType: 'exloom:builder', schema: BUILT, label: 'what the person asked for', phase: 'Build' })
+      last = ''; continue
+    }
+  }
   if ((n.step === 'build' && !n.task || n.step === 'push') && (skipped.length || unconfirmed)) return stop('person', { ...n, step: 'blocked' }, `the rest is built, but not:\n${[...skipped.map(s => `- task ${s.task}: ${s.note}`), unconfirmed].filter(Boolean).join('\n')}`)
 
   if (n.step === 'commit') { ahead = ((await commit('Report')) || {}).next; continue }
   if (n.step === 'commit-work') {
     phase('Build')
-    await work(`Commit the uncommitted changes on branch ${n.branch} that are outside .claude/reviews, staging files by name, with a message that says what they are. Run git status first. Every untracked file or folder is one of two things: work, which you commit, or something a tool generated (installed dependencies, package metadata, build output, caches, test reports), which you never commit and never add to .gitignore. Return in "generated" the path of each generated one as git status prints it, one per line, or an empty string when there is none; a person is then asked about each. ${NOBODY}`, { agentType: 'exloom:builder', schema: LEFT, label: 'commit work', phase: 'Build', effort: 'low' })
+    ahead = ((await work(`Commit the uncommitted changes on branch ${n.branch} that are outside .claude/reviews, staging files by name, with a message that says what they are. Run git status first. Every untracked file or folder is one of two things: work, which you commit, or something a tool generated (installed dependencies, package metadata, build output, caches, test reports), which you never commit and never add to .gitignore. Return in "generated" the path of each generated one as git status prints it, one per line, or an empty string when there is none; a person is then asked about each. ${NOBODY}`, { agentType: 'exloom:builder', schema: LEFT, label: 'commit work', phase: 'Build', effort: 'low' })) || {}).next
     continue
   }
   if (n.step === 'plan') {
@@ -147,12 +155,12 @@ for (let i = 0; i < 120; i++) {
   }
   if (n.step === 'tests') {
     phase('Tests')
-    const t = suiteFailed && suiteFailed.head === n.head ? suiteFailed : await tests()
-    if (t && t.passed) { failedTests = 0; ahead = t !== suiteFailed && t.next; continue }
-    if (++failedTests > 3 || (t && /fail at the base \S+ too/.test(t.output))) return stop('person', n, `the pinned tests fail and this branch did not fix them:\n${t ? t.output : ''}`)
-    const b = await work(`The pinned test command failed on branch ${n.branch}. Its output ends:\n${t ? t.output : '(none)'}\n\nFind the cause, fix it and commit. If there are uncommitted changes, commit them first. Do not weaken or delete a test to make it pass.\nReturn task "".`,
+    const t = await tests(n)
+    if (t && t.passed) { failedTests = 0; ahead = t.next; continue }
+    if (++failedTests > 3) return stop('person', n, `the tests fail and this branch did not fix them:\n${t ? t.output : ''}`)
+    const b = await work(`The project's tests fail on branch ${n.branch}${t && t.command ? `, run as: ${t.command}` : ''}. The output ends:\n${t ? t.output : '(none)'}\n\nFind the cause, fix it and commit. If there are uncommitted changes, commit them first. Do not weaken or delete a test to make it pass. If this branch did not cause the failure, change nothing and return status blocked, saying in note which tests fail without it.\nReturn task "".`,
       { agentType: 'exloom:builder', schema: BUILT, label: 'fix failing tests', phase: 'Tests' })
-    if (!b || b.status !== 'done') return stop('person', n, `the pinned tests fail and could not be fixed: ${b ? b.note : ''}\n${t ? t.output : ''}`)
+    if (!b || b.status !== 'done') return stop('person', n, `the tests fail and were not fixed: ${b ? b.note : ''}\n${t ? t.output : ''}`)
     last = ''
     continue
   }
@@ -163,19 +171,16 @@ for (let i = 0; i < 120; i++) {
     last = ''
     continue
   }
-  const prove = () => agent('Return the structured output with passed false and proof "yes".', { agentType: 'exloom:step-tests', schema: TESTS, label: 'proof', phase: 'Tests', effort: 'low' })
-  if (n.step === 'proof') { phase('Tests'); await (proving || prove()); continue }
+  const prove = () => tester(`Job: proof. Show whether the tests branch ${n.branch} changed catch its change. Base: ${n.base}.\nReturn kind "proof".`, 'proof', 'Tests')
+  if (n.step === 'proof') { phase('Tests'); ahead = ((await prove()) || {}).next; continue }
   if (n.step === 'review') {
     phase('Review')
     const l1 = n.reviewers.find(r => r.agent === 'l1-reviewer')
     const rest = n.reviewers.filter(r => r.agent !== 'l1-reviewer')
     if (!l1 && !rest.length) return stop('stuck', n, `a review is needed but no reviewer has anything to read: ${n.reason}`)
     const parts = l1 && l1.parts && l1.parts.length ? l1.parts.map((files, i) => ({ ...l1, files, part: `${i + 1}/${l1.parts.length}` })) : (l1 ? [l1] : [])
-    if (!proving && (n.proof || /no proof run/.test(n.reason))) proving = prove().finally(() => { proving = null })
-    const suite = n.suite && n.reviewers.every(r => r.mode === 'full') ? tests().then(t => { suiteFailed = t && !t.passed ? { ...t, head: n.head } : null }) : null
     const all = await parallel([...parts, ...rest].map(r => () => review(n, r)))
     const l1v = all.slice(0, parts.length), miss = l1v.findIndex(v => !(v && v.recorded))
-    await suite
     if (l1 && miss >= 0) return stop('stuck', n, `no verdict was recorded for l1-reviewer${parts[miss].part ? `, part ${parts[miss].part}` : ''}: ${l1v[miss] ? l1v[miss].note || '' : 'it did not return one'}`)
     const lost = all.slice(parts.length).map((v, i) => v && v.recorded ? '' : rest[i].agent).filter(Boolean)
     if (lost.length) return stop('stuck', n, `no verdict was recorded for ${lost.join(', ')}`)
@@ -184,19 +189,11 @@ for (let i = 0; i < 120; i++) {
   if (n.step === 'fix') {
     phase('Fix')
     if (!n.findings.length) return stop('stuck', n, `a fix is needed but no open finding is recorded: ${n.reason}`)
-    const decide = async (why) => {   // the rest of the work is done first, so the person is asked everything once
-      if (n.suite) await tests()
-      if (proving) await proving; else if (n.proof || /no proof run/.test(n.reason)) await prove()
-      return { ...stop('person', { ...n, step: 'accept' }, `${why}\n${fixerSaid}`), findings: n.findings }
-    }
-    if (fixedAt === n.head) return decide('the fixer changed nothing for a finding the reviewer still holds open. The fixer said:')
-    fixedAt = n.head
     const fx = await work(`Fix these review findings on branch ${n.branch}, round ${n.round}. Findings, verbatim:\n${lines(n.findings)}\nRulings that allow more than a minimal fix:\nnone`,
       { agentType: 'exloom:fixer', schema: FIXED, label: `fix, round ${n.round}`, phase: 'Fix', ...(n.round >= 3 ? { model: 'opus' } : {}) })
-    fixerSaid = String((fx && fx.note) || '').slice(0, 1500)
     const c = await taskTests(n, 'fix')
     if (c && !c.passed) await work(`The tests the fix on branch ${n.branch} touched fail. Their output ends:\n${c.output}\n\nFind the cause, fix it and commit. Do not weaken or delete a test to make it pass.\nReturn task "".`, { agentType: 'exloom:builder', schema: BUILT, label: `fix round ${n.round} tests`, phase: 'Fix' })
-    if (fx && fx.status === 'needs-decision') return decide('the fixer says a finding needs a decision, not a fix:')
+    ahead = c && c.passed && c.next
     last = ''
     continue
   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# exloom — .exloom.yml tests: the two options, the keys exloom no longer reads, and what the
+# exloom — .exloom.yml tests: the version line, the keys exloom no longer reads, and what the
 # committed settings of real repositories now require.
 
 set -u
@@ -37,18 +37,11 @@ polrepo() {   # polrepo <yaml-content>: a repository with it on main, standing o
 }
 err_of() { exloom_policy_load >/dev/null 2>&1; exloom_policy_error | sed -n '3p' | sed 's/^  //'; }
 
-echo "== the file holds two options =="
+echo "== the file holds its version and nothing else =="
 
-polrepo "version: 2
-test_command: 'npm test'
-headless_approval: true"
-ok "both options load" "$(exloom_policy_load && echo ok)" "ok"
-ok "the test command is read" "$(exloom_test_command HEAD)" "npm test"
-ok "headless_approval is read" "$(exloom_opt headless_approval HEAD)" "true"
-
-polrepo "version: 2
-test_command: 'node --test && echo ''it''''s'' # x'"
-ok "a command keeps its quotes and its hash sign" "$(exloom_test_command HEAD)" "node --test && echo 'it''s' # x"
+polrepo "version: 2"
+ok "the file loads" "$(exloom_policy_load && echo ok)" "ok"
+ok "...and holds only its version" "$(exloom_opt_all HEAD | cut -f1 | tr '\n' ' ')" "version "
 
 echo "== a key exloom no longer reads is ignored, with the lines beneath it =="
 
@@ -64,31 +57,25 @@ risk:
     paths:
       - \"**/identity/**\"
 headless_approval: false"
-ok "the file still loads" "$(exloom_policy_load && echo ok)" "ok"
-ok "...and only the two options come out of it" "$(exloom_opt_all HEAD | cut -f1 | tr '\n' ' ')" "headless_approval test_command version "
+ok "the file still loads" "$(exloom_policy_load; echo $?)" "0"
+ok "...and only the version comes out of it" "$(exloom_opt_all HEAD | cut -f1 | tr '\n' ' ')" "version "
+ok "...with each ignored key named" "$(_exloom_cfg_parse "$(cat .exloom.yml)"; echo "$_EXLOOM_CFG_IGN")" "mandatory test_command ci proof risk headless_approval"
 
 echo "== anything else is an error, never a silently ignored line =="
 
 polrepo "version: 2
-test_comand: 'npm test'"
-ok "an unknown key is named, with the nearest key" "$(err_of)" "unknown configuration key \`test_comand\` — did you mean \`test_command\`?"
-polrepo "version: 2
-headless_approval: yes"
-ok "a switch is true or false" "$(err_of)" "\`headless_approval\` is \`true\` or \`false\`, found \`yes\`"
-polrepo "version: 2
-test_command: npm test"
-ok "a command is in single quotes" "$(err_of | grep -c 'single quotes')" "1"
-polrepo "test_command: 'npm test'"
+verson: 2"
+ok "an unknown key is named, with the nearest key" "$(err_of)" "unknown configuration key \`verson\` — did you mean \`version\`?"
+polrepo "mandatory: true"
 ok "the file says its version" "$(exloom_policy_load >/dev/null 2>&1; exloom_policy_error | grep -c 'version: 2')" "1"
 polrepo "version: 2
-test_command: 'npm test'
   - 'npm run e2e'"
-ok "an option takes nothing beneath it" "$(err_of | grep -c 'nothing beneath it')" "1"
+ok "the version takes nothing beneath it" "$(err_of | grep -c 'nothing beneath it')" "1"
 polrepo "version: 2
-	test_command: 'npm test'"
+	mandatory: true"
 ok "a tab is refused" "$(err_of | grep -c 'tabs')" "1"
 mkdir -p .claude/reviews/feat; printf '# c\n' > .claude/reviews/feat/x.md
-printf "version: 2\ntest_comand: 'x'\n" > .exloom.yml
+printf "version: 2\nverson: 2\n" > .exloom.yml
 git add -A >/dev/null 2>&1; git commit -qm cl >/dev/null 2>&1
 unset _EXLOOM_POL_LOADED _EXLOOM_POL_HEAD
 ok "an invalid file stops the gate" "$(exloom_gate ".claude/reviews/feat/x.md" HEAD push >/dev/null 2>&1; echo $?)" "2"
@@ -100,12 +87,15 @@ git checkout -q main
 bash "$CFG" init >/dev/null 2>&1
 ok "init writes a file that loads" "$(_exloom_cfg_parse "$(cat .exloom.yml)" && echo ok)" "ok"
 mkdir -p sub/deep; REL="$(python3 -I -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$CFG" "$PWD/sub/deep")"
-ok "it runs by a relative path from a subfolder" "$(cd sub/deep && bash "$REL" set test_command 'npm test' >/dev/null 2>&1; echo $?)$(exloom_test_command disk)" "0npm test"
+ok "it runs by a relative path from a subfolder" "$(cd sub/deep && bash "$REL" show >/dev/null 2>&1; echo $?)" "0"
 rmdir sub/deep sub
-ok "an uncommitted option is not an option" "$(exloom_test_command HEAD)" ""
-ok "a bad value is refused and the file is left alone" "$(bash "$CFG" set headless_approval maybe >/dev/null 2>&1; echo "$?$(exloom_opt headless_approval disk)")" "2false"
-ok "a retired option cannot be set" "$(bash "$CFG" set mandatory true >/dev/null 2>&1; echo $?)" "2"
-ok "show prints both" "$(bash "$CFG" show | cut -f1 | tr '\n' ' ')" "test_command headless_approval "
+ok "nothing can be set" "$(bash "$CFG" set mandatory true >/dev/null 2>&1; echo $?)" "2"
+ok "F-001/R-9/AC-2 show prints nothing for a file with no ignored key" "$(bash "$CFG" show)" ""
+cp .exloom.yml "$REG/clean.yml"
+printf '\nrisk:\n  - api\n  - routes\nproof: off\nrisk:\n  - more\n' >> .exloom.yml
+ok "F-001/R-9/AC-1 each ignored key is named once" "$(bash "$CFG" show | sed -n 's/^ignored	//p' | tr '\n' ' ')" "risk proof "
+cp "$REG/clean.yml" .exloom.yml
+ok "F-001/R-17/AC-2 this repository's own file holds no ignored key" "$(cd "$HERE/.." && bash "$CFG" show | grep -c '^ignored')" "0"
 
 echo "== option files from exloom 6 are converted, never read =="
 
@@ -114,7 +104,6 @@ git checkout -q main
 printf 'npm test\n' > .claude/exloom-test-command; : > .claude/exloom-gate.enabled; printf 'sprint\n' > .claude/exloom-lane
 git add -A >/dev/null 2>&1; git commit -qm old >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD
 ok "the old files are named" "$(exloom_legacy_options | grep -c .)" "3"
-ok "...and none is read" "$(exloom_test_command HEAD)" ""
 ok "/exloom goes to setup" "$(exloom_next_step feat/x)" "setup"
 printf 'scratch\n' > unrelated.txt; git add unrelated.txt
 bash "$CFG" convert --commit >/dev/null 2>&1
@@ -122,7 +111,7 @@ ok "convert commits by itself, asking nothing" "$(git log -1 --format=%s)" "chor
 ok "...leaving other staged work out of that commit" "$(git show --stat --format= HEAD | grep -c unrelated.txt)$(git status --short | grep -c '^A  unrelated.txt')" "01"
 git reset -q unrelated.txt; rm -f unrelated.txt
 unset _EXLOOM_POL_LOADED _EXLOOM_POL_HEAD _EXLOOM_FP _EXLOOM_FP_TIP
-ok "...leaves no old file, and keeps the test command" "$(exloom_legacy_options | grep -c .)$(ls .claude 2>/dev/null | grep -c '^exloom-')|$(exloom_test_command HEAD)" "00|npm test"
+ok "...leaves no old file, and a file that holds only its version" "$(exloom_legacy_options | grep -c .)$(ls .claude 2>/dev/null | grep -c '^exloom-')|$(exloom_opt_all HEAD | cut -f1 | tr '\n' ' ')" "00|version "
 
 echo "== what each real repository's committed settings now require =="
 
@@ -136,12 +125,12 @@ for f in "$HERE"/fixtures/repos/*.exloom.yml; do
   unset _EXLOOM_POL_LOADED _EXLOOM_POL_HEAD _EXLOOM_FP _EXLOOM_FP_TIP
   CL=.claude/reviews/feat/x.md; TIP="$(git rev-parse HEAD)"
   ok "$n: its file loads" "$(exloom_policy_load && echo ok)" "ok"
-  ok "$n: its test command is kept" "$(exloom_test_command HEAD)" "$(sed -n "s/^test_command: '\(.*\)'$/\1/p" "$f" | sed "s/''/'/g")"
+  ok "$n: every key but the version is ignored" "$(exloom_opt_all HEAD | cut -f1 | tr '\n' ' ')" "version "
   ok "$n: the branch is checked" "$(exloom_gate_active feat/x && echo yes)" "yes"
   ok "$n: the smoke test runs unless a person skips it" "$(exloom_smoke_wanted "$CL" "$TIP" && echo yes)" "yes"
-  ok "$n: the tests must run here, whatever ci said" "$(_exloom_g3 "$CL" "$TIP" | cut -f1,2)" "not met	the pinned test command has not run on this code"
+  ok "$n: the tests must run here, whatever ci said" "$(_exloom_g3 "$CL" "$TIP" | cut -f1,2)" "not met	the tests have not run on this code"
   mkdir -p .claude/reviews/feat/x.verdicts
-  printf '{"check":"tests","head":"%s","cmd":"t","cmd_hash":"%s","exit":0,"secs":5,"output":"tests.out","at":"t","left":""}\n' "$TIP" "$(exloom_test_command_id HEAD)" > .claude/reviews/feat/x.verdicts/tests.json
+  printf '{"check":"tests","head":"%s","cmd":"t","exit":0,"output":"tests.out","at":"t","left":""}\n' "$TIP" > .claude/reviews/feat/x.verdicts/tests.json
   git add -A >/dev/null 2>&1; git commit -qm rec >/dev/null 2>&1; TIP="$(git rev-parse HEAD)"
   ok "$n: a risky change needs the proof, whatever proof.enabled said" "$(_exloom_g3 "$CL" "$TIP" | cut -f1,3)" "not met	proof"
   ok "$n: and both other reviewers" "$(exloom_required_reviewers "$TIP")" "l1-reviewer adversarial-reviewer security-auditor"

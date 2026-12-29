@@ -8,7 +8,7 @@ Teams are moving from one developer driving one agent to many agents working on 
 
 ## 7.0 — the gate on the developer's machine
 
-A push needs three guarantees, each read from a recorded event: a person approved the spec, the final code was reviewed, the tests pass. After the approval the rest runs as one scripted job with no click on a clean run, in its own worktree, so several features are built at once from one session. A repository can let a session with nobody present stand in for the approval (`headless_approval`). Every option is in one committed file, `.exloom.yml`. Where Claude Code's Workflow tool is off, `/exloom` says how to switch it on and stops (7.0.2).
+A push needs three guarantees, each read from a recorded event: a person approved the spec, the final code was reviewed, the tests pass. After the approval the rest runs as one scripted job with no click on a clean run, in its own worktree, so several features are built at once from one session. A run started with nobody to ask stands in for the approval, on the record. Every option is in one committed file, `.exloom.yml`. Where Claude Code's Workflow tool is off, `/exloom` says how to switch it on and stops (7.0.2).
 
 ## Next on the machine (7.x)
 

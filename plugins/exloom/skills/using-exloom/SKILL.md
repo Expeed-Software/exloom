@@ -11,17 +11,17 @@ exloom produces evidence that transfers between people — a spec, a plan, a rec
 
 ## What /exloom does
 
-In order: `branch`, `init`, `spec`, `spec-approval`, `plan`, `build`, `tests`, `review`, `fix`, `push`. The `/exloom` skill says what each step does.
+In order: `branch`, `init`, `spec`, `spec-approval`, `plan`, `build`, `review`, `fix`, `tests`, `push`. The `/exloom` skill says what each step does.
 
-At the start it asks four things in one dialog: is this a quick fix, what kind of work it is, whether to review each task, and whether to run or waive the smoke test. After the spec is approved the rest is a job in its own worktree, so another feature can be started while it is built. A quick fix or a bug fix skips `spec` and `plan`. If a quick fix turns out to matter, `/harden` recovers the spec from the diff.
+At the start it asks up to six things: quick fix or not, the kind of work, when to review, whether to run the app, where to build, and whether to prove the tests (for a feature, with the spec approval). After the spec is approved the rest is a job in its own worktree, so another feature can be started while it is built. A quick fix or a bug fix skips `spec` and `plan`. If a quick fix turns out to matter, `/harden` recovers the spec from the diff.
 
 ## What a push needs
 
-Three guarantees, each read from a recorded event: a person approved the spec, the final code was reviewed, the tests pass. A smoke test and a proof are optional, off unless the repository switched them on.
+Three guarantees, each read from a recorded event: a person approved the spec, the final code was reviewed, the tests pass. A risky change, or the answer `Prove it`, also needs the proof. The smoke test is recommended only when a screen changes and skipped when only tests or docs changed; a failure is fixed and committed, and the review then covers that commit.
 
 ## Review rounds
 
-The whole branch is reviewed once. After a REJECTED review, the fixer applies the smallest fix for what was cited and the same reviewer verifies it. After three fix rounds the person decides each open finding by click: fix again, or accept. A risky change adds the adversarial reviewer, and a security-sensitive one the security auditor; both run once, after L1.
+The whole branch is reviewed once. After a REJECTED review, the fixer applies the smallest fix for what was cited and the same reviewer verifies it. After three fix rounds the person decides each open finding by click: fix again, or accept. A risky change adds the adversarial reviewer, and a security-sensitive one the security auditor; both run alongside L1, and again when a later commit changes risky code. A HIGH pre-existing finding of the security auditor is asked of the person.
 
 ## Commands
 

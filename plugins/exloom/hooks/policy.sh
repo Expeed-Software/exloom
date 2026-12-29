@@ -5,11 +5,11 @@
 shopt -u nocasematch 2>/dev/null || true
 
 EXLOOM_POLICY_FILE=".exloom.yml"
-_EXLOOM_CFG_KEYS="version test_command headless_approval"
-_EXLOOM_CFG_RETIRED="mandatory no_tests ci max_rounds smoke_test jobs_in_place pr_note protected_branches skip_branches docs doc_types proof risk reviewers"
+_EXLOOM_CFG_KEYS="version"
+_EXLOOM_CFG_RETIRED="test_command headless_approval mandatory no_tests ci max_rounds smoke_test jobs_in_place pr_note protected_branches skip_branches docs doc_types proof risk reviewers"
 
 _exloom_cfg_kind() {   # <key>: what the key holds; 1 when exloom reads no such key
-  case "$1" in version) echo int ;; headless_approval) echo bool ;; test_command) echo command ;; *) return 1 ;; esac
+  case "$1" in version) echo int ;; *) return 1 ;; esac
 }
 
 _exloom_policy_did_you_mean() {   # _exloom_policy_did_you_mean <bad-key>
@@ -42,16 +42,16 @@ without understanding it. Fix the file, commit it, and retry."
 _exloom_cfg_parse() {   # <the file's text>
   local content="$1" line key="" val kind lineno=0 version_seen=0 out="" sq="'" skip=0
   local q1="^'(([^']|'')*)'\$"
-  _EXLOOM_CFG_ERR=""; _EXLOOM_CFG_OUT=""
+  _EXLOOM_CFG_ERR=""; _EXLOOM_CFG_OUT=""; _EXLOOM_CFG_IGN=""
   local ci cn=0; [[ -n "${_EXLOOM_CFGC_IN+x}" ]] && cn=${#_EXLOOM_CFGC_IN[@]}
   for ((ci = 0; ci < cn && ${#content} > 0; ci++)); do
     [[ "${_EXLOOM_CFGC_IN[$ci]}" == "$content" ]] || continue
-    _EXLOOM_CFG_OUT="${_EXLOOM_CFGC_OUT[$ci]}"; _EXLOOM_CFG_ERR="${_EXLOOM_CFGC_ERR[$ci]}"
+    _EXLOOM_CFG_OUT="${_EXLOOM_CFGC_OUT[$ci]}"; _EXLOOM_CFG_ERR="${_EXLOOM_CFGC_ERR[$ci]}"; _EXLOOM_CFG_IGN="${_EXLOOM_CFGC_IGN[$ci]:-}"
     [[ -z "$_EXLOOM_CFG_ERR" ]]; return
   done
   _exloom_cfg_done() {
     local s=$(( ${_EXLOOM_CFGC_NEXT:-0} % 4 )); _EXLOOM_CFGC_NEXT=$(( s + 1 ))
-    _EXLOOM_CFGC_IN[$s]="$content"; _EXLOOM_CFGC_OUT[$s]="$_EXLOOM_CFG_OUT"; _EXLOOM_CFGC_ERR[$s]="$_EXLOOM_CFG_ERR"; [[ -z "$_EXLOOM_CFG_ERR" ]]
+    _EXLOOM_CFGC_IN[$s]="$content"; _EXLOOM_CFGC_OUT[$s]="$_EXLOOM_CFG_OUT"; _EXLOOM_CFGC_ERR[$s]="$_EXLOOM_CFG_ERR"; _EXLOOM_CFGC_IGN[$s]="$_EXLOOM_CFG_IGN"; [[ -z "$_EXLOOM_CFG_ERR" ]]
   }
   _bad() { _exloom_policy_fail "$lineno" "$1"; _exloom_cfg_done; }
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -71,7 +71,7 @@ _exloom_cfg_parse() {   # <the file's text>
     esac
     [[ "$key" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]] || { _bad "\`${key}\` is not a valid key name"; return 1; }
     if ! kind="$(_exloom_cfg_kind "$key")"; then
-      case " $_EXLOOM_CFG_RETIRED " in *" $key "*) skip=1; continue ;; esac
+      case " $_EXLOOM_CFG_RETIRED " in *" $key "*) skip=1; [[ " $_EXLOOM_CFG_IGN " == *" $key "* ]] || _EXLOOM_CFG_IGN+="${_EXLOOM_CFG_IGN:+ }$key"; continue ;; esac
       _bad "unknown configuration key \`${key}\`$(_exloom_policy_did_you_mean "$key")"; return 1
     fi
     case "$val" in

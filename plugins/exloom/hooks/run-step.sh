@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # exloom — PreToolUse(StructuredOutput). A step of the exloom:run script returns what this hook
-# fills in, never what the agent wrote: the next step, the test run, the verdict record, the commit.
+# fills in, never what the agent wrote: the next step, the verdict record, the commit. It records what the tester reports.
 # The agent's identity comes from Claude Code, so an agent cannot choose which step it is.
 set -u
 IN=""
@@ -12,7 +12,7 @@ case "$_DIR" in /*|[A-Za-z]:*) ;; *) _DIR="$PWD/$_DIR" ;; esac
 . "$_DIR/lib.sh" 2>/dev/null || exit 0
 AT="$(exloom_json_field "$IN" agent_type)"; AID="$(exloom_json_field "$IN" agent_id | tr -cd 'A-Za-z0-9_-')"
 case "$AT" in
-  exloom:step-next|exloom:step-tests|exloom:step-commit|exloom:step-end|exloom:builder|exloom:planner|exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor) ;;
+  exloom:step-next|exloom:tester|exloom:step-commit|exloom:step-end|exloom:builder|exloom:planner|exloom:fixer|exloom:l1-reviewer|exloom:adversarial-reviewer|exloom:security-auditor) ;;
   *) exit 0 ;;
 esac
 TRUSTED=0; JOB="$(exloom_agent_root "$IN")" && TRUSTED=1
@@ -22,10 +22,12 @@ cd "$top" 2>/dev/null || exit 0
 B="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; [[ -n "$B" && "$B" != HEAD ]] || exit 0
 CL=".claude/reviews/$B.md"; V="$(exloom_verdict_dir "$CL")"; ROOT="${_DIR%/hooks}"
 
-_js() { printf '%s' "${1:-}" | LC_ALL=C tr -d '\000-\010\013\014\016-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/ /g' | awk 'NR>1{printf "\\n"} {sub(/\r$/,""); printf "%s", $0}'; }
+_js() { printf '%s' "${1:-}" | LC_ALL=C tr -d '\000-\010\013-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/ /g' | awk 'NR>1{printf "\\n"} {printf "%s", $0}'; }
 _deny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$(_js "$1")"; exit 0; }
 _fill() {   # an answer that is not valid JSON is refused, never left for the agent's own to stand
-  printf '%s' "$1" | python3 -I -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null || _deny "exloom could not build this step's answer"
+  local p t=(jq -es 'length==1')   # the first tool that runs decides: jq accepts what python refuses
+  for p in python3 python; do "$p" -I -c '' >/dev/null 2>&1 && { t=("$p" -I -X utf8 -c 'import json,sys; json.load(sys.stdin)'); break; }; done
+  printf '%s' "$1" | "${t[@]}" >/dev/null 2>&1 || _deny "exloom could not build this step's answer"
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":%s}}\n' "$1"; exit 0; }
 _in() {   # <field of tool_input>: a string or number, else empty
   if command -v jq >/dev/null 2>&1; then printf '%s' "$IN" | jq -r --arg k "$1" '.tool_input[$k] // empty | if type=="string" or type=="number" then tostring else empty end' 2>/dev/null | tr -d '\r'
@@ -33,6 +35,12 @@ _in() {   # <field of tool_input>: a string or number, else empty
 v=(json.load(sys.stdin).get("tool_input") or {}).get(os.environ["K"])
 print(v if isinstance(v,(str,int)) and not isinstance(v,bool) else "")' 2>/dev/null | tr -d '\r'; fi
 }
+_bool() {   # <field of tool_input>: true only when it is the boolean true
+  if command -v jq >/dev/null 2>&1; then printf '%s' "$IN" | jq -r --arg k "$1" '.tool_input[$k] == true' 2>/dev/null | tr -d '\r'
+  else printf '%s' "$IN" | K="$1" python3 -I -c 'import json,os,sys
+print("true" if (json.load(sys.stdin).get("tool_input") or {}).get(os.environ["K"]) is True else "false")' 2>/dev/null | tr -d '\r'; fi
+}
+_proof_is_next() { [[ -f "$CL" && "$(exloom_guarantees "$CL" "$(exloom_review_tip)" 2>/dev/null | awk -F'\t' '$1=="G3"{print $4}')" == proof ]]; }
 _findings() {   # tool_input.findings as "SEVERITY<TAB>SCOPE<TAB>cite<TAB>reason", tabs and line ends inside a field made spaces
   if command -v jq >/dev/null 2>&1; then
     printf '%s' "$IN" | jq -r '.tool_input.findings // [] | .[] | select(type=="object") | [.severity,.scope,.cite,.reason] | map((. // "")|tostring|gsub("[\t\r\n]";" ")) | join("\t")' 2>/dev/null | tr -d '\r'
@@ -77,22 +85,33 @@ _next_json() {   # <tasks the run passed over>: the next step, as the run reads 
     done < <(exloom_open_findings "$CL" "$tip" 2>/dev/null)
   fi
   suite=false; [[ "$step" == review || "$step" == fix ]] && exloom_guarantees "$CL" "$tip" 2>/dev/null | grep -qE $'^G3\tnot met\t.*\ttests$' && suite=true
-  proof=false; if [[ "$step" == review && "$(exloom_risk "$tip" 2>/dev/null)" == risky* && "$(_exloom_person_choice "$CL" prove "$tip" 0)" != "Skip it" ]]; then   # owed proof runs alongside the review
-    ps="$(_exloom_proof_line "$CL" "$tip" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')"; [[ -n "$ps" ]] && _exloom_same_code "$ps" "$tip" || proof=true
-  fi
-  printf '%s' "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds],\"suite\":$suite,\"proof\":$proof}"
+  printf '%s' "{\"step\":\"$step\",\"branch\":\"$(_js "$B")\",\"head\":\"$head\",\"base\":\"$base\",\"root\":\"$(_js "$ROOT")\",\"folder\":\"$(_js "$JOB")\",\"spec\":\"$(_js "$spec")\",\"plan\":\"$(_js "$plan")\",\"work_type\":\"$(exloom_work_type "$CL" "$tip" 0)\",\"task\":\"$(_js "$task")\",\"task_title\":\"$(_js "$title")\",\"task_review\":$treview,\"round\":$round,\"reason\":\"$(_js "$reason")\",\"instructions\":\"$(_js "$asked")\",\"reviewers\":[$revs],\"findings\":[$finds],\"suite\":$suite}"
 }
 
 case "$AT" in
 exloom:step-next)
+  _trusted && _proof_is_next && exloom_proof_undo "$(exloom_fork_point HEAD 2>/dev/null)"
   _fill "$(_next_json "$(_in task | tr -cd '0-9A-Za-z.,-')")"
   ;;
-exloom:step-tests)
-  from="$(git rev-parse --verify -q "$(_in from | tr -cd '0-9a-f')^{commit}" 2>/dev/null)"
-  if [[ "$(_in proof)" == yes ]] && _trusted; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" 2>&1)"; rc=$?
-  elif [[ -n "$from" ]] && _trusted && git merge-base --is-ancestor "$from" HEAD 2>/dev/null; then out="$(bash "$ROOT/scripts/prove-change-is-tested.sh" --check --base "$from" 2>&1)"; rc=$?
-  else out="$(bash "$ROOT/scripts/record-tests.sh" 2>&1)"; rc=$?; fi
-  _fill "{\"passed\":$([[ $rc -eq 0 ]] && echo true || echo false),\"exit_code\":$rc,\"output\":\"$(_js "$(printf '%s\n' "$out" | tail -40 | cut -c1-400)")\",\"next\":$(_next_json)}"
+exloom:tester)
+  [[ "$(_in kind)" == proof ]] && _trusted && _proof_is_next && exloom_proof_undo "$(exloom_fork_point HEAD 2>/dev/null)"
+  git diff --quiet HEAD -- . ':(exclude).claude/reviews' 2>/dev/null || _deny "Tracked files differ from the commit: $(git diff --name-only HEAD -- . ':(exclude).claude/reviews' | head -5 | tr '\n' ' '). Put each back as the commit has it, then return the structured output again."
+  ok=false; [[ "$(_bool passed)" == true ]] && ok=true; kind="$(_in kind | tr -cd 'a-z')"; proof="$(_in proof | tr -cd 'A-Z_')"; rec=false
+  out="$(_in output | tail -40 | cut -c1-400)"; cmd="$(_in command | tr -cd 'A-Za-z0-9 ._:/@=+,-' | cut -c1-200)"
+  if _trusted && [[ -f "$CL" ]] && mkdir -p "$V" 2>/dev/null; then
+    h="$(git rev-parse HEAD)"; now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    case "$kind" in
+      full) [[ -n "$cmd" ]] || _deny "A full run names the command that ran."
+        printf '%s\n' "$out" > "$V/tests.out"; rec=true
+        prev="$(grep -F '"check":"tests"' "$V/tests.json" 2>/dev/null | tail -1)"; re=""   # a pass of code whose last run failed is a second run, and stays one
+        [[ $ok == true ]] && [[ "$prev" == *'"exit":1,'* || "$prev" == *'"retried":true'* ]] && _exloom_same_tree "$(printf '%s' "$prev" | sed -n 's/.*"head":"\([0-9a-f]\{40\}\)".*/\1/p')" "$h" && re=',"retried":true'
+        printf '{"check":"tests","head":"%s","cmd":"%s","exit":%s,"output":"tests.out","at":"%s","left":"%s"%s}\n' "$h" "$cmd" "$([[ $ok == true ]] && echo 0 || echo 1)" "$now" "$(_exloom_left_prints "$V")" "$re" >> "$V/tests.json" ;;
+      proof) case "$proof" in PROVED|NOT_PROVED|NOT_TESTABLE|NOT_RUNNABLE) ;; *) _deny "proof must be PROVED, NOT_PROVED, NOT_TESTABLE or NOT_RUNNABLE" ;; esac; rec=true
+        printf '{"check":"proof","result":"%s","head":"%s","base":"%s","reason":"%s","at":"%s"}\n' "$proof" "$h" "$(exloom_fork_point HEAD 2>/dev/null)" "$(_in reason | tr -cd 'A-Za-z0-9 ._:/@=+,()-' | cut -c1-300)" "$now" >> "$V/proof.json" ;;
+    esac
+    [[ $rec == true ]] && exloom_sync_receipts "$B"
+  fi
+  _fill "{\"passed\":$ok,\"kind\":\"$kind\",\"command\":\"$(_js "$cmd")\",\"output\":\"$(_js "$out")\",\"proof\":\"$proof\",\"recorded\":$rec,\"next\":$(_next_json)}"
   ;;
 exloom:step-end)   # how the run ended, where a session that waits for it reads it
   st="$(_in status | tr -cd 'a-z')"; gd="$(git rev-parse --absolute-git-dir 2>/dev/null)"
@@ -127,6 +146,10 @@ exloom:planner)
   fi
   _fill "{\"plan\":\"$(_js "$plan")\",\"status\":\"$(_js "$status")\",\"note\":\"$(_js "$(_in note | cut -c1-600)")\",\"recorded\":$rec}"
   ;;
+exloom:fixer)   # each pass of the whole-branch fixer is a round, whether or not it changed anything
+  _trusted && printf '{"agent":"fixer","key":"final","kind":"fix","tool_use_id":"%s","dispatch_head":"%s","at":"%s"}\n' "$AID" "$(git rev-parse HEAD)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$V/dispatches.jsonl"
+  _fill "{\"status\":\"$(_js "$(_in status)")\",\"note\":\"$(_js "$(_in note | cut -c1-600)")\"}"
+  ;;
 exloom:builder)
   task="$(_in task | tr -cd '0-9A-Za-z.-')"; status="$(_in status)"; rec=false
   # Only the commit-work step proposes files to leave out, and a person decides: an answer that names a task proposes none.
@@ -140,7 +163,7 @@ exloom:builder)
     grep -qxF -- "$task" "$f" 2>/dev/null || printf '%s\n' "$task" >> "$f"
     rec=true
   fi
-  _fill "{\"task\":\"$task\",\"status\":\"$(_js "$status")\",\"note\":\"$(_js "$(_in note | cut -c1-600)")\",\"commit\":\"$(git rev-parse HEAD)\",\"recorded\":$rec,\"generated\":\"$(_js "$_EXLOOM_LEFT")\"}"
+  _fill "{\"task\":\"$task\",\"status\":\"$(_js "$status")\",\"note\":\"$(_js "$(_in note | cut -c1-600)")\",\"commit\":\"$(git rev-parse HEAD)\",\"recorded\":$rec,\"generated\":\"$(_js "$_EXLOOM_LEFT")\",\"next\":$([[ -n "$task" ]] && echo null || _next_json)}"
   ;;
 *)
   agent="${AT#exloom:}"; verdict="$(_in verdict)"; head="$(_in head)"; mode="$(_in mode)"; from="$(_in from)"

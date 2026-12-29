@@ -39,7 +39,7 @@
 - [ ] Test passed
 
 ## Proof the change is tested (Tier 1+, unless `.claude/exloom-proof.disabled` is committed)
-- Proof receipt: `proof.json` (written only by `scripts/prove-change-is-tested.sh` — not by hand)
+- Proof receipt: `proof.json` (not written by hand)
 - Test command used: `<exact command, or "detected">`
 - Result: `<PROVED / NOT_PROVED>`
 - If NOT_PROVED: `<what is missing — a test that fails without this change>`

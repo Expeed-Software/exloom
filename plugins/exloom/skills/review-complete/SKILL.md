@@ -9,21 +9,21 @@ The review is run by the `exloom:run` script, which `/exloom` starts. It dispatc
 
 ## 1. Who reviews
 
-`exloom_required_reviewers HEAD` prints the list; `exloom_risk HEAD` says why. It is derived from the diff and cannot be lowered.
+`exloom_required_reviewers HEAD` prints the list; `exloom_risk HEAD` says why. It is derived from the diff and the request, and cannot be lowered.
 
 | Change | Reviewers |
 |---|---|
 | normal | `l1-reviewer` |
-| risky: an API, route or deployment surface, or five or more files | + `adversarial-reviewer` |
-| risky security: auth, tenancy, secrets, crypto, a migration, a dependency, exloom's own settings | + `security-auditor` |
+| risky: changes an HTTP route or API endpoint; the task guards against a harmful outcome | + `adversarial-reviewer` |
+| risky security: a dependency manifest or a deserialization entry point; data migration; changes exloom's own settings; changes how git shows files; the task is about auth, secrets, permissions or crypto; the changed code touches auth, secrets or crypto | + `security-auditor` |
 
-`l1-reviewer` reads the whole branch first. The others follow with its findings, so they do not report them again. A reviewer is told the branch, the commit, the diff and the spec, and nothing about what to look for.
+The others run alongside `l1-reviewer`, and are asked again when a later commit changes risky code. A reviewer is told the branch, the commit, the diff and the spec, and nothing about what to look for.
 
 ## 2. A rejected review
 
-The open findings go to `exloom:fixer`, verbatim. After its commit the tests run again, and the same reviewer verifies the fix range, answering every earlier finding by the reference it was given. A finding stays open until a verify pass marks it addressed or the person accepts it.
+The open findings go to `exloom:fixer`, verbatim. After its commit the tests it touched run, and the same reviewer verifies the fix range, answering every earlier finding by the reference it was given. A finding stays open until a verify pass marks it addressed or the person accepts it.
 
-There are three fix rounds. After that `/exloom` reaches `accept` and the person decides each open finding by click. Never write that decision into the checklist; text there is not read.
+There are three fix rounds; a fixer pass that changed nothing still counts. After that `/exloom` reaches `accept` and the person decides each open finding by click. Never write that decision into the checklist; text there is not read.
 
 A finding is a defect report, not a work order. A proposed design — a new check, abstraction, helper or class-wide fix — is for a ticket: recommend `Accept: fix later, with a ticket`.
 
@@ -31,7 +31,7 @@ A finding is a defect report, not a work order. A proposed design — a new chec
 
 When every required reviewer's last verdict is APPROVED with nothing open, the branch is ready. No extra round to be thorough.
 
-Advisory, out-of-scope and pre-existing findings are listed in the pull request note under "Found, not changed by this branch": no decision, no round, no fix.
+Advisory and pre-existing findings are listed in the pull request note under "Found, not changed here", with no decision or fix. Only a HIGH pre-existing finding of the security auditor is asked of the person.
 
 The run rebuilds the report from the records and commits `.claude/reviews/` in one commit. If that commit fails, stop and show why; never retry with a hook or signature skipped.
 

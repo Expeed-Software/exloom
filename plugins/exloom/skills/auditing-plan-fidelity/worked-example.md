@@ -39,13 +39,7 @@ comm -23 <(grep -oE 'F-[0-9]+/R-[0-9]+/AC-[0-9]+' docs/exloom/specs/F-031-rate-l
          <(grep -oE 'F-[0-9]+/R-[0-9]+/AC-[0-9]+' docs/exloom/plans/2026-05-02-rate-limiting-plan.md | sort -u)
 ```
 
-Prints nothing — every criterion the spec defines is cited by a task, and every ref the plan cites is defined in the spec. No forgotten scope, no criterion invented at plan time. Then read what the proof run actually proved:
-
-```bash
-sed -n 's/.*"criteria":"\([^"]*\)".*/\1/p' .claude/reviews/feature/rate-limiting.verdicts/proof.json | tail -1
-```
-
-Returns `F-031/R-1/AC-1`. So of the three criteria, only one has a test that passes with the change and fails without it. That is not a verdict on its own, but it tells you which two to read hardest.
+Prints nothing — every criterion the spec defines is cited by a task, and every ref the plan cites is defined in the spec. No forgotten scope, no criterion invented at plan time.
 
 Now each criterion, from the **spec**:
 

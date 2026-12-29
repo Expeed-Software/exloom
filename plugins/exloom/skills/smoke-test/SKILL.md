@@ -1,11 +1,11 @@
 ---
 name: smoke-test
-description: Used by /exloom's run once the tests pass, before the review, when the person chose the smoke test; do not start it directly. Boot the system, perform the user action, record what was observed. Nothing is committed for it.
+description: Used by /exloom's run once the build is done, before the review, when the person chose the smoke test; do not start it directly. Boot the system, perform the user action, record what was observed. Nothing is committed for it.
 ---
 
 # /smoke-test
 
-A smoke test is the system booted, the user action performed, and the result observed. Passing unit tests or a clean compile is not one. It runs once per branch, before the review, so a problem it finds is fixed before any reviewer reads the code. It is recorded and shown in the report; it does not block the push.
+A smoke test is the system booted, the user action performed, and the result observed. Passing unit tests or a clean compile is not one. It is recommended only when a screen changes, and skipped when only tests or docs changed. It runs before the review: a failure is fixed and committed, and the review then covers that commit. It is recorded and shown in the report; it does not block the push.
 
 Run it yourself. Ask the person only for what you cannot know or cannot reach.
 
@@ -35,4 +35,4 @@ If the spec has an approved UI mock, compare the result with it and list each di
 
 ## 3. Read the result
 
-A non-zero exit, or a step that does not show the expected result, is a failed smoke test: fix the change and commit; the run tests the new code and smoke-tests it again. Otherwise say it passed; the run commits the record.
+A non-zero exit, or a step that does not show the expected result, is a failed smoke test: fix the change and commit; the run smoke-tests the new code again. Otherwise say it passed; the run commits the record.

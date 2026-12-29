@@ -28,7 +28,7 @@ Inside `/exloom` the plan is executed by the `exloom:run` script, one task per `
 5. **Tick the task and commit**, one commit per task, naming the plan and task: `plan:payments-rate-limit task-3: add Redis configuration for rate limiter`.
 ## After the last task
 
-Run `exloom:auditing-plan-fidelity`; do not repeat its checks by hand. Say plainly if a deviation was logged and never settled: a paused deviation is not a resolved one. Then run `/exloom`, which tests and reviews the branch.
+Run `exloom:auditing-plan-fidelity`; do not repeat its checks by hand. Say plainly if a deviation was logged and never settled: a paused deviation is not a resolved one. Then run `/exloom`, which reviews and tests the branch.
 
 ## Deviation Log
 
