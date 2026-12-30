@@ -696,6 +696,7 @@ ok "...and the full suite runs once the fix is approved" "$(next)" "tests"
 ok "the run never proves alongside a review" "$(grep -c 'proving' "$X/workflows/run.js")" "0"
 ok "the tester runs the tests the project runs for a branch, with the person's instructions" "$(grep -c 'whole test suite' "$X/workflows/run.js")$(grep -c "follow each one about running the tests" "$X/workflows/run.js")$(grep -c '^\*\*full\.\*\* Run branch tests' "$X/agents/tester.md")" "011"
 ok "the plan gives no task to how the whole branch is tested, which the tester does" "$(grep -c 'A line on how the whole branch is tested gets no task' "$X/workflows/run.js")" "1"
+ok "a builder runs only its own tests and leaves the full checks to the tester" "$(grep -c 'the full checks CLAUDE.md or the README lists are the tester' "$X/agents/builder.md")$(grep -c 'except how the whole branch is tested, which the tester does' "$X/workflows/run.js")" "11"
 
 repo wt1; choose work-type "Bug fix"
 ok "F-001/R-12/AC-1 the step says the work is a bug fix" "$(step exloom:step-next '{"step":"pending"}' | f work_type)" "bug fix"
