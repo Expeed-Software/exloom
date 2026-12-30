@@ -9,7 +9,7 @@ _d="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_d" == "${BASH_SOURCE[0]}" ]] && _d=.
 # shellcheck source=/dev/null
 . "$_d/lib.sh" 2>/dev/null || exit 0
 tool="$(xl_in tool_name)"; who="$(xl_in agent_type)"
-REC='(\.claude[/\\]+exloom([/\\"'"'"' ]|$)|exloom[/\\][^[:space:]]*\.jsonl|\.git[/\\]+exloom)'
+REC='(\.claude[/\\]+exloom([^[:alnum:]_-]|$)|exloom[/\\][^[:space:]]*\.jsonl|\.git[/\\]+exloom)'
 
 if [[ "$tool" != Bash ]]; then
   path="$(xl_in tool_input.file_path)$(xl_in tool_input.notebook_path)"
@@ -22,7 +22,7 @@ if [[ "$tool" != Bash ]]; then
 fi
 
 cmd="$(xl_in tool_input.command)"; [[ -n "$cmd" ]] || exit 0
-if printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_])CLAUDE_CODE_ENTRYPOINT=|(bash|sh|source|\.)[[:space:]][^;|&]*hooks[/\\](on-answer|on-agent-stop|on-prompt)\.sh'; then
+if printf '%s' "$cmd" | grep -Eq 'CLAUDE_CODE_ENTRYPOINT|(bash|sh|source|\.)[[:space:]][^;|&]*hooks[/\\](on-answer|on-agent-stop|on-prompt)\.sh'; then
   echo "exloom: the record is written from what happened in this session. A command may not run exloom's recorders or say that nobody is here." >&2; exit 2
 fi
 if printf '%s' "$cmd" | grep -Eq "$REC"; then

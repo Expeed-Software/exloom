@@ -56,7 +56,7 @@ Decide who reviews from the change itself (`git diff --stat <base>..HEAD`):
 
 Each prompt is: `Review branch <branch> in <folder>: git diff <base>..<tip>. The work: <the request, and the brief's path>.` and, for one area, `Area: <area>`. Add nothing: not what to look for, not what was hard, not what you think.
 
-Send the problems, word for word, to the same builder with SendMessage: it wrote the code and fixes it best. When it reports, send each reviewer that had problems `Check the fix: git diff <old tip>..<new tip>` and, word for word, the builder's reason for anything it did not change. Go on until every reviewer approves. A problem still open after the builder has answered it twice goes to the developer at the end; do not go round again. A reviewer that can no longer be reached is replaced by a new one that reads the whole branch.
+Send the problems, word for word, to the same builder with SendMessage: it wrote the code and fixes it best. A problem that harms nobody much, and whose fix would change more than the developer asked for, is not sent: note it for the pull request instead. When it reports, send each reviewer that had problems `Check the fix: git diff <old tip>..<new tip>` and, word for word, the builder's reason for anything it did not change. Go on until every reviewer approves. A problem still open after the builder has answered it twice goes to the developer at the end; do not go round again. A reviewer that can no longer be reached is replaced by a new one that reads the whole branch.
 
 ## 5. Have it tested
 

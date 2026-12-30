@@ -90,7 +90,7 @@ HEADS=""; REFUSE=""
 _PLAIN='[A-Za-z0-9_./:@+=~^,-]+'
 _TAIL='([[:space:]]+2>&1)?([[:space:]]*\|[[:space:]]*(tail|head|cat)([[:space:]]+-[A-Za-z0-9]+|[[:space:]]+[0-9]+)*)?[[:space:]]*'
 if [[ -n "${CMD:-}" ]]; then
-  _lit=$'\001'; _nl=$'\002'; _ok=1; _out=""
+  _lit=$'\001'; _nl=$'\002'; _ok=1; _out=""; _lits=""
   if [[ "$CMD" == "$HOOK_INPUT" || "$CMD" == *"$_lit"* || "$CMD" == *"$_nl"* ]]; then _ok=0
   else
     # Read as the shell reads it, left to right: literal text (a quoted string with nothing to expand,
@@ -101,7 +101,7 @@ if [[ -n "${CMD:-}" ]]; then
     while (( _ok && _i < _n )); do
       case "${_t:_i:1}" in
         "'") _r="${_t:_i+1}"; [[ "$_r" == *"'"* ]] || { _ok=0; break; }
-             _s="${_r%%"'"*}"; _out+="$_lit"; _i=$(( _i + ${#_s} + 2 )) ;;
+             _s="${_r%%"'"*}"; _lits+="$_s"$'\n'; _out+="$_lit"; _i=$(( _i + ${#_s} + 2 )) ;;
         '"') _r="${_t:_i}"
              if [[ "$_r" =~ $_hre ]]; then
                _dl="${BASH_REMATCH[1]}"; _rest="$_nl${_r#"${BASH_REMATCH[0]}"}"
@@ -111,7 +111,7 @@ if [[ -n "${CMD:-}" ]]; then
              else
                _r="${_r:1}"; [[ "$_r" == *'"'* ]] || { _ok=0; break; }
                _s="${_r%%'"'*}"; [[ "$_s" == *'$'* || "$_s" == *'`'* || "$_s" == *'\'* ]] && { _ok=0; break; }
-               _out+="$_lit"; _i=$(( _i + ${#_s} + 2 ))
+               _lits+="$_s"$'\n'; _out+="$_lit"; _i=$(( _i + ${#_s} + 2 ))
              fi ;;
         *)   _s="${_t:_i}"; _s="${_s%%[\'\"]*}"; _out+="$_s"; _i=$(( _i + ${#_s} )) ;;
       esac
@@ -120,20 +120,18 @@ if [[ -n "${CMD:-}" ]]; then
   _BOOL='(--draft|-d|--fill|-f|--fill-first|--fill-verbose|--web|-w|--no-maintainer-edit|--dry-run|--editor|-e)'
   _VAL='(--title|-t|--body|-b|--base|-B|--repo|-R|--assignee|-a|--label|-l|--reviewer|-r|--milestone|-m|--project|-p|--template|-T|--body-file|-F)'
   _ITEM="(${_BOOL}|${_VAL}([[:space:]]+|=)(${_PLAIN}|${_lit})|(--head|-H)([[:space:]]+|=)${_PLAIN})"
-  _GITOK="git[[:space:]]+(add|commit)([[:space:]]+(${_PLAIN}|${_lit}))*"
   if [[ "$CMD" != *$'\n'* && "$CMD" != *$'\r'* && "$CMD" =~ ^([[:space:]]*git(\.exe)?[[:space:]]+push([[:space:]]+${_PLAIN})*)${_TAIL}$ ]]; then
     CMD_MATCH="${BASH_REMATCH[1]}"
   elif [[ $_ok -eq 1 && "$_out" =~ ^[[:space:]]*gh(\.exe)?[[:space:]]+pr[[:space:]]+create([[:space:]]+${_ITEM})*${_TAIL}$ ]]; then
     CMD_MATCH=""
     HEADS="$(printf '%s\n' "$_out" | grep -aoE "(^|[[:space:]])(--head|-H)([[:space:]]+|=)${_PLAIN}" | sed -E 's/^[[:space:]]*(--head|-H)([[:space:]]+|=)//; s/^[^:]*://')"
-  elif [[ $_ok -eq 1 ]] && ! printf '%s\n' "$_out" | tr '\002' '\n' | grep -aEiq "$_PUBRE" \
-       && [[ "$_out" =~ ^[[:space:]]*${_GITOK}([[:space:]]*(&&|;|${_nl})[[:space:]]*${_GITOK})*${_TAIL}$ ]]; then
-    exit 0   # a commit whose message mentions a push
+  elif [[ $_ok -eq 1 ]] && ! printf '%s\n%s\n' "$(printf '%s' "$_out" | tr '\002' '\n')" "${_lits//\\/}" \
+       | sed -E 's/(^|[^[:alnum:]_])git[[:space:]]+stash[[:space:]]+push/\1git stash save/g' | grep -aEiq "$_PUBRE"; then
+    exit 0   # the word is only inside quoted text, such as a commit message, and no quoted text is itself a publish
   else
     REFUSE="exloom checks a push before it runs, so the push has to be the whole command.
 Push with, on its own:            git push origin <branch>
-Open the pull request with:       gh pr create --head <branch> --title '...' --body '...'
-A command that only mentions a push in its text is refused as well: use the Grep or Read tool for that."
+Open the pull request with:       gh pr create --head <branch> --title '...' --body '...'"
   fi
 else   # a GitHub tool names the branch it writes to
   HEADS="$(printf '%s\n%s\n' "$(exloom_tool_input "$HOOK_INPUT" head)" "$(exloom_tool_input "$HOOK_INPUT" branch)" | sed 's/^[^:]*://' | grep .)"

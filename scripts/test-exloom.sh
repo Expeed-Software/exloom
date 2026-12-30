@@ -187,6 +187,9 @@ t_push_waits_for_the_three_facts() {
   printf 'late\n' >> app.txt; git commit -q -am late
   has "$(push)" "rc=2" "a commit after the review holds it again"
   has "$(push 'git push origin feature/x && echo done')" "rc=2" "a push with something after it is refused"
+  has "$(push "bash -c 'git push origin feature/x'")" "rc=2" "a push inside quotes is refused"
+  has "$(push "npm test && git commit -q -m 'the push waits for the review'")" "rc=0" "a commit message that says push passes"
+  has "$(push "grep -rn 'push' src | head -5")" "rc=0" "a search for the word passes"
 }
 
 t_a_person_may_accept_what_is_open() {
