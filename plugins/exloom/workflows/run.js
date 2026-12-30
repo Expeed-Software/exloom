@@ -71,7 +71,7 @@ async function buildTask(n) {
     ? `Execute task ${n.task}${n.task_title ? ` (${n.task_title})` : ''} of the plan ${n.plan} on branch ${n.branch}. Spec: ${n.spec}.`
     : `Make the change that ${n.spec && n.spec !== 'none' ? `the spec ${n.spec} describes` : `the checklist .claude/reviews/${n.branch}.md describes`} on branch ${n.branch}, with its tests, and commit it.`
   const bug = n.work_type === 'bug fix' ? '\nThis is a bug fix: load the skill exloom:fixing-bugs with the Skill tool and follow its steps 1 to 4: reproduce the bug, write the failing test first, and commit the test and the fix together. Put the root-cause line in the commit message.' : ''
-  const b = await work(`${what}${bug}${asked(n, 'The person also asked for this along with the work; do what belongs to this change:')}\nReturn task "${n.task}".`, { agentType: 'exloom:builder', schema: BUILT, label: n.task ? `task ${n.task}` : 'build', phase: 'Build' })
+  const b = await work(`${what}${bug}${asked(n, 'The person also asked for this along with the work; do what belongs to this change, except how the whole branch is tested, which the tester does:')}\nReturn task "${n.task}".`, { agentType: 'exloom:builder', schema: BUILT, label: n.task ? `task ${n.task}` : 'build', phase: 'Build' })
   if (!b || b.status !== 'done') {
     if (!n.task) return stop('person', n, `the build is blocked: ${b ? b.note : 'the builder did not finish'}`)
     skipped.push({ task: n.task, note: b ? b.note : 'the builder did not finish' })
