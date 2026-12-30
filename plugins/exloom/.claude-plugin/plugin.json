@@ -1,6 +1,6 @@
 {
   "name": "exloom",
-  "description": "Guided team development for Claude Code: brainstorm, spec, plan, build, review, prove and push, one step at a time from /exloom, with the push blocked until each step's evidence is committed.",
+  "description": "A development team of agents for Claude Code: say what you need, and a lead, a builder, a reviewer and a tester build it properly. A branch is pushed only once a person approved it, someone other than the author reviewed it, and the tests pass.",
   "version": "7.4.4",
   "icon": "assets/icon.svg",
   "author": {
@@ -24,110 +24,77 @@
     "handoff"
   ],
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/on-prompt.sh"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/on-agent-stop.sh"
+          }
+        ],
+        "matcher": "exloom:reviewer|exloom:security-reviewer|exloom:tester"
+      }
+    ],
     "PostToolUse": [
       {
-        "matcher": "AskUserQuestion",
         "hooks": [
           {
             "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/record-person-input.sh"
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/on-answer.sh"
           }
-        ]
-      },
-      {
-        "matcher": "Workflow",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/run-registry.sh"
-          }
-        ]
+        ],
+        "matcher": "AskUserQuestion"
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "StructuredOutput",
         "hooks": [
           {
             "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/run-step.sh",
-            "timeout": 14400
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/on-answer.sh"
           }
-        ]
+        ],
+        "matcher": "AskUserQuestion"
       },
       {
-        "matcher": "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob",
         "hooks": [
           {
             "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/place-job.sh"
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh"
           }
-        ]
+        ],
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit"
       },
       {
-        "matcher": "AskUserQuestion",
         "hooks": [
           {
             "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/record-person-input.sh"
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard-push.sh"
           }
-        ]
-      },
-      {
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/protect-verdicts.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|mcp__github__push_files|mcp__github__create_or_update_file|mcp__github__delete_file|mcp__github__create_pull_request|mcp__github__merge_pull_request|mcp__plugin_github_github__push_files|mcp__plugin_github_github__create_or_update_file|mcp__plugin_github_github__delete_file|mcp__plugin_github_github__create_pull_request|mcp__plugin_github_github__merge_pull_request",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/block-unverified-push.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard-reviewer-shell.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "SendMessage|Agent|Task",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/guard-run-message.sh"
-          }
-        ]
+        ],
+        "matcher": "Bash|mcp__github__push_files|mcp__github__create_or_update_file|mcp__github__delete_file|mcp__github__create_pull_request|mcp__github__merge_pull_request|mcp__plugin_github_github__push_files|mcp__plugin_github_github__create_or_update_file|mcp__plugin_github_github__delete_file|mcp__plugin_github_github__create_pull_request|mcp__plugin_github_github__merge_pull_request"
       }
     ],
     "SessionStart": [
       {
-        "matcher": "startup|clear|compact",
         "hooks": [
           {
             "type": "command",
             "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh"
           }
-        ]
+        ],
+        "matcher": "startup|clear|compact"
       }
     ]
-  },
-  "userConfig": {
-    "verbose": {
-      "type": "boolean",
-      "title": "Full gate messages",
-      "description": "Show the full explanation when the gate blocks, instead of one line and '/exloom' for the rest.",
-      "default": false
-    }
   }
 }

@@ -161,7 +161,6 @@ YAMLPY
           fail "template $tpl missing"
         fi
       done
-      [ -f "$PLUGIN_ROOT/skills/brainstorming/ui-mock.md" ] || fail "brainstorming/ui-mock.md missing"
       DOCS_SKILL="$PLUGIN_ROOT/skills/maintaining-reference-docs/SKILL.md"
       if [ -f "$DOCS_SKILL" ]; then
         words=$(wc -w < "$DOCS_SKILL")
@@ -171,17 +170,15 @@ YAMLPY
       else
         fail "skill maintaining-reference-docs missing"
       fi
-      # v5 wording and direct-run instructions: /exloom is the only entry point.
-      V5_RE='declared tier|Propose a tier|Merge as-is'
-      DIRECT_RE='(^|[^A-Za-z/`])([Rr]un|[Rr]e-run|[Ii]nvoke|[Uu]se|[Ff]ollow|[Ss]uggest|[Nn]ext( command)?s?:)[^.|]{0,40}/(review-init|smoke-test|review-complete)'
-      while IFS= read -r f; do
-        case "$f" in */skills/exloom/SKILL.md) re="$V5_RE" ;; *) re="$V5_RE|$DIRECT_RE" ;; esac
-        hits=$(grep -nE "$re" "$f" || true)
-        if [ -n "$hits" ]; then
-          fail "v5 wording in ${f#"$PLUGIN_ROOT/"}:"
-          echo "$hits" | sed 's/^/    /'
-        fi
-      done < <(find "$PLUGIN_ROOT" \( -name '*.md' -o -name '*.sh' \) -type f)
+      for a in builder reviewer security-reviewer tester; do
+        [ -f "$PLUGIN_ROOT/agents/$a.md" ] || fail "agent $a missing"
+      done
+      # Nothing may still point at a part the engine no longer has.
+      gone=$(grep -rnE 'exloom-setup|review-init|review-gate|review-complete|planning-for-handoff|executing-handoff|\.exloom\.yml|\.claude/reviews|EXLOOM_REVIEW_SKIP|l1-reviewer|adversarial-reviewer|exloom:run' "$PLUGIN_ROOT" --include='*.md' --include='*.sh' --include='*.json' | grep -v 'hooks/lib.sh:.*claude/reviews' || true)
+      if [ -n "$gone" ]; then
+        fail "a removed part is still named:"
+        echo "$gone" | sed 's/^/    /'
+      fi
       ;;
 
     exloom-qa)
@@ -274,22 +271,6 @@ for plugin in $PLUGINS; do
       echo "OK: $plugin README names $actual $kind"
     fi
   done
-
-  # Every step the router can return must be documented, or a developer who is
-  # stopped on one has nothing to read.
-  HIW="$PLUGIN_ROOT/HOW-IT-WORKS.md"
-  LIB="$PLUGIN_ROOT/hooks/lib.sh"
-  if [ -f "$HIW" ] && [ -f "$LIB" ]; then
-    undocumented=""
-    for st in $(sed -n '/^exloom_next_step() {/,/^}/p' "$LIB"                  | grep -oE 'echo [a-z-]+' | awk '{print $2}' | sort -u); do
-      grep -q -- "$st" "$HIW" || undocumented="$undocumented $st" || true
-    done
-    if [ -n "$undocumented" ]; then
-      fail "$plugin HOW-IT-WORKS.md documents no step:$undocumented"
-    else
-      echo "OK: $plugin documents every step it can stop on"
-    fi
-  fi
 done
 
 # --- summary ------------------------------------------------------------------

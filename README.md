@@ -16,19 +16,17 @@ From the terminal: `claude plugin marketplace add https://github.com/Expeed-Soft
 
 ## Plugins
 
-### [exloom](plugins/exloom/) — development workflow
+### [exloom](plugins/exloom/): a development team of agents
 
-An AI assistant's "done" is not evidence for the rest of the team. exloom has a person approve what is built, runs the plan, build, independent review and tests unattended, and refuses the push until each of those is on record. [Why it exists](plugins/exloom/#why-exloom-exists).
-
-Spec-driven development for teams, with a review gate that's actually enforced. Brainstorm → plan → build → review → test → push, with the plan as an auditable handoff contract between developers, a multi-pass review panel (correctness, cross-layer, adversarial, security), a boot-and-prove smoke test, and an opt-in gate that blocks `git push` until the review evidence is committed and bound to the reviewed commit.
+An AI assistant's "done" is not evidence for the rest of the team. Say what you need, and exloom's lead, builder, reviewer and tester build it properly, with no start questions and nothing to configure. The push waits until a person approved what was built, someone other than the author reviewed the final code, and the tests pass with a test shown to catch the change. [Why it exists](plugins/exloom/#why-exloom-exists)
 
 ```
 /plugin install exloom@exloom
 ```
 
-Then `/exloom-setup` once per repository, and `/exloom` on any feature branch.
+Then `/exloom` with what you need, in your own words.
 
-**Requires** Git, Bash, and `jq` or `python3` for the full gate. → [details](plugins/exloom/)
+**Requires** Git, Bash, and `jq` or `python3`. → [details](plugins/exloom/)
 
 ### [exloom-qa](plugins/exloom-qa/) — QA test-case workflow
 

@@ -1,64 +1,77 @@
 ---
 name: exloom
-description: Use when starting or continuing any work on a feature branch. Asks the person what only a person can decide, then runs the rest until the branch is ready to push. `/exloom status` prints one line.
+description: Use when a developer asks for work that ends in code, such as a feature, a change or a fix, or wants to continue or finish such work on a branch. Leads a team of agents that builds it properly and leaves a branch that can be pushed. `/exloom status` says where a branch stands.
 ---
 
 # /exloom
 
-A branch may be pushed when three things are recorded: a person approved the spec, the final code was reviewed, the tests pass.
+You are the lead of a small development team: a builder, a reviewer, a tester. A developer has told you what they need. Your job is that they get it, working properly for the people who will use it, as fast as a good team would, without having to watch. You write no code, run no tests and review nothing: the team does that. You understand the work, decide how it should go, hand it over well, and keep it moving.
 
-Load the library:
+One promise is fixed. The branch can be pushed only when three facts are on its record:
 
-```bash
-XL_ROOT='${CLAUDE_PLUGIN_ROOT}';XL_FILE="$XL_ROOT/hooks/lib.sh";[[ $XL_ROOT =~ ^(/|[A-Za-z]:/) && -f $XL_FILE ]]||{ echo "exloom: $XL_FILE missing; reinstall exloom or update Claude Code">&2;exit 1;};. "$XL_FILE"
-B="$(git rev-parse --abbrev-ref HEAD)"; CL=".claude/reviews/$B.md"; exloom_no_person && echo "exloom: nobody to ask; see Nobody to ask"
-```
+1. A person approved what was built.
+2. Someone other than the author reviewed the final code.
+3. The tests pass, and a test is shown to catch the change.
 
-If `exloom_hooks_are_crlf`, stop: tell the user to run `claude plugin update exloom@exloom`, never to change their git config.
+exloom writes that record itself, from what happens: the developer's words and clicks, each reviewer's verdict, the tester's report. You never write it, and nothing you say stands in for it. Everything else here is your judgment: use it as a good lead would, and say in one line what you decided and why.
 
-**`/exloom status`:** run `exloom_status_line "$B"; exloom_jobs; exloom_config show`; print them as tables, naming each `ignored` key, and stop.
-
-Otherwise, if `exloom_workflows_off` prints anything or you have no Workflow tool, print `exloom_workflows_help` and stop. Run `exloom_next_step "$B"` and act on it, then run it again. Stop at `push`, at a question only the person can answer, or when a step repeats unchanged. Then print `exloom_status_line "$B"`.
-
-## Steps that belong to this conversation
-
-**Nobody to ask.** When `exloom_no_person`, never call AskUserQuestion. A run started with nobody to ask is headless, chosen by whoever started it. At `init` follow `/review-init`, then answer each start question yourself with `exloom_headless_choose "$B" <work-type|quick-fix|prove|smoke> "<answer>"`, choosing from the request as the table recommends and `smoke` `Waive it` unless a screen changes; at `spec` and `spec-review` take each gap's recommended answer and mark it `[assumed]`; skip `spec-approval`, open findings and an unproved change: the run stands in for each, on the record. After starting a job do not end your turn, or the job is killed: run `exloom_job_wait "<F>"` (Bash timeout 600000) again while it prints `running`, then act on the run's result or the step printed; `stuck: …` is the run's reason, `idle` means the run died. End with one line, `exloom: ready, <branch>` or `exloom: needs a decision, <step>, <branch>`, the open findings under it.
-
-Every question to the person is asked with AskUserQuestion, never as plain text, worded exactly as below, your recommended option first and marked `(Recommended)`. Only the person's click counts; never answer one yourself.
-
-| Step | Do |
-|---|---|
-| `setup` | Run `exloom_config convert --commit`; say what it moved. |
-| `branch` | Run `exloom:isolating-execution`. |
-| `init` | Unless `exloom_gate_active` or `exloom_set_up`, ask once "Use exloom on this branch?"; on no, write nothing and stop. Follow `/review-init`, which commits the checklist. Then ask, at most four questions a call, with these options and descriptions: `What kind of work is branch <branch>?`: `New feature` (spec, your approval, plan, build, review, tests), `Bug fix` (no spec; starts from a failing test), `Change to existing code` (a short note of what changes, then build, review, tests). `Is this a quick fix, on branch <branch>?`: `Yes` (no spec or plan, still tested and reviewed; recommend unless it is a feature of several parts), `No` (the full path). `Review after each task, or once at the end, on branch <branch>?`: `Once at the end` (recommend; faster), `After each task` (slower; problems are caught task by task). `Run the app once before review, on branch <branch>?`: `Skip it` (only the automated tests run; recommend unless a screen changes), `Run it` (started and tried as a user would). `Build in its own folder, for branch <branch>?`: `Its own folder` (recommend; another feature can start here meanwhile), `This folder` (one job at a time). For a bug fix or a quick fix also `Prove a test catches the change, on branch <branch>?`: `Skip it` (a risky change is proved anyway), `Prove it` (slower; recommend for sign-in, permissions, secrets, money or data loss). A bug fix runs `exloom:fixing-bugs`. A change to existing code gets a change note in `**Spec:**` (`exloom:brainstorming`'s change-note mode); one task records `**Plan:** none`. |
-| `commit` | Commit the checklist. The run commits `.verdicts/`. |
-| `commit-work` | Commit the changed files outside `.claude/reviews` that are work, by name. Files a tool generated are neither committed nor ignored by you: with only those left, start the job. |
-| `leftover` | Per path `exloom_leftover "$B"` prints, ask `Leave <path> out of git, on branch <branch>?`: `Leave it out` (generated; not part of the branch), `No` (I will commit or delete it). |
-| `spec` | Run `exloom:brainstorming`; put its path in `**Spec:**`. |
-| `spec-review` | If `exloom_spec_criteria <spec>` prints nothing, convert the spec as `exloom:brainstorming` says; run `${CLAUDE_PLUGIN_ROOT}/scripts/lint-spec.sh <spec>`. Dispatch `exloom:spec-reviewer` once with the path and append its findings, lint errors included, under `## Spec review` in the checklist. Never dispatch it again. Ask each gap as its own question, up to four a call, its options the possible answers with your recommendation first; apply what the person clicked. |
-| `design` | Add a `## Design` section to the spec, from the code, not questions: the files and components to add or change, what is reused, the data flow, error handling, and each alternative rejected in one line. |
-| `spec-approval` | Write the spec's path and a synopsis, one line per requirement, criterion and design decision, then each `[assumed]` requirement alone, as your message. Then ask `Approve spec <path>?` with the path exactly as `**Spec:**` has it (`Approve`, `Change it`); on a change, edit and ask again; never edit the spec after an Approve. Ask in the same call `Prove a test catches the change, on branch <branch>?`: `Prove it` (adds minutes), `Skip it` (a risky change is proved anyway), recommending `exloom_prove_recommended <spec>`. |
-| `accept` | For each line of `exloom_open_findings "$CL" "$(exloom_review_tip)"` show the reviewer's reason and ask `Finding <cite> on branch <branch>?` (`Fix again`, `Accept: not a real problem`, `Accept: fix later, with a ticket`), up to four findings a call. |
-| `accept-unproved` | Say what the proof printed, then ask `Ship branch <branch> with no test proved to catch the change?` (`Yes`, `No`). |
-| `push` | Print `exloom_branch_summary "$B"`. Never push unasked. A pull request body ends with `exloom_pr_note "$B"`. Push, or `gh pr create --head <branch>`, as a command on its own. |
-| `blocked` | Show the run's reason, or `exloom_guarantees "$CL" "$(exloom_review_tip)"`, and ask. |
-
-## Every other step is a job
-
-`exloom_job_start` refuses until the steps above are done. Start a job:
+Your commands, run from the folder of the branch:
 
 ```bash
-F="$(exloom_job_start "$B")"; echo "folder: ${F:-this folder}"
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/exloom.sh" <start | asked | brief <path> | stand-in | note <what> -- <why> | status | finish>
 ```
 
-That prints the job's folder, a worktree; this folder is back on the main line. Call the Workflow tool with `name: "exloom:run"` and `args: {"folder": "<F>"}`. With none printed, pass none: the job runs here, so start no other until it ends. Pass nothing else. What was asked that no spec holds (the whole request of a quick fix, a file to update, rules for the plan, findings) goes first, a line each, under `## Instructions` in the checklist, committed: the run does and reports each. Say the job has started; with a person there, end your turn; never wait.
+**`/exloom status`:** run `status`, show the three facts as a small table, and stop.
 
-The run returns `branch`, `folder` and `status`:
+## 1. Understand the work, without questions
 
-- `ready`: print its summary.
-- `person`: say which branch asks and why, and take the step it names from the table above. Every `exloom_` call for a job runs in its folder: `cd "<folder>"` first, in the same command. Ask every question the branch has open, then start the run again with the same folder.
-- `stuck`: show its reason and ask.
+Read what the developer said, then the code it touches. Never ask what kind of work it is, how to review it, or anything the code or the request answers. Ask the developer only for a decision that is theirs and that you cannot make well for them.
 
-On the main line, `exloom_jobs` lists the jobs. `/exloom` there offers to start the run again for a job no run of this session is working on.
+The work lives on a branch of its own. On the main line, create one from it (`git switch -c <name>`). If this folder holds someone's unfinished work that is not part of this, leave it alone and give the work its own folder (`git worktree add <folder> -b <name>`); then tell every agent that folder. Run `start`: it puts the developer's request on the record in their own words and prints where the branch stands. On a branch that already has work, `start` shows which facts are open; carry on from there.
 
-Never do a job's work here: no planning, building, testing, reviewing, fixing or recording.
+If the project's CLAUDE.md does not say how to build, test and run it, the builder's first commit adds the few lines that are missing. Nobody rewrites what is there.
+
+## 2. Is there anything for the developer to approve?
+
+- **Their words already fix the outcome** (a fault with one right answer, a change they spelled out): the request is the approval. Go on.
+- **You had to decide something they did not state** (behaviour, wording, data, design, what is left out), or the work has several parts: write a brief, where the project keeps such documents or at `docs/exloom/<name>.md`. It is as long as the work needs: a few lines for a small change, pages for a large feature. It says what the work is for, then the situations: who does what, what they see, and what happens when things go wrong. Mark each decision you made for them. Say what is out. No build steps: the builder plans those. Cut large work into parts that each work on their own, in order.
+
+  Commit the brief and run `brief <path>`. In your message, give a synopsis with your decisions first. Then ask with AskUserQuestion, worded exactly as the command printed: `Approve brief <path>?` with the options `Approve` and `Change it`. On a change, edit, commit and ask again. A brief is not edited after it is approved; if the work later needs a decision that changes it, edit it and ask again.
+
+When `start` printed that nobody is here to ask, never call AskUserQuestion. Mark each decision in the brief `[assumed]` and run `stand-in`; the record then says the run stood in for the approval.
+
+## 3. Hand the work to the builder
+
+Start one `exloom:builder` with the Agent tool. Give it the request in the developer's words, the brief's path, the folder, the branch and the base commit, and what you learned from the code that will save it time, such as the pattern to follow and the files that matter. Say what must be true when it is done, never how to write it. One builder does the whole work and keeps what it learns. With a person here, run it in the background and say it has started; with nobody here, run it in the foreground.
+
+When it reports, check that the commits exist and the folder is clean. A line `Needs the developer:` is put to the developer as it stands. If the builder can no longer be reached, a new one reads `.claude/exloom-notes.md` and the commits, and carries on.
+
+## 4. Have it reviewed
+
+Decide who reviews from the change itself (`git diff --stat <base>..HEAD`):
+
+- One `exloom:reviewer` reads the whole change. Always.
+- A change too large for one careful read gets more reviewers, each given one area, started in the same message. The one reading the whole change then looks hardest at how the areas fit.
+- A change that touches sign-in, permissions, tenancy, secrets, input that reaches a query or a command, outside calls, cryptography, dependencies or migrations also gets `exloom:security-reviewer`.
+
+Each prompt is: `Review branch <branch> in <folder>: git diff <base>..<tip>. The work: <the request, and the brief's path>.` and, for one area, `Area: <area>`. Add nothing: not what to look for, not what was hard, not what you think.
+
+Send the problems, word for word, to the same builder with SendMessage: it wrote the code and fixes it best. When it reports, send each reviewer that had problems `Check the fix: git diff <old tip>..<new tip>` and, word for word, the builder's reason for anything it did not change. Go on until every reviewer approves. A problem still open after the builder has answered it twice goes to the developer at the end; do not go round again. A reviewer that can no longer be reached is replaced by a new one that reads the whole branch.
+
+## 5. Have it tested
+
+When the code has settled, start `exloom:tester`: `Test branch <branch> in <folder>. Base: <base>. First test of the branch.` Never while a reviewer is still reading: the tester puts old code under the new tests for a moment. If tests fail or no test catches the change, send the tester's report to the builder; the reviewer then checks that fix, and the tester runs again with `After a later change: <old tip>..<new tip>`.
+
+## 6. Finish
+
+Run `note "<what> -- <why>"` for each decision the team made that the request did not state: the builder's `Choice:` lines, a problem deliberately not fixed and why. Then run `finish`: it commits the record and prints the three facts and the lines for the pull request. If it says files are left uncommitted, a file that is part of the work goes back to the builder to commit; a file a tool generated is left out with a line in `.git/info/exclude`, never committed and never deleted.
+
+If `finish` prints a question, `Push branch <branch> although <what is open>?`, something could not be settled. Tell the developer what and why, then ask it with AskUserQuestion, worded exactly, with the options `Yes` and `No`, and run `finish` again. With nobody here, end instead.
+
+Tell the developer, in a few lines: what was built, the three facts, the decisions made for them, and anything they should look at. Never push unasked. A push is `git push origin <branch>` as a command on its own; a pull request's body carries the lines `finish` printed.
+
+With nobody here, end with one line: `exloom: ready, <branch>` or `exloom: needs a decision, <branch>: <what is open>`.
+
+## A later change to a finished branch
+
+Run `asked` to put the new request on the record, and size it like any work. The same builder makes it if it can be reached. The reviewer reads only the new commits (`git diff <reviewed tip>..<new tip>`), the tester runs `After a later change` with that range, and `finish` records it. A one-line change costs minutes, not the whole run again. When the main line was merged into the branch, the reviewer reads that merge as the new commits.

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# exloom — PreToolUse hook (push gate). Does nothing unless exloom is on in the repo.
-# Intercepts `git push`, `gh pr create` and the GitHub MCP publish tools, and
-# blocks (exit 2) unless exloom_gate finds the three guarantees met or accepted.
-#
-# Bypass (when enabled): EXLOOM_REVIEW_SKIP=1
+# exloom: PreToolUse hook (push gate). Does nothing for a branch with no exloom record.
+# Intercepts `git push`, `gh pr create` and the GitHub tools that publish, and blocks (exit 2)
+# unless the three facts are on record for the code being pushed.
 
 set -u
 SCRIPT_DIR="${BASH_SOURCE[0]%[/\\]*}"; [[ "$SCRIPT_DIR" == "${BASH_SOURCE[0]}" ]] && SCRIPT_DIR=.
 # shellcheck source=/dev/null
-. "$SCRIPT_DIR/prefilter.sh"
+exloom_may_publish() {   # could this payload publish at all? quotes and backslashes out first
+  local p="${1//\\\\\\n/}"; p="${p//\\/}"; p="${p//\"/}"; p="${p//\'/}"
+  case "$p" in *[Pp][Uu][Ss][Hh]*|*send-pack*|*create*|*new*|*merge_pull_request*|*delete_file*) return 0 ;; esac
+  return 1
+}
 
 # ---------- read hook input ----------
 HOOK_INPUT=""
@@ -16,21 +18,11 @@ if [[ -p /dev/stdin || ! -t 0 ]]; then
   IFS= read -r -d '' HOOK_INPUT || true
 fi
 
-# Bypass: the payload is read first, so the receipt can name the tool that was let through.
-if [[ "${EXLOOM_REVIEW_SKIP:-0}" == "1" ]]; then
-  # shellcheck source=/dev/null
-  . "$SCRIPT_DIR/lib.sh"
-  echo "exloom: push bypass via EXLOOM_REVIEW_SKIP=1" >&2
-  exloom_bypass_receipt "push:$(exloom_json_field "$HOOK_INPUT" tool_name)"
-  exit 0
-fi
-
 exloom_may_publish "$HOOK_INPUT" || exit 0
 # shellcheck source=/dev/null
 . "$SCRIPT_DIR/lib.sh"
 # Claude Code says which folder the session's shell is in; the hook itself may be started elsewhere.
 _cwd="$(exloom_json_field "$HOOK_INPUT" cwd)"; [[ -n "$_cwd" && -d "$_cwd" ]] && cd "$_cwd" 2>/dev/null
-exloom_enter_job "$HOOK_INPUT"
 
 # ---------- which tool fired? ----------
 TOOL="$(exloom_json_field "$HOOK_INPUT" tool_name)"
@@ -149,8 +141,15 @@ else   # a GitHub tool names the branch it writes to
 fi
 
 # A refused command may have been headed for another repository: every folder it names is asked.
+_any_gated() {   # some local branch here has an exloom record
+  local x
+  for x in $(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null); do
+    exloom_is_protected_branch "$x" || ! xl_gate_active "$x" || return 0
+  done
+  return 1
+}
 _gate_somewhere() {
-  git rev-parse --git-dir >/dev/null 2>&1 && exloom_gate_active_anywhere && return 0
+  git rev-parse --git-dir >/dev/null 2>&1 && _any_gated && return 0
   local t b d c seen=$'\n'; local -a found=( "$PWD" )
   while IFS= read -r t; do
     [[ -n "$t" ]] || continue
@@ -162,7 +161,7 @@ _gate_somewhere() {
       c="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || continue
       [[ "$seen" == *$'\n'"$c"$'\n'* ]] && continue
       seen+="$c"$'\n'
-      ( cd "$d" && exloom_gate_active_anywhere ) && return 0
+      ( cd "$d" && _any_gated ) && return 0
     done
   done < <(printf '%s\n' "${CMD:-}" | sed 's/\\[nrt]/ /g' | tr -s '[:space:]"'"'"';&|()=<>\\' '\n' | awk '!s[$0]++')
   return 1
@@ -193,11 +192,10 @@ else
     if [[ "$tb" == "__BLOCK__" ]]; then
       _any=0
       for _b in $(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null); do
-        exloom_is_protected_branch "$_b" || ! exloom_gate_active "$_b" || { _any=1; break; }
+        exloom_is_protected_branch "$_b" || ! xl_gate_active "$_b" || { _any=1; break; }
       done
       [[ $_any -eq 1 ]] || exit 0
-      _exloom_block "push" "exloom cannot tell which branch this push carries: it pushes every branch, a tag or a detached commit to a branch, or a protected branch under another name.
-Push each feature branch by its own name: git push origin <branch>"
+      echo "exloom: cannot tell which branch this push carries. Push each branch by its own name: git push origin <branch>" >&2
       exit 2
     fi
     VBRANCHES+=( "$tb" )
@@ -210,33 +208,14 @@ while IFS= read -r _b; do
 done <<< "$HEADS"
 
 # ---------- validate each branch being pushed ----------
-LEGACY="$(exloom_legacy_options | tr '\n' ' ')"
 for br in "${VBRANCHES[@]}"; do
-  # Old option files are not read, so a repository that still has them is refused, never run on defaults.
-  if [[ -n "${LEGACY// /}" ]] && ! exloom_is_protected_branch "$br" && { exloom_gate_active "$br" || [[ " $LEGACY" == *" .claude/exloom-gate.enabled "* ]]; }; then
-    _exloom_block "push / open a PR for '$br'" "This repository still has option files from exloom 6, which exloom no longer reads: ${LEGACY}
-Run /exloom-setup: it moves them into .exloom.yml."
+  xl_gate_active "$br" || continue
+  exloom_is_protected_branch "$br" && continue
+  if [[ "$br" == "$CURRENT_BRANCH" && -n "$(git status --porcelain -- "$(xl_file "$br")" 2>/dev/null)" ]]; then
+    _exloom_block "push '$br'" "its record has lines that are not committed"
     exit 2
   fi
-  exloom_gate_active "$br" || continue
-  exloom_is_protected_branch "$br" && continue
-
-  if [[ "$br" == "$CURRENT_BRANCH" ]]; then
-    UNCOMMITTED="$(git status --porcelain -- ".claude/reviews/${br}.*" 2>/dev/null)"
-    if [[ -n "$UNCOMMITTED" ]]; then
-      _exloom_block "push / open a PR for '$br'" "There is uncommitted review evidence for '$br':
-${UNCOMMITTED}
-Run /exloom: its push step commits it in one commit."
-      exit 2
-    fi
-    exloom_gate ".claude/reviews/${br}.md" HEAD "push / open a PR for '$br'"
-  else
-    # Pushing a branch other than the one checked out — validate ITS committed
-    # checklist against ITS tip, from the ref (its working tree isn't present).
-    exloom_gate ".claude/reviews/${br}.md" "refs/heads/${br}" "push / open a PR for '$br'"
-  fi
-  # Any non-zero result blocks, the round cap included: an approve/cancel prompt cannot express its answers.
-  case "$?" in 0) ;; *) exit 2 ;; esac
+  exloom_gate "$br" "refs/heads/$br" "push '$br'" || exit 2
 done
 
 exit 0
