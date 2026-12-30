@@ -70,7 +70,7 @@ case "${1:-status}" in
     [[ -f "$(xl_file "$b")" ]] || { echo "exloom: no work on record for branch $b" >&2; exit 1; }
     left="$(git status --porcelain -- ':(top)' ':(top,exclude).claude/exloom' 2>/dev/null)"
     [[ -z "$left" ]] || { printf 'exloom: uncommitted work is left; commit what belongs to the branch first:\n%s\n' "$left" >&2; exit 1; }
-    git add -- "$(xl_file "$b")" && { git diff --cached --quiet -- "$(xl_file "$b")" || git commit -q -m "exloom: the record of $b" -- "$(xl_file "$b")"; }
+    git add -f -- "$(xl_file "$b")" && { git diff --cached --quiet -- "$(xl_file "$b")" || git commit -q -m "exloom: the record of $b" -- "$(xl_file "$b")"; }
     show "$b" HEAD HEAD
     printf '\nFor the pull request:\n'
     xl_record "$b" HEAD | xl_rows decision what why | awk -F'\t' '{printf "- %s%s\n", $1, ($2!="" ? " (" $2 ")" : "")}'

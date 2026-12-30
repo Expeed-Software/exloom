@@ -209,11 +209,12 @@ xl_worktree_of() {   # <branch>: the folder that has it checked out
   git worktree list --porcelain 2>/dev/null | tr -d '\r' | awk -v b="refs/heads/$1" '/^worktree /{w=substr($0,10)} /^branch /{ if (substr($0,8)==b) {print w; exit} }'
 }
 
-xl_gate_active() {   # [branch]: the branch has an exloom record among its own commits
-  local br="${1:-}" base
+xl_gate_active() {   # [branch]: the branch has an exloom record, committed or still in its folder
+  local br="${1:-}" base w
   [[ -n "$br" ]] || br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
   [[ -n "$br" && "$br" != HEAD ]] || return 1
   git rev-parse -q --verify "refs/heads/$br" >/dev/null 2>&1 || return 1
+  w="$(xl_worktree_of "$br")"; [[ -n "$w" && -s "$w/$(xl_file "$br")" ]] && return 0
   base="$(xl_base "refs/heads/$br")"
   [[ -n "$(git log --format=%H ${base:+"$base.."}"refs/heads/$br" -- ":(top)$(xl_file "$br")" ":(top).claude/reviews/$br.md" 2>/dev/null | head -1)" ]]
 }
@@ -259,13 +260,15 @@ xl_facts() {
   while IFS=$'\t' read -r agent id from to scope verdict; do
     [[ -n "$to" ]] || continue
     n=$((n+1))
-    [[ "$scope" == all ]] || continue
+    [[ "$scope" == all && "$agent" == exloom:reviewer ]] || continue
     # A review that starts where the branch left the main line, or before it, reads the whole branch.
     if xl_same "$from" "$base" || git merge-base --is-ancestor "$from" "$base" 2>/dev/null; then cov="$to"; last="$verdict"; full=$n
     elif [[ -n "$cov" ]] && xl_same "$from" "$cov"; then cov="$to"; last="$verdict"; fi
   done < <(printf '%s\n' "$rec" | xl_rows review agent id from to scope verdict)
-  # A reviewer whose last word was CHANGES still stands, unless a later review of the whole branch replaced it.
-  pend="$(printf '%s\n' "$rec" | xl_rows review id verdict | awk -F'\t' -v full="$full" '{n++; v[$1]=$2; at[$1]=n} END{for (k in v) if (v[k]!="APPROVED" && at[k]>=full) c++; print c+0}')"
+  # A reviewer's CHANGES stands until a reviewer of its own kind approves later: for the reviewer, a later
+  # review of the whole branch; for any other kind, a later approval by that kind.
+  pend="$(printf '%s\n' "$rec" | xl_rows review agent id verdict | awk -F'\t' -v full="$full" '{n++; v[$2]=$3; at[$2]=n; ty[$2]=$1; if ($3=="APPROVED") ok[$1]=n}
+    END{for (k in v) if (v[k]!="APPROVED" && (ty[k]=="exloom:reviewer" ? at[k]>=full : ok[ty[k]]<at[k])) c++; print c+0}')"
   if [[ -n "$cov" ]]; then
     if ! xl_same "$cov" "$tip"; then XL_G2=$'open\tthe code changed after the review'
     elif [[ "$last" == APPROVED && "$pend" == 0 ]]; then XL_G2=$'met\tthe review approved this code'

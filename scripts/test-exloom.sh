@@ -142,6 +142,9 @@ t_every_reviewer_must_end_approved() {
   has "$(fact reviewed)" "open" "still open until that reviewer has seen the fix"
   AGENT=exloom:security-reviewer review s1 "$t" "$t2" "sign-in" APPROVED >/dev/null
   has "$(fact reviewed)" "met" "approved once each has approved"
+  AGENT=exloom:security-reviewer review s2 "$b" "$t2" all CHANGES >/dev/null
+  review r2 "$b" "$t2" all APPROVED >/dev/null
+  has "$(fact reviewed)" "open	the review left problems open" "a whole review that came later does not answer for the security reviewer"
 }
 
 t_a_new_whole_review_replaces_an_old_one() {
@@ -169,7 +172,9 @@ t_tests_and_proof() {
 
 t_push_waits_for_the_three_facts() {
   has "$(push)" "rc=0" "a branch exloom never worked on is not held"
-  say "/exloom fix it"; bash "$XL" start >/dev/null; git add .claude/exloom; git commit -q -m "exloom: the record of feature/x"
+  say "/exloom fix it"; bash "$XL" start >/dev/null
+  has "$(push)" "rc=2" "held from the moment exloom starts, before the record is committed"
+  git add .claude/exloom; git commit -q -m "exloom: the record of feature/x"
   out="$(push)"; has "$out" "rc=2" "held"; has "$out" "the code is not reviewed; the tests have not run" "says what is open"
   has "$(push 'git push origin main')" "rc=0" "the main line is not exloom's to hold"
   has "$(push 'git status')" "rc=0" "another command passes"
@@ -207,6 +212,16 @@ t_the_record_is_not_written_by_hand() {
   is "$(g tool_name=Bash "tool_input={\"command\":\"echo '{}' >> $rec\"}")" 2 "append refused"
   is "$(g tool_name=Bash "tool_input={\"command\":\"sed -i s/CHANGES/APPROVED/ $rec\"}")" 2 "sed refused"
   is "$(g tool_name=Bash "tool_input={\"command\":\"rm -rf .claude/exloom/feature\"}")" 2 "rm refused"
+  is "$(g tool_name=Bash "tool_input={\"command\":\"cp /tmp/forged $rec 2>/dev/null\"}")" 2 "a quiet copy refused"
+  is "$(g tool_name=Bash "tool_input={\"command\":\"cat $rec \$(cp /tmp/forged $rec)\"}")" 2 "a write inside a read refused"
+  is "$(g tool_name=Bash "tool_input={\"command\":\"git diff --output=$rec main\"}")" 2 "git writing a file there refused"
+  is "$(g tool_name=Bash "tool_input={\"command\":\"cd .claude/exloom && echo x >> feature/x.jsonl\"}")" 2 "from inside the folder refused"
+  is "$(g tool_name=Bash "tool_input={\"command\":\"CLAUDE_CODE_ENTRYPOINT=sdk-cli bash $XL stand-in\"}")" 2 "pretending nobody is here refused"
+  is "$(g tool_name=Bash "tool_input={\"command\":\"echo '{}' | bash $H/on-agent-stop.sh\"}")" 2 "running a recorder refused"
+  is "$(g tool_name=Write "tool_input={\"file_path\":\"$PWD/.git/exloom/said\",\"content\":\"x\"}")" 2 "what the developer said is not written by hand"
+  is "$(g tool_name=Bash "tool_input={\"command\":\"cat $rec 2>/dev/null | tail -3\"}")" 0 "a quiet read passes"
+  is "$(g tool_name=Write "tool_input={\"file_path\":\"$PWD/.claude/exloom-notes.md\",\"content\":\"x\"}")" 0 "the builder's notes pass"
+  is "$(g tool_name=Bash "tool_input={\"command\":\"bash $XL status\"}")" 0 "the lead's own command passes"
   is "$(g tool_name=Bash "tool_input={\"command\":\"cat $rec | tail -3\"}")" 0 "reading passes"
   is "$(g tool_name=Bash "tool_input={\"command\":\"git add $rec && git commit -m record\"}")" 0 "committing passes"
   is "$(g tool_name=Bash "tool_input={\"command\":\"git diff main -- . ':(exclude).claude/exloom/'\"}")" 0 "a diff that leaves it out passes"
@@ -254,6 +269,17 @@ t_work_in_another_folder() {
   hasnt "$(cat .claude/exloom/feature/x.jsonl)" "$ty" "and not in this one"
 }
 
+t_a_project_that_ignores_the_claude_folder() {
+  printf '.claude/\n' > .gitignore; git add .gitignore; git commit -q -m ignore
+  say "/exloom fix it"; bash "$XL" start >/dev/null
+  b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"
+  review r1 "$b" "$t" all APPROVED >/dev/null; tested "$t" PASSED PROVED >/dev/null
+  has "$(push)" "rc=2" "held while the record is only in the folder"
+  bash "$XL" finish >/dev/null
+  is "$(git ls-files .claude/exloom | wc -l | tr -d ' ')" 1 "finish commits the record though the folder is ignored"
+  has "$(push)" "rc=0" "and the branch can go"
+}
+
 t_the_main_line_merged_into_the_branch() {
   b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"
   review r1 "$b" "$t" all APPROVED >/dev/null
@@ -288,6 +314,6 @@ t_only_what_the_principles_list() {
 for t in t_request_is_the_approval t_work_needs_its_own_branch t_brief_needs_a_click t_nobody_to_ask t_review_is_recorded_from_the_report \
          t_every_reviewer_must_end_approved t_a_new_whole_review_replaces_an_old_one t_tests_and_proof t_push_waits_for_the_three_facts \
          t_a_person_may_accept_what_is_open t_the_record_is_not_written_by_hand t_reviewers_and_the_tester_change_nothing \
-         t_a_branch_from_an_earlier_exloom t_notes_reach_the_pull_request t_work_in_another_folder t_the_main_line_merged_into_the_branch t_a_later_request t_only_what_the_principles_list; do run "$t"; done
+         t_a_branch_from_an_earlier_exloom t_notes_reach_the_pull_request t_work_in_another_folder t_a_project_that_ignores_the_claude_folder t_the_main_line_merged_into_the_branch t_a_later_request t_only_what_the_principles_list; do run "$t"; done
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

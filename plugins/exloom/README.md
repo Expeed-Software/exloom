@@ -43,7 +43,7 @@ A branch exloom worked on can be pushed only when three facts are on its record:
 2. Someone other than the author reviewed the final code.
 3. The tests pass, and a test is shown to catch the change.
 
-The record is one file, `.claude/exloom/<branch>.jsonl`, committed with the branch. exloom's hooks write it from what happened: your own words and clicks, each reviewer's closing verdict, the tester's report. Nothing an agent says about its own work is recorded, and the file cannot be written by hand in a session. Until the three facts hold for the code being pushed, `git push` and `gh pr create` are refused with one line saying what is open.
+The record is one file, `.claude/exloom/<branch>.jsonl`, committed with the branch. exloom's hooks write it from what happened: your own words and clicks, each reviewer's closing verdict, the tester's report. Nothing an agent says about its own work is recorded, and a session that tries to write the file by hand is refused. Until the three facts hold for the code being pushed, `git push` and `gh pr create` are refused with one line saying what is open.
 
 If something cannot be settled, such as a problem the builder and reviewer still disagree on, you are asked once at the end: `Push branch <branch> although <what is open>?` Your yes is recorded with your name.
 
