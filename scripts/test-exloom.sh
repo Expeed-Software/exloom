@@ -188,6 +188,8 @@ t_push_waits_for_the_three_facts() {
   has "$(push)" "rc=2" "a commit after the review holds it again"
   has "$(push 'git push origin feature/x && echo done')" "rc=2" "a push with something after it is refused"
   has "$(push "bash -c 'git push origin feature/x'")" "rc=2" "a push inside quotes is refused"
+  has "$(push 'git \"push\" origin feature/x')" "rc=2" "a quoted word is still the command"
+  has "$(push 'git pu\\sh origin feature/x')" "rc=2" "nor is a broken-up word"
   has "$(push "npm test && git commit -q -m 'the push waits for the review'")" "rc=0" "a commit message that says push passes"
   has "$(push "grep -rn 'push' src | head -5")" "rc=0" "a search for the word passes"
 }

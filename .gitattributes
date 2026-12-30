@@ -1,3 +1,2 @@
 # Enforce LF line endings for the repo test scripts to prevent bash\r errors in WSL/Linux/Docker
 *.sh text eol=lf
-plugins/exloom/workflows/*.js text eol=lf

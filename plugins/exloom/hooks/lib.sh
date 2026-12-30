@@ -153,7 +153,7 @@ except Exception: pass' 2>/dev/null | tr -d '\r'
 
 xl_line() {   # key value ...: one JSON object on one line
   if command -v jq >/dev/null 2>&1; then
-    jq -cn '[range(0; $ARGS.positional|length; 2) as $i | {($ARGS.positional[$i]): $ARGS.positional[$i+1]}] | add' --args "$@" | tr -d '\r'
+    printf '%s\0' "$@" | jq -Rsc 'split("\u0000")[:-1] as $a | [range(0; $a|length; 2) as $i | {($a[$i]): $a[$i+1]}] | add' | tr -d '\r'
   else
     python3 -I -c 'import json,sys
 a=sys.argv[1:]; sys.stdout.write(json.dumps(dict(zip(a[::2],a[1::2])),ensure_ascii=False,separators=(",",":"))+"\n")' "$@"

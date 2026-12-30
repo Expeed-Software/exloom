@@ -91,6 +91,8 @@ _PLAIN='[A-Za-z0-9_./:@+=~^,-]+'
 _TAIL='([[:space:]]+2>&1)?([[:space:]]*\|[[:space:]]*(tail|head|cat)([[:space:]]+-[A-Za-z0-9]+|[[:space:]]+[0-9]+)*)?[[:space:]]*'
 if [[ -n "${CMD:-}" ]]; then
   _lit=$'\001'; _nl=$'\002'; _ok=1; _out=""; _lits=""
+  # A quoted single word is the word itself to the shell; longer quoted text becomes one mark.
+  _word() { if [[ "$_s" =~ ^${_PLAIN}$ ]]; then _out+="$_s"; else _out+="$_lit"; fi; }
   if [[ "$CMD" == "$HOOK_INPUT" || "$CMD" == *"$_lit"* || "$CMD" == *"$_nl"* ]]; then _ok=0
   else
     # Read as the shell reads it, left to right: literal text (a quoted string with nothing to expand,
@@ -101,7 +103,7 @@ if [[ -n "${CMD:-}" ]]; then
     while (( _ok && _i < _n )); do
       case "${_t:_i:1}" in
         "'") _r="${_t:_i+1}"; [[ "$_r" == *"'"* ]] || { _ok=0; break; }
-             _s="${_r%%"'"*}"; _lits+="$_s"$'\n'; _out+="$_lit"; _i=$(( _i + ${#_s} + 2 )) ;;
+             _s="${_r%%"'"*}"; _lits+="$_s"$'\n'; _word; _i=$(( _i + ${#_s} + 2 )) ;;
         '"') _r="${_t:_i}"
              if [[ "$_r" =~ $_hre ]]; then
                _dl="${BASH_REMATCH[1]}"; _rest="$_nl${_r#"${BASH_REMATCH[0]}"}"
@@ -111,12 +113,13 @@ if [[ -n "${CMD:-}" ]]; then
              else
                _r="${_r:1}"; [[ "$_r" == *'"'* ]] || { _ok=0; break; }
                _s="${_r%%'"'*}"; [[ "$_s" == *'$'* || "$_s" == *'`'* || "$_s" == *'\'* ]] && { _ok=0; break; }
-               _lits+="$_s"$'\n'; _out+="$_lit"; _i=$(( _i + ${#_s} + 2 ))
+               _lits+="$_s"$'\n'; _word; _i=$(( _i + ${#_s} + 2 ))
              fi ;;
         *)   _s="${_t:_i}"; _s="${_s%%[\'\"]*}"; _out+="$_s"; _i=$(( _i + ${#_s} )) ;;
       esac
     done
   fi
+  [[ "$_out" == *\\* || "$_out" == *IFS* ]] && _ok=0
   _BOOL='(--draft|-d|--fill|-f|--fill-first|--fill-verbose|--web|-w|--no-maintainer-edit|--dry-run|--editor|-e)'
   _VAL='(--title|-t|--body|-b|--base|-B|--repo|-R|--assignee|-a|--label|-l|--reviewer|-r|--milestone|-m|--project|-p|--template|-T|--body-file|-F)'
   _ITEM="(${_BOOL}|${_VAL}([[:space:]]+|=)(${_PLAIN}|${_lit})|(--head|-H)([[:space:]]+|=)${_PLAIN})"
