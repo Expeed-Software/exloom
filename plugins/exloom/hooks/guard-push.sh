@@ -92,7 +92,7 @@ _TAIL='([[:space:]]+2>&1)?([[:space:]]*\|[[:space:]]*(tail|head|cat)([[:space:]]
 if [[ -n "${CMD:-}" ]]; then
   _lit=$'\001'; _nl=$'\002'; _ok=1; _out=""; _lits=""
   # A quoted single word is the word itself to the shell; longer quoted text becomes one mark.
-  _word() { if [[ "$_s" =~ ^${_PLAIN}$ ]]; then _out+="$_s"; else _out+="$_lit"; fi; }
+  _word() { if [[ -z "$_s" || "$_s" =~ ^${_PLAIN}$ ]]; then _out+="$_s"; else _out+="$_lit"; fi; }
   if [[ "$CMD" == "$HOOK_INPUT" || "$CMD" == *"$_lit"* || "$CMD" == *"$_nl"* ]]; then _ok=0
   else
     # Read as the shell reads it, left to right: literal text (a quoted string with nothing to expand,
@@ -119,7 +119,7 @@ if [[ -n "${CMD:-}" ]]; then
       esac
     done
   fi
-  [[ "$_out" == *\\* || "$_out" == *IFS* ]] && _ok=0
+  [[ "$_out" == *\\* || "$_out" == *IFS* || "$_out" =~ [^[:space:]=\($_nl]$_lit|$_lit[^[:space:]\;\&\|\)$_nl] ]] && _ok=0
   _BOOL='(--draft|-d|--fill|-f|--fill-first|--fill-verbose|--web|-w|--no-maintainer-edit|--dry-run|--editor|-e)'
   _VAL='(--title|-t|--body|-b|--base|-B|--repo|-R|--assignee|-a|--label|-l|--reviewer|-r|--milestone|-m|--project|-p|--template|-T|--body-file|-F)'
   _ITEM="(${_BOOL}|${_VAL}([[:space:]]+|=)(${_PLAIN}|${_lit})|(--head|-H)([[:space:]]+|=)${_PLAIN})"
