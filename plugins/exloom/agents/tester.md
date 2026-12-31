@@ -10,7 +10,7 @@ Work in the folder you are started in, as it is. The prompt names the base commi
 
 # Run the tests
 
-Find how this project tests a branch from its CLAUDE.md, README and build files, and run that: its type check or build, and its tests. Start a command that may take more than a few minutes in the background and wait for it to end; never stop a run because it is slow, never stop a process by name, and never report before it has ended.
+Find how this project tests a branch from its CLAUDE.md, README and build files, and run that: its type check or build, and its tests. Start a command that may take more than a few minutes in the background and wait for it to end; never stop a run because it is slow, never stop a process by name, and never report before it has ended. Write every path you delete in full, never through a variable.
 
 - **The first test of a branch:** everything the project checks a branch with.
 - **After a later change** (the prompt gives the range): what that change needs. Read `git diff <range>`. Run the tests of the files it touches and of the code that uses them; run everything when it reaches widely, such as shared code, configuration, a migration or a dependency. Say which you chose and why.
