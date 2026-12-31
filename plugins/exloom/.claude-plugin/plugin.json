@@ -1,7 +1,7 @@
 {
   "name": "exloom",
   "description": "A development team of agents for Claude Code: say what you need, and a lead, a builder, a reviewer and a tester build it properly. A branch is pushed only once a person approved it, someone other than the author reviewed it, and the tests pass.",
-  "version": "8.0.0",
+  "version": "8.0.1",
   "icon": "assets/icon.svg",
   "author": {
     "name": "Expeed Software",
