@@ -7,14 +7,15 @@ exloom has two halves: a team that does the work, and a record that lets others 
 | Step | Who | What happens |
 |---|---|---|
 | Understand | Lead | Reads the request and the code it touches. Puts the work on its own branch. Asks nothing the code or the request answers. |
-| Approve | Developer | Only when the lead decided something the developer did not state: one brief, one question. Otherwise the request itself is the approval. |
-| Build | Builder | One builder for the whole work. Lists the situations, writes a test for each, makes it pass, checks its own diff, commits in pieces that each work. |
-| Review | Reviewer | Reads the whole change and the code around it. Reports problems as real situations with evidence. More reviewers for a large change, one per area; a security reviewer when the change calls for it. |
-| Fix | Builder | The same builder gets the problems word for word, shows each with a test, and fixes the cause. Each reviewer then reads only the fix. |
-| Test | Tester | Runs what the project checks a branch with, once the code has settled. Puts the old code under the new tests to show they fail without the change. |
+| Brief | Lead | The list of situations the work must handle, numbered: who does what, what they see, what happens when things go wrong. A spec the developer gave is the brief. Otherwise the lead writes one when it decided something the developer did not state, or the work has several parts. With neither, the request's outcomes are the list. |
+| Approve | Developer | Only for a brief the lead wrote: one question. A spec the developer already approved, or a request that states the outcome, is the approval. With nobody present, the run stands in and the record says so. |
+| Build | Builder | One builder for the whole work, so what it learns stays with it. Work larger than an hour or two goes to it in slices; each slice names the situations it builds, works on its own, and is committed before the next. Every situation is in a slice. For each situation it writes the test that shows it, named with the situation's number, sees it fail, then makes it pass. It builds the situations and nothing else, and never rewrites working code. |
+| Review | Reviewer | Reads the whole change and the code around it, for what goes wrong for the people who use it. Reports each problem as a real situation with evidence. A change too large for one careful read gets more reviewers, one per area; a security reviewer when the change touches sign-in, permissions, tenancy, secrets, queries, outside calls, dependencies or migrations. |
+| Fix | Builder | The same builder gets the problems word for word, shows each with a test, and fixes the cause. Each reviewer then reads only the fix. A problem still open after two answers goes to the developer at the end. |
+| Test | Tester | Wrote none of the code. Runs what the project checks a branch with, once the code has settled. Checks every situation of the brief, in every case it names, against a test that sets it up and passes; one without is reported `MISSING` and the tests fail. Puts the old code under the new tests to show they fail without the change. |
 | Finish | Lead | Records the team's decisions, commits the record, and tells the developer what was built. |
 
-The lead decides the rest by judgment and says why in a line: whether a brief is needed, who reviews, how much a later change needs.
+A situation that is missing goes back to the builder like any problem, so a branch cannot be ready with part of the brief left out. The lead decides the rest by judgment and says why in a line.
 
 ## The record
 
@@ -51,4 +52,5 @@ Two commits that differ only in the record are the same code, so committing the 
 
 - The hooks run in the developer's session. They prevent accidents, not a determined person.
 - A reviewer's verdict is recorded from its own closing lines. The lead is told to send it nothing but the range and the request, and nothing checks that.
+- Whether a test really shows a situation is the tester's reading of it, not a proof.
 - A run with nobody present waits for the builder's fixes only as long as Claude Code's own limit for background agents allows.
