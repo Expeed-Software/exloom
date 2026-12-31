@@ -1,6 +1,6 @@
 ---
 name: maintaining-reference-docs
-description: Used by /exloom-setup and starting-a-project to write a repository's database, API and data-model docs from its code. Not used during a branch; there the builder updates any doc its change makes untrue. Not for READMEs, specs, plans or changelogs.
+description: Use when asked to write a project's database, API or data-model docs from its code. The builder reads it for where a doc goes. Not for READMEs, specs, plans or changelogs.
 ---
 
 # Maintaining Reference Docs
@@ -18,8 +18,6 @@ Reference docs describe the system as it is. This skill says how to write them f
 
 A repository that already keeps its docs elsewhere keeps them there; write into its folders, matching their headings.
 
-A commit that touches only Markdown files under `docs/` keeps an earlier review approval. Any other file there, a diagram included, needs review.
-
 ## Writing derived docs
 
 Read the source of truth; never write from memory or from the plan. No generator scripts.
@@ -36,6 +34,6 @@ Hand-written. Update only the paragraph or component list a change touches — a
 
 If an existing doc is badly wrong outside your change, tell the user and leave it; fixing it is its own change.
 
-## /exloom-setup on an existing codebase
+## On an existing codebase
 
-When the repository has the code for a derivable doc and none of the docs, setup asks once whether to create them. On yes, write the database, API and data-model docs from the code on the current branch, as their own commit. On no, create nothing and do not ask again. Setup never creates architecture docs.
+When asked for a project's docs, write the database, API and data-model docs from the code, as their own commit, and check every line against the code it describes: a wrong doc is worse than none. Never generate architecture docs.

@@ -1,10 +1,5 @@
 # Product: {Name}
 
-<!--
-What this product is, who it is for, and within what limits. No technical content: that is
-docs/architecture/overview.md. No feature list: each feature gets its own spec.
-Update this file only when the product's direction changes.
--->
 
 ## Vision
 

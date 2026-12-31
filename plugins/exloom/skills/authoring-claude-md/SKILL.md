@@ -14,8 +14,7 @@ Document what the code does, never what it should do. **Existing code wins**: if
 3. **Sample three to five source files from different layers** and record naming, indentation, error handling, import order and test naming. If they are inconsistent, say so and let the user decide.
 4. **Pick a template** (below) and fill it with what you observed: JUnit 4 in the code means JUnit 4 in the doc. Read a build or run command before running it; if it mutates state or reaches external systems, document it from config without executing.
 5. **Add the Baselines section**, and put each baseline the repo conflicts with under Overrides with its reason:
-   - Planning: `exloom:planning-for-handoff` for non-trivial changes.
-   - Review: `/exloom` before opening a PR.
+   - Work that ends in code goes through `/exloom`.
    - New code follows the org's naming standards; existing code is not refactored to match.
    - 80% line coverage for new code, not retroactive.
    - Secrets in environment variables only.

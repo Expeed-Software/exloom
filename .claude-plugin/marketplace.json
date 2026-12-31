@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "exloom",
-  "description": "exloom \u2014 guided team development for Claude Code, from idea to a reviewed, tested push.",
+  "description": "exloom: a development team of agents for Claude Code, and the record that lets a team trust what it built.",
   "owner": {
     "name": "Expeed Software",
     "email": "support@expeed.com"
@@ -9,10 +9,10 @@
   "plugins": [
     {
       "name": "exloom",
-      "description": "Guided team development for Claude Code \u2014 brainstorm, spec, plan, build, review, prove and push, one step at a time from /exloom. Each step leaves evidence in the repo, and the push is blocked until it is there.",
+      "description": "A development team of agents for Claude Code: say what you need, and a lead, a builder, a reviewer and a tester build it properly. A branch is pushed only once a person approved it, someone other than the author reviewed it, and the tests pass.",
       "source": "./plugins/exloom",
       "category": "development-workflow",
-      "version": "7.4.4"
+      "version": "8.0.0"
     },
     {
       "name": "exloom-qa",

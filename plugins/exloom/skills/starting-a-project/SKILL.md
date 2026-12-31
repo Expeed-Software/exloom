@@ -22,7 +22,7 @@ Ask one question at a time, most important first, offering two to four options w
 - the limits every feature must respect: devices and browsers, accessibility, privacy and compliance, scale, languages;
 - the domain terms, so later specs name things the same way.
 
-Keep this non-technical: a framework or database is settled in the next step. Do not ask for a feature list. If the idea itself is unclear, run `exloom:brainstorming` first.
+Keep this non-technical: a framework or database is settled in the next step. Do not ask for a feature list. If the idea itself is unclear, talk it through first.
 
 Write `docs/product.md` from [product-template.md](product-template.md). Fill in every section; write "None" where there is nothing.
 
@@ -38,7 +38,7 @@ If the folder is not a git repository, run `git init` and say so. Then create th
 
 - Use the framework's official generator with non-interactive flags, into the repository root, without losing existing files.
 - Remove demo content that could be mistaken for a feature. Keep one page, endpoint or command that shows the app runs.
-- Add one trivial test that passes, the lint and format configuration, a `.gitignore` for the stack that does not ignore `.claude/reviews/` or `.claude/exloom-*`, and a `.gitattributes` with `* text=auto eol=lf`. Make the formatter and the linter skip `.claude/`, so exloom's review files never fail a check.
+- Add one trivial test that passes, the lint and format configuration, a `.gitignore` for the stack that does not ignore `.claude/exloom/`, and a `.gitattributes` with `* text=auto eol=lf`. Make the formatter and the linter skip `.claude/`, so exloom's review files never fail a check.
 - Tests that need a browser run in the test runner's own bundled browser (Playwright's Chromium, for example), headless, never in the browser installed on the developer's machine: that one differs per machine and opens on their screen.
 - Install the dependencies.
 
@@ -50,7 +50,6 @@ If the product has a user interface, run `exloom:defining-a-design-system` now a
 
 Run each command in the README's table yourself and record its exit code; stop any process you start. If one fails, fix the skeleton and run them all again, at most three times. After the third failure, stop, show the results, and ask whether to retry with the user's guidance, change a stack choice, or stop.
 
-When every command passes, load the library as `/exloom-setup` does and run `exloom_config init`, so the repository is set up for the first feature.
 
 ## 6. Hand over
 

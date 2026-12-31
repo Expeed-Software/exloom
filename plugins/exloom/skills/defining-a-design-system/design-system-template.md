@@ -1,10 +1,5 @@
 # Design system: {Name}
 
-<!--
-What the product looks and feels like, and which building blocks its screens use.
-Token and component names here are the names in the code. A feature that adds a shared
-component or pattern adds it to this file.
--->
 
 ## Principles
 

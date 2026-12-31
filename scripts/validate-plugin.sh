@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# validate-plugin.sh — structural validation of the plugins in this repo
-# Usage: bash scripts/validate-plugin.sh [plugin-name]
-#   No argument validates every plugin listed in .claude-plugin/marketplace.json.
-# Exits 0 if valid, 1 if any issues found.
 
 set -e
 
@@ -13,7 +9,6 @@ fail() {
   ERRORS=$((ERRORS + 1))
 }
 
-# --- marketplace.json ---------------------------------------------------------
 
 MARKETPLACE=".claude-plugin/marketplace.json"
 if [ ! -f "$MARKETPLACE" ]; then
@@ -24,7 +19,6 @@ else
   echo "OK: marketplace.json is valid JSON"
 fi
 
-# --- which plugins to validate ------------------------------------------------
 
 if [ -n "${1:-}" ]; then
   PLUGINS="$1"
@@ -40,7 +34,6 @@ if [ -z "$PLUGINS" ]; then
   fail "no plugins to validate"
 fi
 
-# --- per-plugin validation ----------------------------------------------------
 
 for plugin in $PLUGINS; do
   PLUGIN_ROOT="plugins/$plugin"
@@ -52,7 +45,6 @@ for plugin in $PLUGINS; do
     continue
   fi
 
-  # 1. plugin.json exists, is valid JSON, and its name matches the directory
   MANIFEST="$PLUGIN_ROOT/.claude-plugin/plugin.json"
   if [ ! -f "$MANIFEST" ]; then
     fail "plugin.json not found in $PLUGIN_ROOT"
@@ -74,12 +66,10 @@ for plugin in $PLUGINS; do
     fi
   fi
 
-  # 2. Every SKILL.md has valid frontmatter with name + description matching its folder
   if [ -d "$PLUGIN_ROOT/skills" ]; then
     for skill_dir in "$PLUGIN_ROOT"/skills/*/; do
       [ -d "$skill_dir" ] || continue
       skill_name=$(basename "$skill_dir")
-      # references/ holds shared reference files, not a skill
       if [ "$skill_name" = "references" ]; then
         continue
       fi
@@ -111,7 +101,6 @@ for plugin in $PLUGINS; do
     done
   fi
 
-  # 2b. Commands and agents need frontmatter with a name and a description too.
   for f in "$PLUGIN_ROOT"/commands/*.md "$PLUGIN_ROOT"/agents/*.md; do
     [ -f "$f" ] || continue
     if ! head -1 "$f" | grep -q '^---' \
@@ -121,7 +110,6 @@ for plugin in $PLUGINS; do
     fi
   done
 
-  # 2c. Claude Code drops a component whose frontmatter is not valid YAML, without an error.
   yaml_errors=$(python - "$PLUGIN_ROOT" <<'YAMLPY'
 import glob, os, sys
 try:
@@ -149,7 +137,6 @@ YAMLPY
     while IFS= read -r line; do fail "$line"; done <<< "$yaml_errors"
   fi
 
-  # 3. Plugin-specific checks
   case "$plugin" in
     exloom)
       TEMPLATES_DIR="$PLUGIN_ROOT/assets/claude-md-templates"
@@ -161,7 +148,6 @@ YAMLPY
           fail "template $tpl missing"
         fi
       done
-      [ -f "$PLUGIN_ROOT/skills/brainstorming/ui-mock.md" ] || fail "brainstorming/ui-mock.md missing"
       DOCS_SKILL="$PLUGIN_ROOT/skills/maintaining-reference-docs/SKILL.md"
       if [ -f "$DOCS_SKILL" ]; then
         words=$(wc -w < "$DOCS_SKILL")
@@ -171,23 +157,22 @@ YAMLPY
       else
         fail "skill maintaining-reference-docs missing"
       fi
-      # v5 wording and direct-run instructions: /exloom is the only entry point.
-      V5_RE='declared tier|Propose a tier|Merge as-is'
-      DIRECT_RE='(^|[^A-Za-z/`])([Rr]un|[Rr]e-run|[Ii]nvoke|[Uu]se|[Ff]ollow|[Ss]uggest|[Nn]ext( command)?s?:)[^.|]{0,40}/(review-init|smoke-test|review-complete)'
-      while IFS= read -r f; do
-        case "$f" in */skills/exloom/SKILL.md) re="$V5_RE" ;; *) re="$V5_RE|$DIRECT_RE" ;; esac
-        hits=$(grep -nE "$re" "$f" || true)
-        if [ -n "$hits" ]; then
-          fail "v5 wording in ${f#"$PLUGIN_ROOT/"}:"
-          echo "$hits" | sed 's/^/    /'
-        fi
-      done < <(find "$PLUGIN_ROOT" \( -name '*.md' -o -name '*.sh' \) -type f)
+      for a in builder reviewer security-reviewer tester; do
+        [ -f "$PLUGIN_ROOT/agents/$a.md" ] || fail "agent $a missing"
+      done
+      gone=$(grep -rnE 'exloom-setup|review-init|review-gate|review-complete|planning-for-handoff|executing-handoff|\.exloom\.yml|\.claude/reviews|EXLOOM_REVIEW_SKIP|l1-reviewer|adversarial-reviewer|exloom:run' "$PLUGIN_ROOT" --include='*.md' --include='*.sh' --include='*.json' | grep -v 'hooks/lib.sh:.*claude/reviews' || true)
+      if [ -n "$gone" ]; then
+        fail "a removed part is still named:"
+        echo "$gone" | sed 's/^/    /'
+      fi
+      notes=$({ grep -rn '<!--' "$PLUGIN_ROOT" --include='*.md'; grep -rnE '^\s*#|\s{2,}#\s' "$PLUGIN_ROOT" --include='*.sh' | grep -vE '\.sh:1:#!'; } || true)
+      if [ -n "$notes" ]; then
+        fail "exloom has no comments:"
+        echo "$notes" | sed 's/^/    /'
+      fi
       ;;
 
     exloom-qa)
-      # Authoring budgets. A skill is loaded into context every session, so
-      # verbosity costs something on every run — enforced here rather than left
-      # as advice, because a budget nothing checks is a preference.
       SKILL_MAX=150
       REF_MAX=200
       if [ -d "$PLUGIN_ROOT/skills" ]; then
@@ -210,11 +195,6 @@ YAMLPY
       ;;
   esac
 
-  # --- relative markdown links must resolve, in every plugin -------------------
-  # A skill pointing at a missing reference fails silently at runtime, which is
-  # the worst way to fail: the session simply does not get the content and has no
-  # way to know it was meant to. Matches both `../refs/x.md` and a sibling
-  # `x.md`, which is the form a split skill uses.
   broken=0
   while IFS= read -r md; do
     while IFS= read -r rel; do
@@ -232,10 +212,6 @@ YAMLPY
   fi
 done
 
-# --- unpinned launchers -------------------------------------------------------
-# npx and uvx fetch and run whatever the registry serves, which is a package the
-# project never installed; @latest pins nothing. The directory portal rejects
-# them, and they have been removed from this plugin twice.
 
 for plugin in $PLUGINS; do
   PLUGIN_ROOT="plugins/$plugin"
@@ -250,9 +226,6 @@ for plugin in $PLUGINS; do
   fi
 done
 
-# --- the docs describe what ships ---------------------------------------------
-# The inventory was wrong for a whole release — still "10 skills" after an
-# eleventh shipped. Counting is cheap; noticing afterwards is not.
 
 for plugin in $PLUGINS; do
   PLUGIN_ROOT="plugins/$plugin"
@@ -274,25 +247,8 @@ for plugin in $PLUGINS; do
       echo "OK: $plugin README names $actual $kind"
     fi
   done
-
-  # Every step the router can return must be documented, or a developer who is
-  # stopped on one has nothing to read.
-  HIW="$PLUGIN_ROOT/HOW-IT-WORKS.md"
-  LIB="$PLUGIN_ROOT/hooks/lib.sh"
-  if [ -f "$HIW" ] && [ -f "$LIB" ]; then
-    undocumented=""
-    for st in $(sed -n '/^exloom_next_step() {/,/^}/p' "$LIB"                  | grep -oE 'echo [a-z-]+' | awk '{print $2}' | sort -u); do
-      grep -q -- "$st" "$HIW" || undocumented="$undocumented $st" || true
-    done
-    if [ -n "$undocumented" ]; then
-      fail "$plugin HOW-IT-WORKS.md documents no step:$undocumented"
-    else
-      echo "OK: $plugin documents every step it can stop on"
-    fi
-  fi
 done
 
-# --- summary ------------------------------------------------------------------
 
 echo ""
 echo "== Validation complete =="
