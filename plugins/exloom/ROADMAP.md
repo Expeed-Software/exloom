@@ -8,7 +8,7 @@ Teams are moving from one developer driving one agent to a developer handing wor
 
 ## 8.0: the team on the developer's machine
 
-A lead, one builder that keeps its context, a reviewer that reports real situations, and a tester. No start questions and nothing to configure. A push needs three facts on record: a person approved what was built, someone other than the author reviewed the final code, the tests pass with a test shown to catch the change.
+A lead that asks only the decisions a request leaves open and shows the spec for one approval; one builder that keeps its context and keeps the docs true; reviewers that report real situations; and a tester that checks every requirement. Nothing to configure. A push needs three facts on record: a person approved what was built, someone other than the author reviewed the final code, the tests pass with a test shown to catch the change.
 
 ## Next on the machine
 

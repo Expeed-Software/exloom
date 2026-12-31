@@ -1,6 +1,6 @@
 ---
 name: maintaining-reference-docs
-description: Used by starting-a-project, or when asked, to write a repository's database, API and data-model docs from its code. Not used during a branch; there the builder updates any doc its change makes untrue. Not for READMEs, specs, plans or changelogs.
+description: Used by the builder on a project with no database, API or data-model docs, and when asked, to write them from the code. Not for READMEs, specs, plans or changelogs.
 ---
 
 # Maintaining Reference Docs
@@ -17,8 +17,6 @@ Reference docs describe the system as it is. This skill says how to write them f
 | Architecture | `docs/architecture/` | people, never derived |
 
 A repository that already keeps its docs elsewhere keeps them there; write into its folders, matching their headings.
-
-A commit that touches only Markdown files under `docs/` keeps an earlier review approval. Any other file there, a diagram included, needs review.
 
 ## Writing derived docs
 

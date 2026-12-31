@@ -309,11 +309,11 @@ t_only_what_the_principles_list() {
   P="$PLUG/PRINCIPLES.md"
   block() { awk -v h="### $1" '$0==h {on=1; next} on && /^```/ {n++; if (n==2) exit; next} on && n==1' "$P"; }
   is "$(block Settings)" "" "exloom has no settings"
-  is "$(block Questions | sed -E 's/<[^>]*>/%s/g' | sort)" "$(grep -o "ask\\\\t[^'\"]*" "$XL" | sed 's/^ask\\t//; s/\\n$//' | sort -u)" "every question exloom asks is listed, and no other"
+  is "$(block Questions | grep -v '^<' | sed -E 's/<[^>]*>/%s/g' | sort)" "$(grep -o "ask\\\\t[^'\"]*" "$XL" | sed 's/^ask\\t//; s/\\n$//' | sort -u)" "every question exloom asks is listed, and no other"
   is "$(block 'Ways a fact is met' | sort)" "$(grep -o "\\(met\\|accepted\\)\\\\t[^'\"]*" "$H/lib.sh" | sed 's/\\t/\t/' | sort)" "every way a fact is met is listed, and no other"
   code="$(cat "$H"/*.sh "$XL" | wc -l | tr -d ' ')"; words="$(cat "$PLUG/skills/exloom/SKILL.md" "$PLUG"/agents/*.md "$PLUG"/shared/*.md | wc -w | tr -d ' ')"
-  [[ "$code" -le 830 ]] && ok || bad "the hooks and the lead's script are $code lines; the ceiling is 830"
-  [[ "$words" -le 4600 ]] && ok || bad "the team's instructions are $words words; the ceiling is 4600"
+  [[ "$code" -le 830 ]] && ok || bad "the hooks and the lead's script are $code lines; the ceiling is 830. Ask the repository owner to raise it; never cut code to fit"
+  [[ "$words" -le 5250 ]] && ok || bad "the team's instructions are $words words; the ceiling is 5250. Ask the repository owner to raise it; never cut an instruction to fit"
 }
 
 for t in t_request_is_the_approval t_work_needs_its_own_branch t_brief_needs_a_click t_nobody_to_ask t_review_is_recorded_from_the_report \

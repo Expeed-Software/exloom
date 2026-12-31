@@ -14,11 +14,11 @@ exloom gives a developer a small team that works the way good developers do, and
 
 | Who | What they do |
 |---|---|
-| **You, the developer** | Say what you need, in your own words. Approve a brief when the lead had to decide something for you. That is all. |
+| **You, the developer** | Say what you need, in your own words. Answer the few decisions it cannot make from your words or the code, and approve the spec written from your answers. That is all. |
 | **Lead** (`/exloom`) | Reads your request and the code, decides how the work should go, hands it to the team, and reports back. Writes no code. |
-| **Builder** | Builds the work, test first, one situation at a time, and keeps what it learns from start to finish. Fixes what the reviewer finds, since it wrote the code. |
+| **Builder** | Builds the work, test first, one requirement at a time, and keeps what it learns from start to finish. Before each commit it checks everything that reads or depends on what it changed, and it keeps the project's docs true. Fixes what the reviewer finds, since it wrote the code. |
 | **Reviewer** | Did not write the code. Reports what will go wrong for real users: who does what, in which state, and what goes wrong, with evidence. A security reviewer joins when the change calls for one. |
-| **Tester** | Wrote none of the code. Runs the project's tests on the final code and shows that the new tests fail without the change. |
+| **Tester** | Wrote none of the code. Runs the project's tests on the final code, checks that every requirement of the spec has a test that passes, and shows that the new tests fail without the change. |
 
 ## Using it
 
@@ -26,14 +26,21 @@ exloom gives a developer a small team that works the way good developers do, and
 /exloom the total is wrong when a discount applies to a bundle
 ```
 
-or describe a feature, a change or a fix in any words. There are no start questions and nothing to configure.
+or describe a feature, a change or a fix in any words. There is nothing to configure.
 
-- If your words already settle the outcome, the team starts at once.
-- If the lead had to decide something you did not say, it writes a short brief with those decisions first and asks you once: `Approve brief <path>?`
-- Then it works alone. You hear back when the branch is ready, with what was built, the decisions made for you, and anything you should look at.
-- A later change to the same branch costs what that change needs: the reviewer reads only the new commits and the tester runs what they touch.
+1. **If your words already settle the outcome** (a fault with one right answer, a change you spelled out), the team starts at once.
+2. **Otherwise it asks first**, only what your words and the code leave open: each decision as a question with options and its recommendation, a few at a time. It never asks what the code already answers.
+3. **It writes the spec from your answers**, in your project's spec format if it has one, else in `docs/exloom/`: what it is for and what is out, numbered requirements with Given / When / Then acceptance criteria, and a short design. You see its path and a summary, and approve it once: `Approve brief <path>?`. Nothing is built before that.
+4. **Then the team works alone.** Large work is built in slices of about half an hour, each committed. A team of reviewers, split by area for a large change, plus a security reviewer when the change touches sign-in, permissions, secrets or data, reads the result. The tester checks every requirement.
+5. **You hear back when the branch is ready**, with what was built, the decisions made for you, and anything you should look at.
+
+A later change to the same branch costs what that change needs: the reviewer reads only the new commits and the tester runs what they touch.
 
 `/exloom status` shows where a branch stands.
+
+## Docs
+
+If your project has database, API, data-model or architecture docs, every branch keeps them true: a new table, endpoint, field or service goes into the doc that describes it, in the same commit, and the reviewer treats a doc left wrong as a problem. If the project has none, the first run writes the database, API and data-model docs from the code as the branch's first commit, and says so. Architecture docs are only ever written by people.
 
 ## The promise
 
@@ -73,11 +80,11 @@ claude plugin update exloom@exloom
 
 - Nothing to set up or convert. The settings file and the review files of exloom 7 are no longer read; delete them when you like.
 - A branch started on exloom 7 is still held at the push. Run `/exloom` on it: the team reviews and tests what is there and writes the new record.
-- The start questions, the checklist, the plan file, the ledger and the bypass variable are gone.
+- exloom 7's fixed start questions (what kind of work, quick fix or not, where to build), the checklist, the plan file, the ledger and the bypass variable are gone. The only questions now are the decisions your request leaves open.
 
 ## Runs with nobody present
 
-`claude -p "/exloom <request>"` runs the same team with nobody to ask. The lead marks the decisions it made `[assumed]` in the brief, and the record says the run stood in for the approval. It ends with `exloom: ready, <branch>` or `exloom: needs a decision, <branch>: <what is open>`. Set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` so the run waits for the builder's fixes however long they take.
+`claude -p "/exloom <request>"` runs the same team with nobody to ask. It asks nothing: the lead decides, marks each decision `[assumed]` in the spec, and the record says the run stood in for the approval. It ends with `exloom: ready, <branch>` or `exloom: needs a decision, <branch>: <what is open>`. Set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` so the run waits for the builder's fixes however long they take.
 
 ## What ships
 

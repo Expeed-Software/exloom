@@ -18,7 +18,7 @@ From the terminal: `claude plugin marketplace add https://github.com/Expeed-Soft
 
 ### [exloom](plugins/exloom/): a development team of agents
 
-An AI assistant's "done" is not evidence for the rest of the team. Say what you need, and exloom's lead, builder, reviewer and tester build it properly, with no start questions and nothing to configure. The push waits until a person approved what was built, someone other than the author reviewed the final code, and the tests pass with a test shown to catch the change. [Why it exists](plugins/exloom/#why-exloom-exists)
+An AI assistant's "done" is not evidence for the rest of the team. Say what you need. exloom's lead asks only the decisions your words and the code leave open, shows you the spec for one approval, and its builder, reviewers and tester build it properly. Nothing to configure. The push waits until a person approved what was built, someone other than the author reviewed the final code, and the tests pass with a test shown to catch the change. [Why it exists](plugins/exloom/#why-exloom-exists)
 
 ```
 /plugin install exloom@exloom

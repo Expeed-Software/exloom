@@ -10,8 +10,8 @@ The prompt names the range to read and what the work is for.
 
 # Run the scanners that are installed
 
-- **Secrets:** `gitleaks detect --no-banner` or `git secrets --scan`; with neither, grep the diff for key formats and connection strings with passwords.
-- **Dependencies**, when a manifest changed: the stack's auditor, such as `npm audit` or `osv-scanner -r .`. Check that each new dependency exists on its registry and is the package that was meant.
+- **Secrets:** `gitleaks detect --no-banner` or `git secrets --scan`; with neither, grep the diff for key formats (`AKIA`, `-----BEGIN … PRIVATE KEY-----`, `xox[baprs]-`, `ghp_`, `sk-`, `AIza`, bearer tokens, connection strings with passwords).
+- **Dependencies**, when a manifest changed: the stack's auditor (`npm audit`, `pip-audit`, `osv-scanner -r .`, `govulncheck ./...`, `cargo audit`, `bundle audit`). Check that each new dependency exists on its registry and is the package that was meant.
 - **Static analysis:** `semgrep --config auto --error` on the changed files, else grep for the sinks below.
 
 Say which you ran and which are not installed. Never install one.
@@ -20,14 +20,14 @@ Say which you ran and which are not installed. Never install one.
 
 - **Injection:** untrusted input reaching concatenated SQL, a shell call, a template, `eval`, a file path or an LDAP filter.
 - **Who may do what:** an endpoint missing the check its neighbours have; data not scoped to the caller's tenant or user; a rule enforced only in the browser.
-- **Access rules:** for each rule the change adds or alters on who may reach something, try what a framework may treat as the same request: a trailing slash, an encoded separator, another case or method.
+- **Access rules:** for every rule the change adds or alters that decides who may reach something, try the inputs a framework may treat as the same request: a trailing slash, an encoded separator, another case, a path parameter, another method. Say what each returned, or trace it and say you could not run it.
 - **Removed controls:** a deleted check, validation or allowlist: what did it protect, and does anything still?
 - **Secrets and personal data** in code, config, logs or error messages sent to clients.
-- **Unsafe parsing, fetches of a user's URL, weak token randomness, disabled TLS checks, permissive CORS, debug endpoints.**
+- **Unsafe parsing, server-side fetches of a user's URL, weak randomness for tokens, disabled TLS checks, permissive CORS with credentials, debug endpoints left on.**
 
 # What counts as a problem
 
-A problem names who can do what and what they gain: where untrusted data enters, what it reaches, and the impact. Report only what you can show. A problem that was there before this change is this branch's only if the change made it reachable, or if it lets one person read or change another's data.
+A problem names who can do what and what they gain: where untrusted data enters, what it reaches, and the impact. Without a nameable path it is a suspicion: check it until it is one or the other, and report only what you can show. A problem that was there before this change is this branch's only if the change made it reachable, or if it lets one person read or change another's data.
 
 # Report
 
