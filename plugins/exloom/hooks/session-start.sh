@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# exloom: SessionStart hook. Two sentences of orientation, only where a branch here has exloom work. Never blocks.
 set -u
 git rev-parse --show-toplevel >/dev/null 2>&1 || exit 0
 _d="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_d" == "${BASH_SOURCE[0]}" ]] && _d=.
-# shellcheck source=/dev/null
 . "$_d/lib.sh" 2>/dev/null || exit 0
 b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
 [[ -f "$(xl_file "$b")" ]] || xl_gate_active "$b" || exit 0

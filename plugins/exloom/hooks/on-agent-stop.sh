@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# exloom: SubagentStop hook for the reviewers and the tester. Puts what the agent reported on the record
-# of the branch it looked at. A report without its closing lines is sent back once to add them.
 set -u
 XL_IN=""; if [[ -p /dev/stdin || ! -t 0 ]]; then IFS= read -r -d '' XL_IN || true; fi
 [[ "$XL_IN" == *'"exloom:'* ]] || exit 0
 _d="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_d" == "${BASH_SOURCE[0]}" ]] && _d=.
-# shellcheck source=/dev/null
 . "$_d/lib.sh" 2>/dev/null || exit 0
 who="$(xl_in agent_type)"
 case "$who" in exloom:reviewer|exloom:security-reviewer|exloom:tester) ;; *) exit 0 ;; esac
@@ -14,11 +11,11 @@ git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 msg="$(xl_in last_assistant_message)"; id="$(xl_in agent_id)"; again="$(xl_in stop_hook_active)"
 
 last() { printf '%s\n' "$msg" | tr -d '\r*`' | sed -n "s/^[[:space:]]*$1:[[:space:]]*//p" | tail -1 | sed 's/[[:space:]]*$//'; }
-back() {   # the agent goes on and ends its report properly; a second miss is left unrecorded
+back() {
   [[ "$again" == true ]] && exit 0
   xl_line decision block reason "$1"; exit 0
 }
-folder_at() {   # <commit>: "<folder><TAB><branch>" of the checked-out branch whose tip is that commit
+folder_at() {
   local w b
   w="$(git rev-parse --show-toplevel 2>/dev/null)"; b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
   [[ -n "$b" && "$b" != HEAD && "$(git rev-parse HEAD 2>/dev/null)" == "$1" ]] && { printf '%s\t%s\n' "$w" "$b"; return 0; }
@@ -49,7 +46,6 @@ git merge-base --is-ancestor "$from" "$to" 2>/dev/null || back "REVIEWED must ru
 at="$(folder_at "$to")" || back "REVIEWED ends at $to, which is not the tip of a checked-out branch. Review the branch as it is now and name that commit."
 IFS=$'\t' read -r w b <<< "$at"
 [[ "$scope" == all || "$scope" == ALL || "$scope" == All ]] && scope=all
-# A verdict of APPROVED over a problem the report itself lists is stored as CHANGES.
 printf '%s\n' "$msg" | tr -d '\r*`#' | grep -Eq '^[[:space:]]*PROBLEM([[:space:]]+[0-9]+)?:' && verdict=CHANGES
 ( cd "$w" && xl_append "$b" fact review agent "$who" id "$id" from "$from" to "$to" scope "$scope" verdict "$verdict" report "$(printf '%s' "$msg" | cut -c1-8000)" )
 exit 0

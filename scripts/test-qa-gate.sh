@@ -1,19 +1,9 @@
 #!/usr/bin/env bash
-# test-qa-gate.sh — behavioural tests for the exloom-qa publish gate.
-# Usage: bash scripts/test-qa-gate.sh
-# Exits 0 if every case behaves as specified, 1 otherwise.
-#
-# The gate decides whether unapproved Test Cases can reach a live board, and
-# published Test Cases cannot be cleanly deleted. It is tested by running it,
-# never by reading it.
 
 set -u
 
 HOOK="plugins/exloom-qa/hooks/block-unapproved-publish.sh"
 
-# Resolve Python the same way the hook does — by execution, not by name. On
-# Windows `python3` is often an App Execution Alias stub that passes a
-# `command -v` check and then refuses to run anything.
 PY=""
 for candidate in python3 python; do
   if command -v "$candidate" >/dev/null 2>&1 && [[ "$("$candidate" -c 'print(1)' 2>/dev/null)" == "1" ]]; then
@@ -32,7 +22,6 @@ mkdir -p "$FIX/.claude/qa"
 PASS=0
 FAIL=0
 
-# run <expected:allow|deny> <name> <command>
 run() {
   local expect="$1" name="$2" cmd="$3" rc
   local json
@@ -188,7 +177,7 @@ run allow "az rest --method get is a read" \
 echo ""
 echo "-- the early exit lets through every board write the gate must judge --"
 . plugins/exloom-qa/hooks/prefilter.sh
-pf() {   # pf <expected:pass|exit> <name> <command>
+pf() {
   local got=exit
   exloomqa_may_write_board "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$3\"}}" && got=pass
   if [[ "$got" == "$1" ]]; then echo "  PASS  [$1] $2"; PASS=$((PASS + 1))

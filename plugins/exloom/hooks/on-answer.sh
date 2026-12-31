@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# exloom: Pre/PostToolUse(AskUserQuestion) hook. Records the developer's click on exloom's two questions,
-# each worded exactly. An answer the agent filled in is never recorded. Refuses (exit 2) only a question
-# that is close to one of the two but not exact, before it is asked.
 set -u
 XL_IN=""; if [[ -p /dev/stdin || ! -t 0 ]]; then IFS= read -r -d '' XL_IN || true; fi
 [[ "$XL_IN" == *"Approve brief "* || "$XL_IN" == *"Push branch "* ]] || exit 0
 _d="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_d" == "${BASH_SOURCE[0]}" ]] && _d=.
-# shellcheck source=/dev/null
 . "$_d/lib.sh" 2>/dev/null || exit 0
 cwd="$(xl_in cwd)"; [[ -n "$cwd" && -d "$cwd" ]] && cd "$cwd" 2>/dev/null
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
@@ -15,7 +11,7 @@ g="$(git rev-parse --git-common-dir 2>/dev/null)" || exit 0
 ev="$(xl_in hook_event_name)"
 pend="$g/exloom/asked.$(xl_in tool_use_id | tr -cd 'A-Za-z0-9_' | cut -c1-64)"
 
-questions() {   # each question asked, with the answer clicked after a tab
+questions() {
   if command -v jq >/dev/null 2>&1; then
     printf '%s' "$XL_IN" | jq -r '. as $d | .tool_input.questions[]? | select((.question|type)=="string" and ((.multiSelect // false)|not)) | .question as $q | [$q, (($d.tool_response.answers // {})[$q] // "" | tostring)] | join("\t")' 2>/dev/null | tr -d '\r'
   else
@@ -27,7 +23,6 @@ for q in (d.get("tool_input") or {}).get("questions") or []:
   fi
 }
 
-# What a question is about: "brief<TAB>branch<TAB>folder<TAB>path<TAB>print" or "open<TAB>branch<TAB>folder<TAB>text<TAB>head".
 about() {
   local q="$1" b w p t
   if [[ "$q" == "Approve brief "*"?" ]]; then
@@ -68,7 +63,7 @@ who="$(xl_who)"
 while IFS=$'\t' read -r q ans; do
   ans="${ans% (Recommended)}"
   a="$(about "$q")" || continue
-  printf '%s\n' "$asked" | grep -qxF -- "$a" || continue   # what the developer saw is unchanged since it was asked
+  printf '%s\n' "$asked" | grep -qxF -- "$a" || continue
   IFS=$'\t' read -r kind b w x y <<< "$a"
   case "$kind|$ans" in
     "brief|Approve") ( cd "$w" && xl_append "$b" fact approval brief "$x" print "$y" by "${who:-a person}" ) ;;

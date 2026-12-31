@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests of exloom's hooks and the lead's commands, each in a throwaway repository.
-# Usage: bash scripts/test-exloom.sh [name-filter]
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLUG="$ROOT/plugins/exloom"
@@ -18,7 +16,7 @@ is()  { [[ "$1" == "$2" ]] && ok || bad "$3: expected '$2', got '$1'"; }
 has() { [[ "$1" == *"$2"* ]] && ok || bad "$3: '$2' not in '${1:0:300}'"; }
 hasnt() { [[ "$1" != *"$2"* ]] && ok || bad "$3: '$2' found"; }
 
-repo() {   # a repository with a main line and a feature branch holding one change
+repo() {
   R="$TMP/r$RANDOM$RANDOM"; mkdir -p "$R"; cd "$R" || exit 1
   git init -q -b main . && git config user.name "Dev One" && git config user.email dev@example.com && git config core.autocrlf false
   printf 'one\n' > app.txt; git add app.txt; git commit -q -m base
@@ -26,7 +24,7 @@ repo() {   # a repository with a main line and a feature branch holding one chan
   printf 'two\n' >> app.txt; printf 'test\n' > app.test.txt; git add -A; git commit -q -m "the change"
 }
 json() { python3 -I -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])))' "$1"; }
-payload() {   # key=value ...; a value starting with { or [ is JSON
+payload() {
   python3 -I -c 'import json,os,sys
 d={"cwd":os.getcwd()}
 for a in sys.argv[1:]:
@@ -38,20 +36,20 @@ hook() { local s="$1"; shift; payload "$@" | bash "$H/$s" 2>&1; }
 hookrc() { local s="$1"; shift; payload "$@" | bash "$H/$s" >/dev/null 2>&1; echo $?; }
 say() { hook on-prompt.sh hook_event_name=UserPromptSubmit "prompt=$1" >/dev/null; }
 fact() { bash "$XL" status | awk -F'\t' -v k="$1" '$1==k {print $2 "\t" $3}'; }
-review() {   # <agent id> <from> <to> <scope> <verdict> [report text]
+review() {
   hook on-agent-stop.sh hook_event_name=SubagentStop agent_type="${AGENT:-exloom:reviewer}" "agent_id=$1" \
     "last_assistant_message=${6:-Looked at everything.}
 REVIEWED: $2..$3
 SCOPE: $4
 VERDICT: $5"
 }
-tested() {   # <head> <result> <proof>
+tested() {
   hook on-agent-stop.sh hook_event_name=SubagentStop agent_type=exloom:tester agent_id=t1 "last_assistant_message=Ran them.
 TESTED: $1
 TESTS: $2
 PROOF: $3"
 }
-ask() {   # <event> <id> <question> [answer] [prefilled]
+ask() {
   python3 -I -c 'import json,os,sys
 ev,i,q,ans,pre=(sys.argv[1:]+["",""])[:5]
 ti={"questions":[{"question":q,"header":"h","options":[],"multiSelect":False}]}
@@ -62,7 +60,7 @@ print(json.dumps(d))' "$@" | bash "$H/on-answer.sh" 2>&1
 }
 click() { ask PreToolUse "$1" "$2" >/dev/null; ask PostToolUse "$1" "$2" "$3" >/dev/null; }
 push() { payload hook_event_name=PreToolUse tool_name=Bash "tool_input={\"command\":\"${1:-git push origin feature/x}\"}" | bash "$H/guard-push.sh" 2>&1; echo "rc=$?"; }
-full() {   # request, approving review and passing tests for the branch as it stands, then the record committed
+full() {
   say "/exloom make the total right when a discount applies"; bash "$XL" start >/dev/null
   local b t; b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"
   review r1 "$b" "$t" all APPROVED >/dev/null; tested "$t" PASSED PROVED >/dev/null

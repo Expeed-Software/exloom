@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# exloom library, sourced by the hooks and by scripts/exloom.sh.
-# A branch can be pushed when three facts are on its record: a person approved what was built,
-# someone other than the author reviewed the final code, and the tests pass with a test shown to catch the change.
 
 export GIT_NO_REPLACE_OBJECTS=1
-export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'   # Git Bash must not rewrite text that starts with a slash into a Windows path
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
 exloom_json_field() {
   local json="$1" field="$2" out=""
@@ -21,7 +18,7 @@ except Exception:
   if [[ -z "$out" ]]; then
     out="$(printf '%s' "$json" | _exloom_sed_str "$field")"
   fi
-  out="${out//$'\r'$'\n'/$'\n'}"   # see exloom_tool_input: jq on Windows emits CRLF
+  out="${out//$'\r'$'\n'/$'\n'}"
   printf '%s' "$out"
 }
 
@@ -57,7 +54,7 @@ exloom_is_protected_branch() {
   return 1
 }
 
-exloom_push_target_branches() {   # every `git push` in the command line, one target per line
+exloom_push_target_branches() {
   local cmd="$1" seg
   cmd="${cmd//\$(git branch --show-current)/HEAD}"; cmd="${cmd//\$(git rev-parse --abbrev-ref HEAD)/HEAD}"
   while IFS= read -r seg; do
@@ -89,7 +86,7 @@ _exloom_push_segment() {
       --repo=*|--push-option=*|--exec=*|--receive-pack=*) continue ;;
       -u|--set-upstream|-f|--force|--force-with-lease|--force-with-lease=*|--force-if-includes|--no-verify|--verify|-q|--quiet|-v|--verbose) continue ;;
       -n|--dry-run|--porcelain|--progress|--no-progress|--atomic|--follow-tags|--no-follow-tags|--thin|--no-thin|-4|-6|--no-recurse-submodules) continue ;;
-      -*) allrefs=1; continue ;;   # an option exloom does not know, a shortened --all among them
+      -*) allrefs=1; continue ;;
     esac
     positionals+=( "$t" )
   done
@@ -99,7 +96,6 @@ _exloom_push_segment() {
   if [[ ${#refspecs[@]} -eq 0 ]]; then
     [[ $tagsonly -eq 1 ]] && { echo "__DELETE__"; return 0; }
     cur="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
-    # Without a refspec git pushes what its settings say, which may be more than the current branch.
     if [[ $cflag -eq 1 || -z "$cur" || "$cur" == HEAD || "$(git config --get push.default 2>/dev/null)" == matching \
           || -n "$(git config --get-regexp '^remote\..*\.push$' 2>/dev/null)" ]]; then echo "__BLOCK__"; else echo "$cur"; fi
     return 0
@@ -107,10 +103,10 @@ _exloom_push_segment() {
   local r src dst skipnext=0
   for r in "${refspecs[@]}"; do
     if [[ $skipnext -eq 1 ]]; then skipnext=0; continue; fi
-    r="${r#\"}"; r="${r%\"}"; r="${r#\'}"; r="${r%\'}"   # strip surrounding quotes
+    r="${r#\"}"; r="${r%\"}"; r="${r#\'}"; r="${r%\'}"
     if [[ "$r" == "tag" ]]; then echo "__DELETE__"; skipnext=1; continue; fi
-    if [[ "$r" == ":" || "$r" == "+:" ]]; then echo "__BLOCK__"; continue; fi   # every matching branch
-    if [[ "$r" == :* ]]; then echo "__DELETE__"; continue; fi   # :dst = delete
+    if [[ "$r" == ":" || "$r" == "+:" ]]; then echo "__BLOCK__"; continue; fi
+    if [[ "$r" == :* ]]; then echo "__DELETE__"; continue; fi
     src="${r%%:*}"; src="${src#+}"
     dst=""; [[ "$r" == *:* ]] && dst="${r#*:}"
     if [[ "$src" == refs/tags/* ]] || { [[ "$src" != refs/heads/* ]] && git show-ref --verify -q "refs/tags/${src}" 2>/dev/null \
@@ -120,25 +116,20 @@ _exloom_push_segment() {
     fi
     src="${src#refs/heads/}"; dst="${dst#refs/heads/}"
     [[ "$src" == HEAD || "$src" == "@" ]] && src="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
-    # A protected source renamed onto an unprotected branch carries code no gate has read, unless the remote already has it.
     if [[ -z "$src" || "$src" == HEAD ]] || ! git show-ref --verify -q "refs/heads/${src}" 2>/dev/null \
        || { [[ -n "$dst" && "$dst" != "$src" ]] && exloom_is_protected_branch "$src" && ! exloom_is_protected_branch "$dst" \
             && ! git merge-base --is-ancestor "refs/heads/${src}" "refs/remotes/origin/${src}" 2>/dev/null; }; then echo "__BLOCK__"; continue; fi
     echo "$src"
-    # HEAD may have been moved earlier in the same command, so the branch written to is checked as well.
     [[ -n "$dst" && "$dst" != "$src" ]] && git show-ref --verify -q "refs/heads/${dst}" 2>/dev/null && ! exloom_is_protected_branch "$dst" && echo "$dst"
   done
 }
 
-# ---------- the record of a branch ----------
-# One file per branch, .claude/exloom/<branch>.jsonl, a JSON object per line. Only exloom's hooks and
-# scripts/exloom.sh append to it. The push gate reads the committed file.
 
 XL_DIR=".claude/exloom"
 
 _xl_py() { python3 -I -c '' >/dev/null 2>&1; }
 
-xl_in() {   # <dotted.path>: a value of the hook payload held in XL_IN
+xl_in() {
   if command -v jq >/dev/null 2>&1; then
     printf '%s' "${XL_IN:-}" | jq -r --arg p "$1" 'getpath($p|split(".")) | if type=="string" then . elif .==null then empty else tojson end' 2>/dev/null | tr -d '\r'
   else
@@ -151,7 +142,7 @@ except Exception: pass' 2>/dev/null | tr -d '\r'
   fi
 }
 
-xl_line() {   # key value ...: one JSON object on one line
+xl_line() {
   if command -v jq >/dev/null 2>&1; then
     printf '%s\0' "$@" | jq -Rsc 'split("\u0000")[:-1] as $a | [range(0; $a|length; 2) as $i | {($a[$i]): $a[$i+1]}] | add' | tr -d '\r'
   else
@@ -160,7 +151,7 @@ a=sys.argv[1:]; sys.stdout.write(json.dumps(dict(zip(a[::2],a[1::2])),ensure_asc
   fi
 }
 
-xl_rows() {   # <fact> <field>...: those fields of each line of that fact, tab-separated, read from stdin
+xl_rows() {
   local f="$1"; shift
   if command -v jq >/dev/null 2>&1; then
     jq -Rr --arg f "$f" '(try fromjson catch null) | select(type=="object" and .fact==$f) | [$ARGS.positional[] as $k | (.[$k] // "" | tostring | gsub("[\t\r\n]"; " "))] | join("\t")' --args "$@" 2>/dev/null | tr -d '\r'
@@ -179,21 +170,21 @@ xl_who() { git config user.name 2>/dev/null | tr -cd 'A-Za-z0-9 ._-' | cut -c1-6
 xl_no_person() { case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) return 0 ;; esac; return 1; }
 xl_file() { printf '%s/%s.jsonl' "$XL_DIR" "$1"; }
 
-xl_record() {   # <branch> <tip|disk>: the record as committed at <tip>, or as it is on disk
+xl_record() {
   if [[ "$2" == disk ]]; then cat "$(xl_file "$1")" 2>/dev/null
   else MSYS_NO_PATHCONV=1 git show "$2:$(xl_file "$1")" 2>/dev/null; fi | tr -d '\r'
 }
 
-xl_append() {   # <branch> key value ...: add a line to the branch's record in this folder
+xl_append() {
   local f; f="$(xl_file "$1")"; shift
   mkdir -p "$(dirname "$f")" 2>/dev/null || return 1
   xl_line "$@" "at" "$(xl_now)" >> "$f"
 }
 
-xl_base() {   # <tip>: the commit where the branch left the main line
+xl_base() {
   local c mb d best="" bd=""
   for c in origin/main origin/master origin/dev origin/develop main master dev develop; do
-    [[ "$c" != origin/* && -n "$best" ]] && break   # a local main line only where there is no remote one
+    [[ "$c" != origin/* && -n "$best" ]] && break
     git rev-parse -q --verify "$c^{commit}" >/dev/null 2>&1 || continue
     mb="$(git merge-base "$1" "$c" 2>/dev/null)" || continue
     d="$(git rev-list --count "$mb..$1" 2>/dev/null)" || continue
@@ -202,14 +193,13 @@ xl_base() {   # <tip>: the commit where the branch left the main line
   [[ -n "$best" ]] && printf '%s' "$best"
 }
 
-# The same code: two commits that differ in nothing but exloom's own record.
 xl_same() { [[ -n "${1:-}" && -n "${2:-}" ]] && git diff --quiet "$1" "$2" -- ':(top)' ':(top,exclude).claude/exloom' 2>/dev/null; }
 
-xl_worktree_of() {   # <branch>: the folder that has it checked out
+xl_worktree_of() {
   git worktree list --porcelain 2>/dev/null | tr -d '\r' | awk -v b="refs/heads/$1" '/^worktree /{w=substr($0,10)} /^branch /{ if (substr($0,8)==b) {print w; exit} }'
 }
 
-xl_gate_active() {   # [branch]: the branch has an exloom record, committed or still in its folder
+xl_gate_active() {
   local br="${1:-}" base w
   [[ -n "$br" ]] || br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
   [[ -n "$br" && "$br" != HEAD ]] || return 1
@@ -219,11 +209,8 @@ xl_gate_active() {   # [branch]: the branch has an exloom record, committed or s
   [[ -n "$(git log --format=%H ${base:+"$base.."}"refs/heads/$br" -- ":(top)$(xl_file "$br")" ":(top).claude/reviews/$br.md" 2>/dev/null | head -1)" ]]
 }
 
-# ---------- the three facts ----------
-# xl_facts <branch> <tip> <tip|disk> sets XL_G1, XL_G2 and XL_G3 to "<met|accepted|open><TAB><text>".
-# An open fact's text is what a person is asked to accept, word for word.
 
-_xl_accepted() {   # <record> <text> <tip>: a person accepted exactly this, for this code
+_xl_accepted() {
   local what head
   while IFS=$'\t' read -r what head; do
     [[ "$what" == "$2" ]] && xl_same "$head" "$3" && return 0
@@ -261,12 +248,9 @@ xl_facts() {
     [[ -n "$to" ]] || continue
     n=$((n+1))
     [[ "$scope" == all && "$agent" == exloom:reviewer ]] || continue
-    # A review that starts where the branch left the main line, or before it, reads the whole branch.
     if xl_same "$from" "$base" || git merge-base --is-ancestor "$from" "$base" 2>/dev/null; then cov="$to"; last="$verdict"; full=$n
     elif [[ -n "$cov" ]] && xl_same "$from" "$cov"; then cov="$to"; last="$verdict"; fi
   done < <(printf '%s\n' "$rec" | xl_rows review agent id from to scope verdict)
-  # A reviewer's CHANGES stands until a reviewer of its own kind approves later: for the reviewer, a later
-  # review of the whole branch; for any other kind, a later approval by that kind.
   pend="$(printf '%s\n' "$rec" | xl_rows review agent id verdict | awk -F'\t' -v full="$full" '{n++; v[$2]=$3; at[$2]=n; ty[$2]=$1; if ($3=="APPROVED") ok[$1]=n}
     END{for (k in v) if (v[k]!="APPROVED" && (ty[k]=="exloom:reviewer" ? at[k]>=full : ok[ty[k]]<at[k])) c++; print c+0}')"
   if [[ -n "$cov" ]]; then
@@ -296,18 +280,18 @@ xl_facts() {
   return 0
 }
 
-xl_open() {   # <branch> <tip> <tip|disk>: the text of each fact still open, one per line
+xl_open() {
   local g; xl_facts "$@"
   for g in "$XL_G1" "$XL_G2" "$XL_G3"; do [[ "$g" == open* ]] && printf '%s\n' "${g#open$'\t'}"; done
   return 0
 }
 
-xl_status() {   # <branch> <tip> <tip|disk>: the three facts, one per line
+xl_status() {
   xl_facts "$@"
   printf 'approved\t%s\nreviewed\t%s\ntested\t%s\n' "$XL_G1" "$XL_G2" "$XL_G3"
 }
 
-exloom_gate() {   # <branch> <tip> <action>: 0 when the three facts are on record for the code at <tip>
+exloom_gate() {
   local open
   if ! MSYS_NO_PATHCONV=1 git cat-file -e "$2:$(xl_file "$1")" 2>/dev/null; then
     _exloom_block "$3" "branch $1 was started on an earlier exloom and has no record this version reads"; return 1
@@ -318,6 +302,6 @@ exloom_gate() {   # <branch> <tip> <action>: 0 when the three facts are on recor
   return 1
 }
 
-_exloom_block() {   # <action> <what is open>
+_exloom_block() {
   printf 'exloom: cannot %s yet: %s. Run /exloom: it finishes the work or asks the developer.\n' "$1" "$2" >&2
 }

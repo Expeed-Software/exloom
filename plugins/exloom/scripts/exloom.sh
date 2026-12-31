@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# exloom: the lead's commands. Run from the folder of the branch being worked on.
-#   start            put the developer's request on the branch's record; print where the branch stands
-#   asked            put the developer's latest message on the record as a further request
-#   brief <path>     name the brief the developer is asked to approve
-#   stand-in         in a run with nobody to ask, stand in for the approval of the brief, on the record
-#   note <what> -- <why>   record a decision the team made
-#   status [branch]  the three facts, and what is open
-#   finish           commit the record; print the three facts and the note for the pull request
 set -u
 _d="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_d" == "${BASH_SOURCE[0]}" ]] && _d=.
-# shellcheck source=/dev/null
 . "$_d/../hooks/lib.sh" || exit 1
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "exloom: not in a git repository" >&2; exit 1; }
 cd "$top" || exit 1
@@ -19,13 +10,13 @@ on_branch() {
     echo "exloom: work happens on a branch of its own, not on ${b:-a detached commit}. Create one first: git switch -c <name>" >&2; exit 1
   fi
 }
-show() {   # <branch> <tip> <tip|disk>
+show() {
   local base; base="$(xl_base "$2")"
   printf 'branch\t%s\nbase\t%s\ntip\t%s\n' "$1" "${base:0:12}" "$(git rev-parse --short=12 "$2" 2>/dev/null)"
   xl_status "$1" "$2" "$3"
 }
 
-said_to_record() {   # the developer's last message, as on-prompt.sh kept it, becomes a request line
+said_to_record() {
   local g said text by
   g="$(git rev-parse --git-common-dir)"; said=""; [[ -f "$g/exloom/said" ]] && said="$(tr -d '\r' < "$g/exloom/said")"
   text="$(printf '%s\n' "$said" | xl_rows said text | sed -E 's#^/?exloom(:exloom)?[[:space:]]*##')"
