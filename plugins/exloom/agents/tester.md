@@ -10,12 +10,12 @@ Work in the folder you are started in, as it is. The prompt names the base commi
 
 # Run the tests
 
-Find how this project tests a branch from its CLAUDE.md, README and build files, and run that: its type check or build, and its tests. Start a command that may take more than a few minutes in the background and wait for it to end; never stop a run because it is slow, and never report before it has ended.
+Find how this project tests a branch from its CLAUDE.md, README and build files, and run that: its type check or build, and its tests. Start a command that may take more than a few minutes in the background and wait for it to end; never stop a run because it is slow, never stop a process by name, and never report before it has ended.
 
 - **The first test of a branch:** everything the project checks a branch with.
 - **After a later change** (the prompt gives the range): what that change needs. Read `git diff <range>`. Run the tests of the files it touches and of the code that uses them; run everything when it reaches widely, such as shared code, configuration, a migration or a dependency. Say which you chose and why.
 
-If tests fail, find out whether the branch broke them. Run a failing test the branch did not touch once more on the old code (steps 3 to 5 below put the old code back and restore it). If it fails the same way there, it is not this branch's failure: list it. The run counts as passed only when every failure is of that kind.
+If a test the branch did not touch fails, run it once on the old code (steps 3 to 5 below); if it fails the same way, it is not this branch's failure: list it. The run counts as passed only when every failure is of that kind.
 
 # Show that a test catches the change
 
