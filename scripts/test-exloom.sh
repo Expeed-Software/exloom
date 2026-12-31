@@ -145,6 +145,21 @@ t_every_reviewer_must_end_approved() {
   has "$(fact reviewed)" "open	the review left problems open" "a whole review that came later does not answer for the security reviewer"
 }
 
+t_two_reviewers_check_overlapping_fixes() {
+  b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"
+  review r1 "$b" "$t" all APPROVED >/dev/null; review r2 "$b" "$t" docs APPROVED >/dev/null
+  printf 'three\n' >> app.txt; git commit -q -am "fix one"; t2="$(git rev-parse HEAD)"
+  review r2 "$t" "$t2" all APPROVED >/dev/null
+  printf 'four\n' >> app.txt; git commit -q -am "fix two"; t3="$(git rev-parse HEAD)"
+  has "$(fact reviewed)" "open	the code changed after the review" "the second fix is not reviewed yet"
+  review r1 "$t" "$t3" all APPROVED >/dev/null
+  has "$(fact reviewed)" "met" "a review that starts before the point already read and goes past it counts"
+  printf 'five\n' >> app.txt; git commit -q -am "fix three"; t4="$(git rev-parse HEAD)"
+  printf 'six\n' >> app.txt; git commit -q -am "fix four"; t5="$(git rev-parse HEAD)"
+  review r1 "$t4" "$t5" all APPROVED >/dev/null
+  has "$(fact reviewed)" "open	the code changed after the review" "a commit nobody read still holds the branch"
+}
+
 t_a_new_whole_review_replaces_an_old_one() {
   b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"
   review r1 "$b" "$t" all CHANGES >/dev/null
@@ -317,7 +332,7 @@ t_only_what_the_principles_list() {
 }
 
 for t in t_request_is_the_approval t_work_needs_its_own_branch t_brief_needs_a_click t_nobody_to_ask t_review_is_recorded_from_the_report \
-         t_every_reviewer_must_end_approved t_a_new_whole_review_replaces_an_old_one t_tests_and_proof t_push_waits_for_the_three_facts \
+         t_every_reviewer_must_end_approved t_a_new_whole_review_replaces_an_old_one t_two_reviewers_check_overlapping_fixes t_tests_and_proof t_push_waits_for_the_three_facts \
          t_a_person_may_accept_what_is_open t_the_record_is_not_written_by_hand t_reviewers_and_the_tester_change_nothing \
          t_a_branch_from_an_earlier_exloom t_notes_reach_the_pull_request t_work_in_another_folder t_a_project_that_ignores_the_claude_folder t_the_main_line_merged_into_the_branch t_a_later_request t_only_what_the_principles_list; do run "$t"; done
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
