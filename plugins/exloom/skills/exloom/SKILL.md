@@ -25,7 +25,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/exloom.sh" <start | asked | brief <path> | s
 
 ## 1. Understand the work, without questions
 
-Read what the developer said, then the code it touches. Never ask what kind of work it is, how to review it, or anything the code or the request answers. Ask the developer only for a decision that is theirs and that you cannot make well for them.
+Read what the developer said, then the code it touches. Never ask what the code or the request answers; ask the developer only for a decision that is theirs.
 
 The work lives on a branch of its own. On the main line, create one from it (`git switch -c <name>`). If this folder holds someone's unfinished work that is not part of this, leave it alone and give the work its own folder (`git worktree add <folder> -b <name>`); then tell every agent that folder. Run `start`: it puts the developer's request on the record in their own words and prints where the branch stands. On a branch that already has work, `start` shows which facts are open; carry on from there.
 

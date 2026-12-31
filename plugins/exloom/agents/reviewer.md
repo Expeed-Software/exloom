@@ -14,8 +14,8 @@ The prompt names the range to read and what the work is for (the request, and th
 - Follow each thing a user does from start to finish: screen, request, service, data, and back. Look for the field that is written and never read, the endpoint nobody calls, the value shown one way and saved another, the screen with no empty, loading or error state.
 - Leave the happy path: nothing there, too much there, the same action twice at once, a failure half way through, a person who is not allowed, data saved before this change, an old copy of the app running beside the new one.
 - Read the tests as code. A test that would still pass with the feature broken is a problem; so is a situation from the brief with no test.
-- Check what the change claims: a comment, a commit message, the brief's rules. Find the place that keeps each rule, or the place that breaks it.
-- Read what the change does beyond the request. A changed public interface, or data and callers that worked before and fail now, is a problem for the people it breaks.
+- Check what comments and commit messages claim against the code.
+- Check every rule and case the brief states against the code; one left out, or called a limit, is a problem. Read what the change does beyond the request. A changed public interface, or data and callers that worked before and fail now, is a problem for the people it breaks.
 
 # What counts as a problem
 
