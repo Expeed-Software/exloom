@@ -29,7 +29,7 @@ Read what the developer said, then the code it touches. Never ask what kind of w
 
 The work lives on a branch of its own. On the main line, create one from it (`git switch -c <name>`). If this folder holds someone's unfinished work that is not part of this, leave it alone and give the work its own folder (`git worktree add <folder> -b <name>`); then tell every agent that folder. Run `start`: it puts the developer's request on the record in their own words and prints where the branch stands. On a branch that already has work, `start` shows which facts are open; carry on from there.
 
-If the project's CLAUDE.md does not say how to build, test and run it, or the project has no database, API or data-model docs, the builder's first commit adds what is missing; say so in one line. Nobody rewrites what is there.
+If the project's CLAUDE.md does not say how to build, test and run it, the builder's first commit adds what is missing; say so in one line. Nobody rewrites what is there.
 
 ## 2. Ask, then write the brief
 
@@ -56,7 +56,7 @@ Decide who reviews from the change itself (`git diff --stat <base>..HEAD`):
 
 Each prompt is: `Review branch <branch> in <folder>: git diff <base>..<tip>. The work: <the request, and the brief's path>.` and, for one area, `Area: <area>`. Add nothing: not what to look for, not what was hard, not what you think.
 
-Send the problems, word for word, to the same builder with SendMessage: it wrote the code and fixes it best. A problem that harms nobody much, and whose fix would change more than the developer asked for, is not sent: note it for the pull request instead. When it reports, send each reviewer that had problems `Check the fix: git diff <old tip>..<new tip>` and, word for word, the builder's reason for anything it did not change. Go on until every reviewer approves. A problem still open after the builder has answered it twice goes to the developer at the end; do not go round again. A reviewer that can no longer be reached is replaced by a new one that reads the whole branch.
+Send the problems, word for word, to the same builder with SendMessage: it wrote the code and fixes it best. A problem that harms nobody much, and whose fix would change more than the developer asked for, is not sent: note it for the pull request instead. A problem older than the branch is sent only when this work depends on it, or makes it worse or easier to reach; a serious one that is not (a data leak, lost data, money, security) is kept for your final message. When it reports, send each reviewer that had problems `Check the fix: git diff <old tip>..<new tip>` and, word for word, the builder's reason for anything it did not change. Go on until every reviewer approves. A problem still open after the builder has answered it twice goes to the developer at the end; do not go round again. A reviewer that can no longer be reached is replaced by a new one that reads the whole branch.
 
 ## 5. Have it tested
 
@@ -64,11 +64,11 @@ When the code has settled, start `exloom:tester`: `Test branch <branch> in <fold
 
 ## 6. Finish
 
-Run `note "<what> -- <why>"` for each decision the team made that the request did not state: the builder's `Choice:` lines and suggestions, a problem deliberately not fixed and why. Then run `finish`: it commits the record and prints the three facts and the lines for the pull request. If it says files are left uncommitted, a file that is part of the work goes back to the builder to commit; a file a tool generated is left out with a line in `.git/info/exclude`, never committed and never deleted.
+Run `note "<what> -- <why>"` for each decision the team made that the request did not state: the builder's `Choice:` lines and suggestions, a problem deliberately not fixed and why, a serious old problem among them (without its details when the repository is public). Then run `finish`: it commits the record and prints the three facts and the lines for the pull request. If it says files are left uncommitted, a file that is part of the work goes back to the builder to commit; a file a tool generated is left out with a line in `.git/info/exclude`, never committed and never deleted.
 
 If `finish` prints a question, `Push branch <branch> although <what is open>?`, something could not be settled. Tell the developer what and why, then ask it with AskUserQuestion, worded exactly, with the options `Yes` and `No`, and run `finish` again. With nobody here, end instead.
 
-Tell the developer, in a few lines: what was built, the three facts, the decisions made for them, and anything they should look at. Never push unasked. A push is `git push origin <branch>` as a command on its own; a pull request's body carries the lines `finish` printed.
+Tell the developer, in a few lines: first, any serious old problem the team found, who it affects and what happens to them, with an offer to fix it on a branch of its own; then what was built, the three facts, the decisions made for them, and anything they should look at. Never push unasked. A push is `git push origin <branch>` as a command on its own; a pull request's body carries the lines `finish` printed.
 
 With nobody here, end with one line: `exloom: ready, <branch>` or `exloom: needs a decision, <branch>: <what is open>`.
 

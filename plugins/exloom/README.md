@@ -32,7 +32,7 @@ or describe a feature, a change or a fix in any words. There is nothing to confi
 2. **Otherwise it asks first**, only what your words and the code leave open: each decision as a question with options and its recommendation, a few at a time. It never asks what the code already answers.
 3. **It writes the spec from your answers**, in your project's spec format if it has one, else in `docs/exloom/`: what it is for and what is out, numbered requirements with Given / When / Then acceptance criteria, and a short design. You see its path and a summary, and approve it once: `Approve brief <path>?`. Nothing is built before that.
 4. **Then the team works alone.** Large work is built in slices of about half an hour, each committed. A team of reviewers, split by area for a large change, plus a security reviewer when the change touches sign-in, permissions, secrets or data, reads the result. The tester checks every requirement.
-5. **You hear back when the branch is ready**, with what was built, the decisions made for you, and anything you should look at.
+5. **You hear back when the branch is ready**, with what was built, the decisions made for you, and anything you should look at. If the team came across a serious problem that was there before, such as a data leak, you hear that first, with an offer to fix it on a branch of its own. It is fixed on this branch only when your work depends on it or makes it worse.
 
 A later change to the same branch costs what that change needs: the reviewer reads only the new commits and the tester runs what they touch.
 
@@ -40,7 +40,7 @@ A later change to the same branch costs what that change needs: the reviewer rea
 
 ## Docs
 
-If your project has database, API, data-model or architecture docs, every branch keeps them true: a new table, endpoint, field or service goes into the doc that describes it, in the same commit, and the reviewer treats a doc left wrong as a problem. If the project has none, the first run writes the database, API and data-model docs from the code as the branch's first commit, and says so. Architecture docs are only ever written by people.
+If your project has database, API, data-model or architecture docs, every branch keeps them true: a new table, endpoint, field or service goes into the doc that describes it, in the same commit, and the reviewer treats a doc left wrong as a problem. If the project has none, a branch documents only what it adds or changes. To have the whole project documented from its code, ask for it: "write the database, API and data-model docs". Architecture docs are only ever written by people.
 
 ## The promise
 

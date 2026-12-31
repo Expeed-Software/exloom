@@ -1,6 +1,6 @@
 ---
 name: maintaining-reference-docs
-description: Used by the builder on a project with no database, API or data-model docs, and when asked, to write them from the code. Not for READMEs, specs, plans or changelogs.
+description: Use when asked to write a project's database, API or data-model docs from its code. The builder reads it for where a doc goes. Not for READMEs, specs, plans or changelogs.
 ---
 
 # Maintaining Reference Docs
@@ -36,4 +36,4 @@ If an existing doc is badly wrong outside your change, tell the user and leave i
 
 ## On an existing codebase
 
-When the repository has the code for a derivable doc and none of the docs, ask once whether to create them. On yes, write the database, API and data-model docs from the code on the current branch, as their own commit. On no, create nothing and do not ask again. Setup never creates architecture docs.
+When asked for a project's docs, write the database, API and data-model docs from the code, as their own commit, and check every line against the code it describes: a wrong doc is worse than none. Never generate architecture docs.

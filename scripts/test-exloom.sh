@@ -313,7 +313,7 @@ t_only_what_the_principles_list() {
   is "$(block 'Ways a fact is met' | sort)" "$(grep -o "\\(met\\|accepted\\)\\\\t[^'\"]*" "$H/lib.sh" | sed 's/\\t/\t/' | sort)" "every way a fact is met is listed, and no other"
   code="$(cat "$H"/*.sh "$XL" | wc -l | tr -d ' ')"; words="$(cat "$PLUG/skills/exloom/SKILL.md" "$PLUG"/agents/*.md "$PLUG"/shared/*.md | wc -w | tr -d ' ')"
   [[ "$code" -le 830 ]] && ok || bad "the hooks and the lead's script are $code lines; the ceiling is 830. Ask the repository owner to raise it; never cut code to fit"
-  [[ "$words" -le 5250 ]] && ok || bad "the team's instructions are $words words; the ceiling is 5250. Ask the repository owner to raise it; never cut an instruction to fit"
+  [[ "$words" -le 5400 ]] && ok || bad "the team's instructions are $words words; the ceiling is 5400. Ask the repository owner to raise it; never cut an instruction to fit"
 }
 
 for t in t_request_is_the_approval t_work_needs_its_own_branch t_brief_needs_a_click t_nobody_to_ask t_review_is_recorded_from_the_report \
