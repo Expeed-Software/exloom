@@ -250,8 +250,10 @@ xl_facts() {
     [[ -n "$to" ]] || continue
     n=$((n+1))
     [[ "$scope" == all && "$agent" == exloom:reviewer ]] || continue
-    if xl_same "$from" "$base" || git merge-base --is-ancestor "$from" "$base" 2>/dev/null; then cov="$to"; last="$verdict"; full=$n; seen+=" $to"
-    elif [[ -n "$cov" ]] && { xl_same "$from" "$cov" || { _xl_among "$from" $seen && git merge-base --is-ancestor "$cov" "$to" 2>/dev/null; }; }; then cov="$to"; last="$verdict"; seen+=" $to"; fi
+    if xl_same "$from" "$base" || git merge-base --is-ancestor "$from" "$base" 2>/dev/null; then cov="$to"; last="$verdict"; full=$n
+    elif [[ -n "$cov" ]] && { xl_same "$from" "$cov" || { _xl_among "$from" $seen && git merge-base --is-ancestor "$cov" "$to" 2>/dev/null; }; }; then cov="$to"; last="$verdict"
+    else continue; fi
+    [[ "$verdict" == APPROVED ]] && seen+=" $to"
   done < <(printf '%s\n' "$rec" | xl_rows review agent id from to scope verdict)
   pend="$(printf '%s\n' "$rec" | xl_rows review agent id verdict | awk -F'\t' -v full="$full" '{n++; v[$2]=$3; at[$2]=n; ty[$2]=$1; if ($3=="APPROVED") ok[$1]=n}
     END{for (k in v) if (v[k]!="APPROVED" && (ty[k]=="exloom:reviewer" ? at[k]>=full : ok[ty[k]]<at[k])) c++; print c+0}')"
