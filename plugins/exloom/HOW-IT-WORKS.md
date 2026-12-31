@@ -33,6 +33,8 @@ One file per branch: `.claude/exloom/<branch>.jsonl`, a JSON object per line, co
 | `decision` | The lead notes a decision the team made | `scripts/exloom.sh note` |
 | `accepted` | The developer clicks Yes on `Push branch <branch> although <what is open>?` | `hooks/on-answer.sh`, for that code only |
 
+`hooks/on-permission.sh` keeps the work from waiting for a click. In bypass permissions mode Claude Code still asks about a delete it cannot be sure of; on exloom's work that command is refused at once, and the agent writes it clearly or leaves it and reports it. In every other mode Claude Code asks you as usual.
+
 `hooks/guard.sh` refuses any other write to that folder, and refuses a reviewer or the tester any change to the code or to git.
 
 ## The three facts

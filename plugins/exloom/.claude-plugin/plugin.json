@@ -1,7 +1,7 @@
 {
   "name": "exloom",
   "description": "A development team of agents for Claude Code: say what you need, and a lead, a builder, a reviewer and a tester build it properly. A branch is pushed only once a person approved it, someone other than the author reviewed it, and the tests pass.",
-  "version": "8.0.1",
+  "version": "8.0.2",
   "icon": "assets/icon.svg",
   "author": {
     "name": "Expeed Software",
@@ -83,6 +83,17 @@
           }
         ],
         "matcher": "Bash|mcp__github__push_files|mcp__github__create_or_update_file|mcp__github__delete_file|mcp__github__create_pull_request|mcp__github__merge_pull_request|mcp__plugin_github_github__push_files|mcp__plugin_github_github__create_or_update_file|mcp__plugin_github_github__delete_file|mcp__plugin_github_github__create_pull_request|mcp__plugin_github_github__merge_pull_request"
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -p ${CLAUDE_PLUGIN_ROOT}/hooks/on-permission.sh"
+          }
+        ],
+        "matcher": "Bash|PowerShell"
       }
     ],
     "SessionStart": [
