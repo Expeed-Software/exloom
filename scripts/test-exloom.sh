@@ -342,6 +342,16 @@ t_a_later_request() {
   is "$(grep -c '"fact":"request"' .claude/exloom/feature/x.jsonl)" 2 "once"
 }
 
+t_the_work_never_waits_for_a_click() {
+  ask() { hook on-permission.sh hook_event_name=PermissionRequest tool_name=Bash 'tool_input={"command":"cd a; rm b/*"}' "$@"; }
+  has "$(ask permission_mode=bypassPermissions agent_type=exloom:builder)" '"behavior":"deny"' "a builder nobody watches is refused at once"
+  is "$(ask permission_mode=default agent_type=exloom:builder)" "" "a developer who chose to be asked is still asked"
+  is "$(ask permission_mode=bypassPermissions)" "" "work that is not exloom's is left alone"
+  say "/exloom fix the total"; bash "$XL" start >/dev/null
+  has "$(ask permission_mode=bypassPermissions)" '"behavior":"deny"' "the lead is refused at once too"
+  is "$(ask permission_mode=default)" "" "the lead's developer who chose to be asked is still asked"
+}
+
 t_only_what_the_principles_list() {
   P="$PLUG/PRINCIPLES.md"
   block() { awk -v h="### $1" '$0==h {on=1; next} on && /^```/ {n++; if (n==2) exit; next} on && n==1' "$P"; }
@@ -356,6 +366,6 @@ t_only_what_the_principles_list() {
 for t in t_request_is_the_approval t_work_needs_its_own_branch t_brief_needs_a_click t_nobody_to_ask t_review_is_recorded_from_the_report \
          t_every_reviewer_must_end_approved t_a_new_whole_review_replaces_an_old_one t_two_reviewers_check_overlapping_fixes t_code_removed_and_put_back_is_read_again t_a_rejected_point_is_no_place_to_start t_tests_and_proof t_push_waits_for_the_three_facts \
          t_a_person_may_accept_what_is_open t_the_record_is_not_written_by_hand t_reviewers_and_the_tester_change_nothing \
-         t_a_branch_from_an_earlier_exloom t_notes_reach_the_pull_request t_work_in_another_folder t_a_project_that_ignores_the_claude_folder t_the_main_line_merged_into_the_branch t_a_later_request t_only_what_the_principles_list; do run "$t"; done
+         t_a_branch_from_an_earlier_exloom t_notes_reach_the_pull_request t_work_in_another_folder t_a_project_that_ignores_the_claude_folder t_the_main_line_merged_into_the_branch t_a_later_request t_the_work_never_waits_for_a_click t_only_what_the_principles_list; do run "$t"; done
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]
