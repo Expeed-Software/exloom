@@ -345,6 +345,12 @@ t_notes_reach_the_pull_request() {
   bash "$XL" note "Entrant counts come from three season-wide reads -- the plan asks for no query per event"
   out="$(bash "$XL" finish)"
   has "$out" "- Entrant counts come from three season-wide reads (the plan asks for no query per event)" "the decision is listed"
+  has "$out" "## exloom: ready to merge" "the note says where the branch stands"
+  has "$out" "| The final code was reviewed | Passed | the review approved this code |" "each fact is shown with how it was met"
+  has "$out" "Checked by [exloom $(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$PLUG/.claude-plugin/plugin.json")](https://github.com/Expeed-Software/exloom)" "the note links to exloom and names its version"
+  printf 'more\n' >> a.txt; git add a.txt; git commit -q -m more; out="$(bash "$XL" finish)"
+  has "$out" "## exloom: not ready" "code changed since the review is not called ready"
+  has "$out" "| The final code was reviewed | Not passed | the code changed after the review |" "and the note says what is open"
   is "$(git status --porcelain | wc -l | tr -d ' ')" 0 "finish leaves nothing uncommitted"
   printf 'x\n' > stray.txt
   has "$(bash "$XL" finish 2>&1)" "uncommitted work is left" "finish refuses to leave work behind"
