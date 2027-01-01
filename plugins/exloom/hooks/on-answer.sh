@@ -34,6 +34,8 @@ about() {
     done < <(git worktree list --porcelain 2>/dev/null | tr -d '\r' | awk '/^worktree /{w=substr($0,10)} /^branch refs\/heads\//{print w "\t" substr($0,19)}')
     [[ "$(printf '%s' "$found" | wc -l)" -eq 1 ]] || return 1
     IFS=$'\t' read -r w b <<< "$found"
+    [[ ! -f "$p" || "$(git hash-object -- "$p")" == "$(git -C "$w" hash-object -- "$p" 2>/dev/null)" ]] \
+      || exloom_is_protected_branch "$(git rev-parse --abbrev-ref HEAD)" || return 1
     printf 'brief\t%s\t%s\t%s\t%s\n' "$b" "$w" "$p" "$(git -C "$w" hash-object -- "$p" 2>/dev/null)"
   elif [[ "$q" == "Push branch "*" although "*"?" ]]; then
     b="${q#Push branch }"; b="${b%% although *}"; t="${q#* although }"; t="${t%\?}"
@@ -50,7 +52,7 @@ case "$ev" in
     while IFS=$'\t' read -r q _; do
       [[ "$q" == "Approve brief "* || "$q" == "Push branch "* ]] || continue
       a="$(about "$q")" || {
-        echo "exloom: ask exactly 'Approve brief <path>?' for the brief this branch names, or 'Push branch <branch> although <what is open>?' with the text exloom's status prints, and nothing after it. Put the explanation in your message before the question." >&2
+        echo "exloom: ask exactly 'Approve brief <path>?' for the brief this branch names, from the folder it is in, or 'Push branch <branch> although <what is open>?' with the text exloom's status prints, and nothing after it. Put the explanation in your message before the question." >&2
         exit 2; }
       out+="$a"$'\n'
     done < <(questions)
