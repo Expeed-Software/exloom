@@ -16,6 +16,18 @@ show() {
   xl_status "$1" "$2" "$3"
 }
 
+pr_note() {
+  local g s names=("A person approved what was built" "The final code was reviewed" "The tests pass and catch the change") i=0 ready="ready to merge" rows="" made
+  for g in "$XL_G1" "$XL_G2" "$XL_G3"; do
+    case "$g" in met*) s=Passed ;; accepted*) s=Accepted ;; *) s="Not passed"; ready="not ready" ;; esac
+    rows+="| ${names[i++]} | $s | ${g#*$'\t'} |"$'\n'
+  done
+  printf '\nFor the end of the pull request, word for word:\n\n## exloom: %s\n\n| Check | Result | How |\n|---|---|---|\n%s' "$ready" "$rows"
+  made="$(xl_record "$b" HEAD | xl_rows decision what why | awk -F'\t' '{printf "- %s%s\n", $1, ($2!="" ? " (" $2 ")" : "")}')"
+  [[ -z "$made" ]] || printf '\n**Decided by the agents:**\n\n%s\n' "$made"
+  printf '\nChecked by [exloom %s](https://github.com/Expeed-Software/exloom) · record in `%s`\n\n' "$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$_d/../.claude-plugin/plugin.json")" "$(xl_file "$b")"
+}
+
 said_to_record() {
   local g f said text by
   g="$(git rev-parse --git-common-dir)"; said=""; f="$g/exloom/$(xl_said "${CLAUDE_CODE_SESSION_ID:-}")"; [[ -f "$f" ]] && said="$(tr -d '\r' < "$f")"
@@ -68,8 +80,7 @@ case "${1:-status}" in
     [[ -z "$left" ]] || { printf 'exloom: uncommitted work is left; commit what belongs to the branch first:\n%s\n' "$left" >&2; exit 1; }
     git add -f -- "$(xl_file "$b")" && { git diff --cached --quiet -- "$(xl_file "$b")" || git commit -q -m "exloom: the record of $b" -- "$(xl_file "$b")"; }
     show "$b" HEAD HEAD
-    printf '\nFor the pull request:\n'
-    xl_record "$b" HEAD | xl_rows decision what why | awk -F'\t' '{printf "- %s%s\n", $1, ($2!="" ? " (" $2 ")" : "")}'
+    pr_note
     xl_open "$b" HEAD HEAD | while IFS= read -r t; do [[ -n "$t" ]] && printf 'ask\tPush branch %s although %s?\n' "$b" "$t"; done ;;
   *) echo "exloom: unknown command $1" >&2; exit 1 ;;
 esac

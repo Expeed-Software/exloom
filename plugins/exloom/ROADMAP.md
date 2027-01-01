@@ -8,14 +8,14 @@ Teams are moving from one developer driving one agent to a developer handing wor
 
 ## 8.0: the team on the developer's machine
 
-A lead that asks only the decisions a request leaves open and shows the spec for one approval; one builder that keeps its context and keeps the docs true; reviewers that report real situations; and a tester that checks every requirement. Nothing to configure. A push needs three facts on record: a person approved what was built, someone other than the author reviewed the final code, the tests pass with a test shown to catch the change.
+A lead agent that asks only the decisions a request leaves open and shows the spec for one approval; one builder agent that keeps its context and keeps the docs true; reviewer agents that report real situations; and a tester agent that checks every requirement. Nothing to configure. A push needs three facts on record: a person approved what was built, someone other than the author reviewed the final code, the tests pass with a test shown to catch the change.
 
 ## Next on the machine
 
 | Step | What | Why it comes here |
 |---|---|---|
-| 1 | **Numbers from real use.** Time, cost, and the share of reviewer problems that were real, per piece of work, on existing repositories. | Says where the team is slow or wrong, before anything is added. |
-| 2 | **Candidate: several pieces of work at once.** One lead per piece, each in its own folder, for work that does not share files. | Published results agree that agents in parallel help only on independent work; the numbers of step 1 say whether teams have enough of it. |
+| 1 | **Numbers from real use.** Time, cost, and the share of reviewer agent problems that were real, per piece of work, on existing repositories. | Says where the team is slow or wrong, before anything is added. |
+| 2 | **Candidate: several pieces of work at once.** One lead agent per piece, each in its own folder, for work that does not share files. | Published results agree that agents in parallel help only on independent work; the numbers of step 1 say whether teams have enough of it. |
 
 ## Off the developer's machine, in order
 

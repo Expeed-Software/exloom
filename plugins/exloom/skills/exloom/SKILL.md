@@ -75,7 +75,7 @@ Run `note "<what> -- <why>"` for each decision the team made that the request di
 
 If `finish` prints a question, `Push branch <branch> although <what is open>?`, something could not be settled. Tell the developer what and why, then ask it with AskUserQuestion, worded exactly, with the options `Yes` and `No`, and run `finish` again. With nobody here, end instead.
 
-Tell the developer, in a few lines: first, any serious old problem the team found, who it affects and what happens to them, with an offer to fix it on a branch of its own; then what was built, the three facts, the decisions made for them, and anything they should look at. Never push unasked. A push is `git push origin <branch>` as a command on its own; a pull request's body carries the lines `finish` printed.
+To the developer and in a pull request, say lead agent, builder agent, reviewer agent, tester agent, and "the agents" for all: people are leads and testers too. Tell the developer, in a few lines: first, any serious old problem the team found, who it affects and what happens to them, with an offer to fix it on a branch of its own; then what was built, the three facts, the decisions made for them, and anything they should look at. Never push unasked. A push is `git push origin <branch>` as a command on its own; a pull request's body ends with the note `finish` printed, word for word, its link included, whoever or whatever writes the rest.
 
 With nobody here, end with one line: `exloom: ready, <branch>` or `exloom: needs a decision, <branch>: <what is open>`.
 

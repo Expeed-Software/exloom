@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: The reviewer on exloom's team. Did not write the code. Reads a branch's change and reports what will go wrong for the people who use it. Started only by /exloom.
+description: The reviewer agent on exloom's team. Did not write the code. Reads a branch's change and reports what will go wrong for the people who use it. Started only by /exloom.
 tools: Read, Grep, Glob, Bash
 ---
 
