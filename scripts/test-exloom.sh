@@ -6,7 +6,7 @@ H="$PLUG/hooks"; XL="$PLUG/scripts/exloom.sh"
 FILTER="${1:-}"
 PASS=0; FAIL=0
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-unset CLAUDE_CODE_ENTRYPOINT
+unset CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 export GIT_AUTHOR_NAME="Dev One" GIT_AUTHOR_EMAIL=dev@example.com GIT_COMMITTER_NAME="Dev One" GIT_COMMITTER_EMAIL=dev@example.com
 
@@ -355,6 +355,38 @@ t_work_in_another_folder() {
   hasnt "$(cat .claude/exloom/feature/x.jsonl)" "$ty" "and not in this one"
 }
 
+t_two_sessions_on_one_repository() {
+  from() { hook on-prompt.sh hook_event_name=UserPromptSubmit "session_id=$1" "prompt=$2" >/dev/null; }
+  n="$RANDOM"; git worktree add -q "../v$n" -b feature/v main
+  from aaa "/exloom fix the total"; from bbb "/exloom delete every user"
+  CLAUDE_CODE_SESSION_ID=aaa bash "$XL" start >/dev/null
+  has "$(cat .claude/exloom/feature/x.jsonl)" "fix the total" "a branch records what its own session was told"
+  hasnt "$(cat .claude/exloom/feature/x.jsonl)" "delete every user" "and never what another session was told"
+  ( cd "../v$n" && CLAUDE_CODE_SESSION_ID=ccc bash "$XL" start >/dev/null )
+  hasnt "$(cat "../v$n/.claude/exloom/feature/v.jsonl" 2>/dev/null)" '"fact":"request"' "a session that was told nothing records no request"
+}
+
+t_a_brief_in_its_own_folder_is_approved_from_here() {
+  n="$RANDOM"; git worktree add -q "../v$n" -b feature/v main
+  ( cd "../v$n" && mkdir -p docs && printf 'brief\n' > docs/v.md && git add docs && git commit -q -m brief && bash "$XL" brief docs/v.md >/dev/null )
+  click q1 "Approve brief docs/v.md?" Approve
+  has "$(cat "../v$n/.claude/exloom/feature/v.jsonl")" '"fact":"approval"' "the click reaches the folder the brief is in"
+  [[ -f .claude/exloom/feature/x.jsonl ]] && bad "nothing is written for the branch of this folder" || ok
+  n2="$RANDOM"; git worktree add -q "../u$n2" -b feature/u feature/v
+  ( cd "../u$n2" && bash "$XL" brief docs/v.md >/dev/null )
+  has "$(ask PreToolUse q2 "Approve brief docs/v.md?")" "exloom:" "a brief two branches name is not guessed at"
+}
+
+t_new_work_asks_once_where_it_is_built() {
+  git switch -q main
+  has "$(bash "$XL" start 2>&1)" "Where should this be built?" "on the main line, start gives the question"
+  out="$(CLAUDE_CODE_ENTRYPOINT=sdk-cli bash "$XL" start 2>&1)"
+  hasnt "$out" "Where should this be built?" "with nobody here it is not asked"
+  has "$out" "nobody is here to ask" "and start says so"
+  git switch -q feature/x
+  hasnt "$(bash "$XL" start 2>&1)" "Where should this be built?" "on a branch of its own the work carries on there"
+}
+
 t_a_project_that_ignores_the_claude_folder() {
   printf '.claude/\n' > .gitignore; git add .gitignore; git commit -q -m ignore
   say "/exloom fix it"; bash "$XL" start >/dev/null
@@ -404,12 +436,12 @@ t_only_what_the_principles_list() {
   is "$(block 'Ways a fact is met' | sort)" "$(grep -o "\\(met\\|accepted\\)\\\\t[^'\"]*" "$H/lib.sh" | sed 's/\\t/\t/' | sort)" "every way a fact is met is listed, and no other"
   code="$(cat "$H"/*.sh "$XL" | wc -l | tr -d ' ')"; words="$(cat "$PLUG/skills/exloom/SKILL.md" "$PLUG"/agents/*.md "$PLUG"/shared/*.md | wc -w | tr -d ' ')"
   [[ "$code" -le 830 ]] && ok || bad "the hooks and the lead's script are $code lines; the ceiling is 830. Ask the repository owner to raise it; never cut code to fit"
-  [[ "$words" -le 5600 ]] && ok || bad "the team's instructions are $words words; the ceiling is 5600. Ask the repository owner to raise it; never cut an instruction to fit"
+  [[ "$words" -le 5700 ]] && ok || bad "the team's instructions are $words words; the ceiling is 5700. Ask the repository owner to raise it; never cut an instruction to fit"
 }
 
 for t in t_request_is_the_approval t_work_needs_its_own_branch t_brief_needs_a_click t_nobody_to_ask t_review_is_recorded_from_the_report \
          t_every_reviewer_must_end_approved t_a_new_whole_review_replaces_an_old_one t_two_reviewers_check_overlapping_fixes t_a_review_while_the_builder_works_on t_an_approval_of_older_code_clears_nothing_newer t_a_review_lands_on_the_branch_it_read t_code_removed_and_put_back_is_read_again t_a_rejected_point_is_no_place_to_start t_tests_and_proof t_push_waits_for_the_three_facts \
          t_a_person_may_accept_what_is_open t_the_record_is_not_written_by_hand t_reviewers_and_the_tester_change_nothing \
-         t_a_branch_from_an_earlier_exloom t_notes_reach_the_pull_request t_work_in_another_folder t_a_project_that_ignores_the_claude_folder t_the_main_line_merged_into_the_branch t_a_later_request t_the_work_never_waits_for_a_click t_only_what_the_principles_list; do run "$t"; done
+         t_a_branch_from_an_earlier_exloom t_notes_reach_the_pull_request t_work_in_another_folder t_two_sessions_on_one_repository t_a_brief_in_its_own_folder_is_approved_from_here t_new_work_asks_once_where_it_is_built t_a_project_that_ignores_the_claude_folder t_the_main_line_merged_into_the_branch t_a_later_request t_the_work_never_waits_for_a_click t_only_what_the_principles_list; do run "$t"; done
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

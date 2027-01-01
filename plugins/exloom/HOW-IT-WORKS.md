@@ -6,7 +6,7 @@ exloom has two halves: a team that does the work, and a record that lets others 
 
 | Step | Who | What happens |
 |---|---|---|
-| Understand | Lead | Reads the request and the code it touches. Puts the work on its own branch. Asks nothing the code or the request answers. |
+| Understand | Lead | Reads the request and the code it touches. Puts the work on its own branch, and asks once whether to build it in this folder or in a folder of its own, so that other work can go on here; it does not ask when the developer said, or when this folder holds other work. Asks nothing the code or the request answers. |
 | Ask | Lead, developer | When the request leaves decisions open that change what is built, the lead asks them first, each with options and its recommendation, a few at a time. It never asks what the code answers. A request that settles the outcome needs no questions and is the approval. |
 | Brief | Lead | The spec, written from the request and the answers, in the project's own format, else at `docs/exloom/`: what it is for and what is out, numbered requirements with Given / When / Then acceptance criteria, and a short design. A spec the developer gave is the brief. |
 | Approve | Developer | The path and a summary on screen, the developer's answers first, and one question: `Approve brief <path>?`. Nothing is built before it. With nobody present, the lead decides, marks each decision `[assumed]`, and the record says the run stood in. |
@@ -24,7 +24,7 @@ One file per branch: `.claude/exloom/<branch>.jsonl`, a JSON object per line, co
 
 | Line | Written when | By |
 |---|---|---|
-| `request` | The lead starts work | `scripts/exloom.sh start`, from the developer's last message as `hooks/on-prompt.sh` kept it |
+| `request` | The lead starts work | `scripts/exloom.sh start`, from the developer's last message in that session, as `hooks/on-prompt.sh` kept it |
 | `brief` | The lead names a brief | `scripts/exloom.sh brief` |
 | `approval` | The developer clicks Approve on `Approve brief <path>?` | `hooks/on-answer.sh`, with the brief's content hash |
 | `stand-in` | A run with nobody present stands in for the approval | `scripts/exloom.sh stand-in` |

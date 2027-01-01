@@ -27,7 +27,12 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/exloom.sh" <start | asked | brief <path> | s
 
 Read what the developer said, then the code it touches. Never ask what kind of work it is, how to review it, or anything the code or the request answers. Ask the developer only for a decision that is theirs and that you cannot make well for them.
 
-The work lives on a branch of its own. On the main line, create one from it (`git switch -c <name>`). If this folder holds someone's unfinished work that is not part of this, leave it alone and give the work its own folder (`git worktree add <folder> -b <name>`); then tell every agent that folder. Run `start`: it puts the developer's request on the record in their own words and prints where the branch stands. On a branch that already has work, `start` shows which facts are open; carry on from there.
+The work lives on a branch of its own. Run `start`. On the main line it prints `Where should this be built?`: unless the developer already said, ask that with AskUserQuestion, worded exactly, together with section 2's questions. The options are `This folder` (one task at a time) and `Its own folder` (other work can go on here meanwhile; packages may need installing); recommend the first for a small fix.
+
+- **This folder:** `git switch -c <name>`.
+- **Its own folder**, also when nobody is here or this folder holds other work (uncommitted, or another request on its branch's record): `git worktree add ../<repository>.worktrees/<name> -b <name> <main line>`. Install what the project needs there, with its own test database and ports where the project allows. Tell every agent the folder, and the developer its path, now and at the end.
+
+Then run `start` there: it puts the developer's request on the record in their own words and prints where the branch stands. On a branch that already has work, `start` shows which facts are open; carry on from there.
 
 If the project's CLAUDE.md does not say how to build, test and run it, the builder's first commit adds what is missing; say so in one line. Nobody rewrites what is there.
 

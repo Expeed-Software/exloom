@@ -9,5 +9,6 @@ g="$(git rev-parse --git-common-dir 2>/dev/null)" || exit 0
 text="$(xl_in prompt)"
 case "$text" in ''|'<task-notification>'*|'<system'*|'<local-command'*|'<command-'*) exit 0 ;; esac
 mkdir -p "$g/exloom" 2>/dev/null || exit 0
-xl_line fact said text "$(printf '%s' "$text" | cut -c1-4000)" by "$(xl_who)" at "$(xl_now)" > "$g/exloom/said" 2>/dev/null
+find "$g/exloom" -name 'said.*' -mtime +30 -delete 2>/dev/null
+xl_line fact said text "$(printf '%s' "$text" | cut -c1-4000)" by "$(xl_who)" at "$(xl_now)" > "$g/exloom/$(xl_said "$(xl_in session_id)")" 2>/dev/null
 exit 0

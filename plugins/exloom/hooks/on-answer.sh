@@ -24,12 +24,17 @@ for q in (d.get("tool_input") or {}).get("questions") or []:
 }
 
 about() {
-  local q="$1" b w p t
+  local q="$1" b w p t found=""
   if [[ "$q" == "Approve brief "*"?" ]]; then
     p="${q#Approve brief }"; p="${p%\?}"
-    b="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
-    [[ -f "$p" && "$(xl_record "$b" disk | xl_rows brief path | tail -1)" == "$p" ]] || return 1
-    printf 'brief\t%s\t%s\t%s\t%s\n' "$b" "$top" "$p" "$(git hash-object -- "$p" 2>/dev/null)"
+    while IFS=$'\t' read -r w b; do
+      ( cd "$w" 2>/dev/null && [[ -f "$p" && "$(xl_record "$b" disk | xl_rows brief path | tail -1)" == "$p" ]] ) || continue
+      [[ "$b" == "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" ]] && { found="$w"$'\t'"$b"$'\n'; break; }
+      found+="$w"$'\t'"$b"$'\n'
+    done < <(git worktree list --porcelain 2>/dev/null | tr -d '\r' | awk '/^worktree /{w=substr($0,10)} /^branch refs\/heads\//{print w "\t" substr($0,19)}')
+    [[ "$(printf '%s' "$found" | wc -l)" -eq 1 ]] || return 1
+    IFS=$'\t' read -r w b <<< "$found"
+    printf 'brief\t%s\t%s\t%s\t%s\n' "$b" "$w" "$p" "$(git -C "$w" hash-object -- "$p" 2>/dev/null)"
   elif [[ "$q" == "Push branch "*" although "*"?" ]]; then
     b="${q#Push branch }"; b="${b%% although *}"; t="${q#* although }"; t="${t%\?}"
     w="$(xl_worktree_of "$b")"; [[ -n "$w" ]] || return 1
