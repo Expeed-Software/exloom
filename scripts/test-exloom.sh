@@ -125,7 +125,7 @@ Who: anyone. What goes wrong: the total is wrong." >/dev/null
   printf 'three\n' >> app.txt; git commit -q -am fix; t2="$(git rev-parse HEAD)"
   has "$(fact reviewed)" "open	the code changed after the review" "a later commit is not reviewed"
   review r1 "$t" "$t2" all APPROVED "FIXED 1" >/dev/null
-  has "$(fact reviewed)" "met	the review approved this code" "the check of the fix completes the chain"
+  has "$(fact reviewed)" "met	the reviewer agent approved this code" "the check of the fix completes the chain"
   git add .claude/exloom; git commit -q -m record
   has "$(fact reviewed)" "met" "committing the record changes no code"
 }
@@ -243,7 +243,7 @@ t_tests_and_proof() {
   git checkout -q -- app.txt
   tested "$t" FAILED PROVED >/dev/null; has "$(fact tested)" "open	the tests fail" "failed"
   tested "$t" PASSED NOT_PROVED >/dev/null; has "$(fact tested)" "open	no test is shown to catch the change" "not proved"
-  tested "$t" PASSED PROVED >/dev/null; has "$(fact tested)" "met	the tests passed at ${t:0:12}, and a new test fails without the change" "passed and proved"
+  tested "$t" PASSED PROVED >/dev/null; has "$(fact tested)" "met	the tester agent ran the tests and they passed at ${t:0:12}, and a new test fails without the change" "passed and proved"
   tested "$t" PASSED NOT_RUNNABLE >/dev/null; has "$(fact tested)" "met" "tests that need the change to build"
   printf 'three\n' >> app.txt; git commit -q -am more
   has "$(fact tested)" "open	the code changed after the tests ran" "a later commit is not tested"
@@ -345,8 +345,9 @@ t_notes_reach_the_pull_request() {
   bash "$XL" note "Entrant counts come from three season-wide reads -- the plan asks for no query per event"
   out="$(bash "$XL" finish)"
   has "$out" "- Entrant counts come from three season-wide reads (the plan asks for no query per event)" "the decision is listed"
+  has "$out" "Decided by the agents" "and nobody takes it for a decision of the developers"
   has "$out" "## exloom: ready to merge" "the note says where the branch stands"
-  has "$out" "| The final code was reviewed | Passed | the review approved this code |" "each fact is shown with how it was met"
+  has "$out" "| The final code was reviewed | Passed | the reviewer agent approved this code |" "each fact is shown with how it was met"
   has "$out" "Checked by [exloom $(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$PLUG/.claude-plugin/plugin.json")](https://github.com/Expeed-Software/exloom)" "the note links to exloom and names its version"
   printf 'more\n' >> a.txt; git add a.txt; git commit -q -m more; out="$(bash "$XL" finish)"
   has "$out" "## exloom: not ready" "code changed since the review is not called ready"

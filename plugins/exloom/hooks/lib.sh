@@ -260,7 +260,7 @@ xl_facts() {
     END{for (k in v) if (v[k]!="APPROVED" && (ty[k]=="exloom:reviewer" ? at[k]>=full : ok[ty[k]]<at[k])) c++; print c+0}')"
   if [[ -n "$cov" ]]; then
     if ! xl_same "$cov" "$tip"; then XL_G2=$'open\tthe code changed after the review'
-    elif [[ "$last" == APPROVED && "$pend" == 0 ]]; then XL_G2=$'met\tthe review approved this code'
+    elif [[ "$last" == APPROVED && "$pend" == 0 ]]; then XL_G2=$'met\tthe reviewer agent approved this code'
     else XL_G2=$'open\tthe review left problems open'; fi
   fi
 
@@ -270,10 +270,10 @@ xl_facts() {
     if ! xl_same "$th" "$tip"; then XL_G3=$'open\tthe code changed after the tests ran'
     elif [[ "$tr" != PASSED ]]; then XL_G3=$'open\tthe tests fail'
     else case "$tp" in
-      PROVED) XL_G3="$(printf 'met\tthe tests passed at %s, and a new test fails without the change' "${th:0:12}")" ;;
-      CARRIED) XL_G3="$(printf 'met\tthe tests passed at %s; the proof from earlier on the branch still holds' "${th:0:12}")" ;;
-      NOT_TESTABLE) XL_G3="$(printf 'met\tthe tests passed at %s; the change has nothing a test could notice' "${th:0:12}")" ;;
-      NOT_RUNNABLE) XL_G3="$(printf 'met\tthe tests passed at %s; the new tests cannot be built without the change' "${th:0:12}")" ;;
+      PROVED) XL_G3="$(printf 'met\tthe tester agent ran the tests and they passed at %s, and a new test fails without the change' "${th:0:12}")" ;;
+      CARRIED) XL_G3="$(printf 'met\tthe tester agent ran the tests and they passed at %s; the proof from earlier on the branch still holds' "${th:0:12}")" ;;
+      NOT_TESTABLE) XL_G3="$(printf 'met\tthe tester agent ran the tests and they passed at %s; the change has nothing a test could notice' "${th:0:12}")" ;;
+      NOT_RUNNABLE) XL_G3="$(printf 'met\tthe tester agent ran the tests and they passed at %s; the new tests cannot be built without the change' "${th:0:12}")" ;;
       *) XL_G3=$'open\tno test is shown to catch the change' ;;
     esac; fi
   fi

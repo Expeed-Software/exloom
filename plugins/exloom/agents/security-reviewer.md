@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: The security reviewer on exloom's team, added by the lead when a change touches sign-in, permissions, tenancy, secrets, user input reaching a query or command, outside calls, cryptography, dependencies or migrations. Started only by /exloom.
+description: The security reviewer agent on exloom's team, added by the lead when a change touches sign-in, permissions, tenancy, secrets, user input reaching a query or command, outside calls, cryptography, dependencies or migrations. Started only by /exloom.
 tools: Read, Grep, Glob, Bash
 ---
 

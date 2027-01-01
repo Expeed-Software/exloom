@@ -14,11 +14,11 @@ A branch can be pushed only when three facts are on record:
 
 ## How the promise is kept
 
-- **The work comes first.** The builder's aim is that the thing works for real people in real situations. A checklist is a reminder of easy mistakes, never the goal.
-- **Evidence, not claims.** A fact counts only when exloom recorded it from what happened: the developer's own words or click, a reviewer's verdict, the report of the tester, who wrote none of the code. The builder saying it is done counts for nothing.
-- **Nobody marks their own work.** The builder does not review. The reviewer does not fix: a problem goes back to the builder that wrote the code. Nothing writes its own record.
-- **Judgment, not fixed rules.** The lead reads the request and the code and decides how the work should go: whether the developer has anything to approve, who reviews, what a later change needs. It says what it decided and why. Only the promise is fixed.
-- **A problem is a real situation.** A reviewer reports who does what, in which state, and what goes wrong for them, with the evidence. What cannot be said that way is not reported, stored or fixed.
+- **The work comes first.** The builder agent's aim is that the thing works for real people in real situations. A checklist is a reminder of easy mistakes, never the goal.
+- **Evidence, not claims.** A fact counts only when exloom recorded it from what happened: the developer's own words or click, a reviewer agent's verdict, the report of the tester agent, who wrote none of the code. The builder agent saying it is done counts for nothing.
+- **Nobody marks their own work.** The builder agent does not review. The reviewer agent does not fix: a problem goes back to the builder agent that wrote the code. Nothing writes its own record.
+- **Judgment, not fixed rules.** The lead agent reads the request and the code and decides how the work should go: whether the developer has anything to approve, who reviews, what a later change needs. It says what it decided and why. Only the promise is fixed.
+- **A problem is a real situation.** A reviewer agent reports who does what, in which state, and what goes wrong for them, with the evidence. What cannot be said that way is not reported, stored or fixed.
 - **The developer is needed twice at most.** At the start, for the decisions the request leaves open and to approve the brief written from their answers. At the end, only for something that could not be settled. In between the team works alone and asks nothing it can decide.
 - **Existing code wins.** exloom follows the project's conventions and never rewrites what was there before the branch.
 - **Nothing to configure.** Anything accepted is accepted by a person, on that branch, with their name on the record.
@@ -48,10 +48,10 @@ Push branch <branch> although <what is open>?
 met	%s approved %s
 accepted	nobody was there to approve %s; the run stood in
 met	the request is the approval: the developer stated the outcome
-met	the review approved this code
-met	the tests passed at %s, and a new test fails without the change
-met	the tests passed at %s; the proof from earlier on the branch still holds
-met	the tests passed at %s; the change has nothing a test could notice
-met	the tests passed at %s; the new tests cannot be built without the change
+met	the reviewer agent approved this code
+met	the tester agent ran the tests and they passed at %s, and a new test fails without the change
+met	the tester agent ran the tests and they passed at %s; the proof from earlier on the branch still holds
+met	the tester agent ran the tests and they passed at %s; the change has nothing a test could notice
+met	the tester agent ran the tests and they passed at %s; the new tests cannot be built without the change
 accepted	a person accepted that %s
 ```

@@ -24,7 +24,7 @@ pr_note() {
   done
   printf '\nFor the end of the pull request, word for word:\n\n## exloom: %s\n\n| Check | Result | How |\n|---|---|---|\n%s' "$ready" "$rows"
   made="$(xl_record "$b" HEAD | xl_rows decision what why | awk -F'\t' '{printf "- %s%s\n", $1, ($2!="" ? " (" $2 ")" : "")}')"
-  [[ -z "$made" ]] || printf '\n**Decided by the team:**\n\n%s\n' "$made"
+  [[ -z "$made" ]] || printf '\n**Decided by the agents:**\n\n%s\n' "$made"
   printf '\nChecked by [exloom %s](https://github.com/Expeed-Software/exloom) · record in `%s`\n\n' "$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$_d/../.claude-plugin/plugin.json")" "$(xl_file "$b")"
 }
 
