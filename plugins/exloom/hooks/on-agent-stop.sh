@@ -24,6 +24,18 @@ folder_at() {
   done < <(git worktree list --porcelain 2>/dev/null | tr -d '\r' | awk '/^worktree /{w=substr($0,10)} /^branch refs\/heads\//{print w "\t" substr($0,19)}')
   return 1
 }
+folder_with() {
+  local w b at here found=""
+  here="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  while IFS=$'\t' read -r w b; do
+    [[ -s "$w/$(xl_file "$b")" ]] && git merge-base --is-ancestor "$1" "refs/heads/$b" 2>/dev/null || continue
+    at="$(xl_base "refs/heads/$b")"
+    [[ -n "$at" ]] && git merge-base --is-ancestor "$1" "$at" 2>/dev/null && continue
+    [[ "$b" == "$here" ]] && { printf '%s\t%s\n' "$w" "$b"; return 0; }
+    found+="$w"$'\t'"$b"$'\n'
+  done < <(git worktree list --porcelain 2>/dev/null | tr -d '\r' | awk '/^worktree /{w=substr($0,10)} /^branch refs\/heads\//{print w "\t" substr($0,19)}')
+  [[ "$(printf '%s' "$found" | wc -l)" -eq 1 ]] && printf '%s' "$found"
+}
 
 if [[ "$who" == exloom:tester ]]; then
   sha="$(last TESTED)"; res="$(last TESTS)"; proof="$(last PROOF)"
@@ -43,9 +55,13 @@ from="$(git rev-parse -q --verify "${range%%..*}^{commit}" 2>/dev/null)"; to="$(
 [[ "$range" == *..* && -n "$from" && -n "$to" && -n "$scope" && "$verdict" =~ ^(APPROVED|CHANGES)$ ]] \
   || back "End your report with these three lines, filled in: REVIEWED: <first commit>..<last commit> (the range you read), SCOPE: all (or the area you were given), VERDICT: APPROVED or CHANGES."
 git merge-base --is-ancestor "$from" "$to" 2>/dev/null || back "REVIEWED must run from an earlier commit to a later one on the branch."
-at="$(folder_at "$to")" || back "REVIEWED ends at $to, which is not the tip of a checked-out branch. Review the branch as it is now and name that commit."
-IFS=$'\t' read -r w b <<< "$at"
 [[ "$scope" == all || "$scope" == ALL || "$scope" == All ]] && scope=all
 printf '%s\n' "$msg" | tr -d '\r*`#' | grep -Eq '^[[:space:]]*PROBLEM([[:space:]]+[0-9]+)?:' && verdict=CHANGES
+if ! at="$(folder_at "$to")"; then
+  at="$(folder_with "$to")"
+  [[ -n "$at" ]] || back "REVIEWED ends at $to, which is not on a checked-out branch exloom works on. Name the last commit of the branch that you read."
+  [[ "$verdict" == CHANGES || "$who $scope" == "exloom:reviewer all" ]] || back "REVIEWED ends at $to, and the branch has moved on. Review the branch as it is now and name its last commit."
+fi
+IFS=$'\t' read -r w b <<< "$at"
 ( cd "$w" && xl_append "$b" fact review agent "$who" id "$id" from "$from" to "$to" scope "$scope" verdict "$verdict" report "$(printf '%s' "$msg" | cut -c1-8000)" )
 exit 0

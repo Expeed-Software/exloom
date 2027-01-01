@@ -27,7 +27,12 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/exloom.sh" <start | asked | brief <path> | s
 
 Read what the developer said, then the code it touches. Never ask what kind of work it is, how to review it, or anything the code or the request answers. Ask the developer only for a decision that is theirs and that you cannot make well for them.
 
-The work lives on a branch of its own. On the main line, create one from it (`git switch -c <name>`). If this folder holds someone's unfinished work that is not part of this, leave it alone and give the work its own folder (`git worktree add <folder> -b <name>`); then tell every agent that folder. Run `start`: it puts the developer's request on the record in their own words and prints where the branch stands. On a branch that already has work, `start` shows which facts are open; carry on from there.
+The work lives on a branch of its own. Run `start`. On the main line it prints `Where should this be built?`: unless the developer already said, ask that with AskUserQuestion, worded exactly, together with section 2's questions. The options are `This folder` (one task at a time) and `Its own folder` (other work can go on here meanwhile; packages may need installing); recommend the first for a small fix.
+
+- **This folder:** `git switch -c <name>`.
+- **Its own folder**, also when nobody is here or this folder holds other work (uncommitted, or another request on its branch's record): `git worktree add ../<repository>.worktrees/<name> -b <name> <main line>`. Install what the project needs there, with its own test database and ports where the project allows. Tell every agent the folder, and the developer its path, now and at the end.
+
+Then run `start` there: it puts the developer's request on the record in their own words and prints where the branch stands. On a branch that already has work, `start` shows which facts are open; carry on from there.
 
 If the project's CLAUDE.md does not say how to build, test and run it, the builder's first commit adds what is missing; say so in one line. Nobody rewrites what is there.
 
@@ -44,13 +49,15 @@ When `start` printed that nobody is here to ask, never call AskUserQuestion: dec
 
 Start one `exloom:builder` with the Agent tool. Give it the request in the developer's words, the brief's path, the folder, the branch and the base commit, and what you learned from the code that will save it time, such as the pattern to follow and the files that matter. Say what must be true when it is done, never how to write it. One builder does the whole work and keeps what it learns. Larger work goes to it in slices of about half an hour: each names the brief's situations it builds, works on its own, and is committed before you send the next with SendMessage. Every situation is in a slice. With a person here, run it in the background and say it has started; with nobody here, run it in the foreground.
 
+Large work is reviewed while it is built, so a mistake is found before more is built on it. In the message that sends the next slice, also have an `exloom:reviewer` read the one just committed: section 4's prompt, the situations of that slice, and `The builder is working on in this folder: read files as they are at <tip>, with git show and git grep.` Its problems go to the builder ahead of the slice after. The same reviewer follows the work to its end: each time, send it `Next: git diff <the tip it last read>..<new tip>. It holds the fixes for your problems.`
+
 When it reports, check that its work is committed. A line `Needs the developer:` is put to the developer as it stands. If the builder can no longer be reached, a new one reads `.claude/exloom-notes.md` and the commits, and carries on.
 
 ## 4. Have it reviewed
 
 Decide who reviews from the change itself (`git diff --stat <base>..HEAD`):
 
-- One `exloom:reviewer` reads the whole change. Always.
+- One `exloom:reviewer` reads the whole change. Always; on work reviewed while it was built, a new one.
 - A change too large for one careful read gets more reviewers, each given one area, started in the same message. The one reading the whole change then looks hardest at how the areas fit.
 - A change that touches sign-in, permissions, tenancy, secrets, input that reaches a query or a command, outside calls, cryptography, dependencies or migrations also gets `exloom:security-reviewer`.
 

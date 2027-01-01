@@ -168,6 +168,7 @@ for l in sys.stdin:
 xl_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 xl_who() { git config user.name 2>/dev/null | tr -cd 'A-Za-z0-9 ._-' | cut -c1-60; }
 xl_no_person() { case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) return 0 ;; esac; return 1; }
+xl_said() { printf 'said.%s' "$(printf '%s' "$1" | tr -cd 'A-Za-z0-9-' | cut -c1-64)"; }
 xl_file() { printf '%s/%s.jsonl' "$XL_DIR" "$1"; }
 
 xl_record() {

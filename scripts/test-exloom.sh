@@ -6,7 +6,7 @@ H="$PLUG/hooks"; XL="$PLUG/scripts/exloom.sh"
 FILTER="${1:-}"
 PASS=0; FAIL=0
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-unset CLAUDE_CODE_ENTRYPOINT
+unset CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 export GIT_AUTHOR_NAME="Dev One" GIT_AUTHOR_EMAIL=dev@example.com GIT_COMMITTER_NAME="Dev One" GIT_COMMITTER_EMAIL=dev@example.com
 
@@ -118,7 +118,7 @@ t_review_is_recorded_from_the_report() {
   is "$(hook on-agent-stop.sh hook_event_name=SubagentStop agent_type=exloom:reviewer agent_id=r1 stop_hook_active=true "last_assistant_message=All good.")" "" "only once"
   is "$(hook on-agent-stop.sh hook_event_name=SubagentStop agent_type=exloom:builder agent_id=b1 "last_assistant_message=VERDICT: APPROVED")" "" "a builder's word records nothing"
   [[ -f .claude/exloom/feature/x.jsonl ]] && bad "nothing recorded yet" || ok
-  has "$(review r1 "$b" "$(git rev-parse main)" all APPROVED)" "not the tip" "a review of another commit goes back"
+  has "$(review r1 "$b" "$(git rev-parse main)" all APPROVED)" "not on a checked-out branch" "a review of another commit goes back"
   review r1 "$b" "$t" all APPROVED "PROBLEM 1: app.txt:2
 Who: anyone. What goes wrong: the total is wrong." >/dev/null
   has "$(fact reviewed)" "open	the review left problems open" "approved over a listed problem is stored as changes"
@@ -158,6 +158,50 @@ t_two_reviewers_check_overlapping_fixes() {
   printf 'six\n' >> app.txt; git commit -q -am "fix four"; t5="$(git rev-parse HEAD)"
   review r1 "$t4" "$t5" all APPROVED >/dev/null
   has "$(fact reviewed)" "open	the code changed after the review" "a commit nobody read still holds the branch"
+}
+
+t_a_review_while_the_builder_works_on() {
+  say "/exloom fix the total"; bash "$XL" start >/dev/null
+  b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"
+  printf 'three\n' >> app.txt; git commit -q -am "the next slice"; t2="$(git rev-parse HEAD)"
+  is "$(review r1 "$b" "$t" all CHANGES)" "" "a review of the slice before is taken, not sent back"
+  has "$(fact reviewed)" "open	the code changed after the review" "the next slice is still to be read"
+  review r1 "$t" "$t2" all APPROVED >/dev/null
+  has "$(fact reviewed)" "met" "the same reviewer reading on covers the whole branch"
+  printf 'four\n' >> app.txt; git commit -q -am "one more"
+  has "$(fact reviewed)" "open" "a commit after it holds the branch again"
+  has "$(hook on-agent-stop.sh hook_event_name=SubagentStop agent_type=exloom:tester agent_id=t1 "last_assistant_message=TESTED: $t2
+TESTS: PASSED
+PROOF: PROVED")" "not the tip" "the tests still count only for the newest commit"
+  git switch -q main; printf 'm\n' > m.txt; git add m.txt; git commit -q -m m; printf 'm2\n' > m.txt; git commit -q -am m2; git switch -q feature/x
+  has "$(review r2 "$b" "$(git rev-parse main~1)" all APPROVED)" "not on a checked-out branch exloom works on" "a commit of the main line is no review of this branch"
+}
+
+t_an_approval_of_older_code_clears_nothing_newer() {
+  say "/exloom fix the total"; bash "$XL" start >/dev/null
+  b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"
+  printf 'three\n' >> app.txt; git commit -q -am "sign-in"; t2="$(git rev-parse HEAD)"
+  review r1 "$b" "$t2" all APPROVED >/dev/null
+  AGENT=exloom:security-reviewer review s1 "$b" "$t2" security CHANGES >/dev/null
+  has "$(AGENT=exloom:security-reviewer review s2 "$b" "$t" security APPROVED)" "as it is now" "a security approval of older code goes back"
+  has "$(review a1 "$b" "$t" docs APPROVED)" "as it is now" "so does an area's"
+  has "$(fact reviewed)" "open	the review left problems open" "the newer rejection stands"
+  printf 'four\n' >> app.txt; git commit -q -am "next"
+  is "$(AGENT=exloom:security-reviewer review s3 "$b" "$t2" security CHANGES)" "" "problems found in older code are always taken"
+}
+
+t_a_review_lands_on_the_branch_it_read() {
+  say "/exloom fix the total"; bash "$XL" start >/dev/null
+  b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"; n="$RANDOM"
+  git worktree add -q "../s$n" -b feature/a-stacked && git worktree add -q "../z$n" -b feature/z main
+  ( cd "../s$n" && say "/exloom build on it" && bash "$XL" start >/dev/null && printf 'y\n' > y.txt && git add y.txt && git commit -q -m y )
+  printf 'three\n' >> app.txt; git commit -q -am "the next slice"
+  has "$(cd "../z$n" && review r1 "$b" "$t" all CHANGES)" "not on a checked-out branch" "a commit of two branches, read from neither, goes back"
+  review r1 "$b" "$t" all CHANGES >/dev/null
+  has "$(cat .claude/exloom/feature/x.jsonl)" '"fact":"review"' "the branch of this folder gets its review"
+  hasnt "$(cat "../s$n/.claude/exloom/feature/a-stacked.jsonl")" '"fact":"review"' "the branch stacked on it does not"
+  ( cd "../z$n" && review r1 "$t" "$(git rev-parse feature/x)" all CHANGES >/dev/null )
+  is "$(grep -c '"fact":"review"' .claude/exloom/feature/x.jsonl)" 2 "read from another folder, it still reaches the one branch it can be"
 }
 
 t_a_new_whole_review_replaces_an_old_one() {
@@ -311,6 +355,38 @@ t_work_in_another_folder() {
   hasnt "$(cat .claude/exloom/feature/x.jsonl)" "$ty" "and not in this one"
 }
 
+t_two_sessions_on_one_repository() {
+  from() { hook on-prompt.sh hook_event_name=UserPromptSubmit "session_id=$1" "prompt=$2" >/dev/null; }
+  n="$RANDOM"; git worktree add -q "../v$n" -b feature/v main
+  from aaa "/exloom fix the total"; from bbb "/exloom delete every user"
+  CLAUDE_CODE_SESSION_ID=aaa bash "$XL" start >/dev/null
+  has "$(cat .claude/exloom/feature/x.jsonl)" "fix the total" "a branch records what its own session was told"
+  hasnt "$(cat .claude/exloom/feature/x.jsonl)" "delete every user" "and never what another session was told"
+  ( cd "../v$n" && CLAUDE_CODE_SESSION_ID=ccc bash "$XL" start >/dev/null )
+  hasnt "$(cat "../v$n/.claude/exloom/feature/v.jsonl" 2>/dev/null)" '"fact":"request"' "a session that was told nothing records no request"
+}
+
+t_a_brief_in_its_own_folder_is_approved_from_here() {
+  n="$RANDOM"; git worktree add -q "../v$n" -b feature/v main
+  ( cd "../v$n" && mkdir -p docs && printf 'brief\n' > docs/v.md && git add docs && git commit -q -m brief && bash "$XL" brief docs/v.md >/dev/null )
+  click q1 "Approve brief docs/v.md?" Approve
+  has "$(cat "../v$n/.claude/exloom/feature/v.jsonl")" '"fact":"approval"' "the click reaches the folder the brief is in"
+  [[ -f .claude/exloom/feature/x.jsonl ]] && bad "nothing is written for the branch of this folder" || ok
+  n2="$RANDOM"; git worktree add -q "../u$n2" -b feature/u feature/v
+  ( cd "../u$n2" && bash "$XL" brief docs/v.md >/dev/null )
+  has "$(ask PreToolUse q2 "Approve brief docs/v.md?")" "exloom:" "a brief two branches name is not guessed at"
+}
+
+t_new_work_asks_once_where_it_is_built() {
+  git switch -q main
+  has "$(bash "$XL" start 2>&1)" "Where should this be built?" "on the main line, start gives the question"
+  out="$(CLAUDE_CODE_ENTRYPOINT=sdk-cli bash "$XL" start 2>&1)"
+  hasnt "$out" "Where should this be built?" "with nobody here it is not asked"
+  has "$out" "nobody is here to ask" "and start says so"
+  git switch -q feature/x
+  hasnt "$(bash "$XL" start 2>&1)" "Where should this be built?" "on a branch of its own the work carries on there"
+}
+
 t_a_project_that_ignores_the_claude_folder() {
   printf '.claude/\n' > .gitignore; git add .gitignore; git commit -q -m ignore
   say "/exloom fix it"; bash "$XL" start >/dev/null
@@ -360,12 +436,12 @@ t_only_what_the_principles_list() {
   is "$(block 'Ways a fact is met' | sort)" "$(grep -o "\\(met\\|accepted\\)\\\\t[^'\"]*" "$H/lib.sh" | sed 's/\\t/\t/' | sort)" "every way a fact is met is listed, and no other"
   code="$(cat "$H"/*.sh "$XL" | wc -l | tr -d ' ')"; words="$(cat "$PLUG/skills/exloom/SKILL.md" "$PLUG"/agents/*.md "$PLUG"/shared/*.md | wc -w | tr -d ' ')"
   [[ "$code" -le 830 ]] && ok || bad "the hooks and the lead's script are $code lines; the ceiling is 830. Ask the repository owner to raise it; never cut code to fit"
-  [[ "$words" -le 5400 ]] && ok || bad "the team's instructions are $words words; the ceiling is 5400. Ask the repository owner to raise it; never cut an instruction to fit"
+  [[ "$words" -le 5700 ]] && ok || bad "the team's instructions are $words words; the ceiling is 5700. Ask the repository owner to raise it; never cut an instruction to fit"
 }
 
 for t in t_request_is_the_approval t_work_needs_its_own_branch t_brief_needs_a_click t_nobody_to_ask t_review_is_recorded_from_the_report \
-         t_every_reviewer_must_end_approved t_a_new_whole_review_replaces_an_old_one t_two_reviewers_check_overlapping_fixes t_code_removed_and_put_back_is_read_again t_a_rejected_point_is_no_place_to_start t_tests_and_proof t_push_waits_for_the_three_facts \
+         t_every_reviewer_must_end_approved t_a_new_whole_review_replaces_an_old_one t_two_reviewers_check_overlapping_fixes t_a_review_while_the_builder_works_on t_an_approval_of_older_code_clears_nothing_newer t_a_review_lands_on_the_branch_it_read t_code_removed_and_put_back_is_read_again t_a_rejected_point_is_no_place_to_start t_tests_and_proof t_push_waits_for_the_three_facts \
          t_a_person_may_accept_what_is_open t_the_record_is_not_written_by_hand t_reviewers_and_the_tester_change_nothing \
-         t_a_branch_from_an_earlier_exloom t_notes_reach_the_pull_request t_work_in_another_folder t_a_project_that_ignores_the_claude_folder t_the_main_line_merged_into_the_branch t_a_later_request t_the_work_never_waits_for_a_click t_only_what_the_principles_list; do run "$t"; done
+         t_a_branch_from_an_earlier_exloom t_notes_reach_the_pull_request t_work_in_another_folder t_two_sessions_on_one_repository t_a_brief_in_its_own_folder_is_approved_from_here t_new_work_asks_once_where_it_is_built t_a_project_that_ignores_the_claude_folder t_the_main_line_merged_into_the_branch t_a_later_request t_the_work_never_waits_for_a_click t_only_what_the_principles_list; do run "$t"; done
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

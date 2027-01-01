@@ -17,8 +17,8 @@ show() {
 }
 
 said_to_record() {
-  local g said text by
-  g="$(git rev-parse --git-common-dir)"; said=""; [[ -f "$g/exloom/said" ]] && said="$(tr -d '\r' < "$g/exloom/said")"
+  local g f said text by
+  g="$(git rev-parse --git-common-dir)"; said=""; f="$g/exloom/$(xl_said "${CLAUDE_CODE_SESSION_ID:-}")"; [[ -f "$f" ]] && said="$(tr -d '\r' < "$f")"
   text="$(printf '%s\n' "$said" | xl_rows said text | sed -E 's#^/?exloom(:exloom)?[[:space:]]*##')"
   by="$(printf '%s\n' "$said" | xl_rows said by)"
   [[ -n "${text// /}" && "$text" != "$(xl_record "$b" disk | xl_rows request text | tail -1)" ]] && xl_append "$b" fact request text "$text" by "${by:-a person}"
@@ -27,6 +27,11 @@ said_to_record() {
 
 case "${1:-status}" in
   start)
+    if [[ "$b" != HEAD ]] && exloom_is_protected_branch "$b"; then
+      printf 'branch\t%s; work happens on a branch of its own\n' "$b"
+      xl_no_person && printf 'person\tnobody is here to ask\n' || printf 'ask\tWhere should this be built?\n'
+      exit 0
+    fi
     on_branch
     x="$(git rev-parse --git-common-dir)/info/exclude"; mkdir -p "$(dirname "$x")" 2>/dev/null
     grep -qxF '.claude/exloom-notes.md' "$x" 2>/dev/null || printf '.claude/exloom-notes.md\n' >> "$x"
