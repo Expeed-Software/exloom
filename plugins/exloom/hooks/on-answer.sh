@@ -24,7 +24,7 @@ for q in (d.get("tool_input") or {}).get("questions") or []:
 }
 
 about() {
-  local q="$1" b w p t found=""
+  local q="$1" b w p t h found=""
   if [[ "$q" == "Approve brief "*"?" ]]; then
     p="${q#Approve brief }"; p="${p%\?}"
     while IFS=$'\t' read -r w b; do
@@ -35,7 +35,7 @@ about() {
     [[ "$(printf '%s' "$found" | wc -l)" -eq 1 ]] || return 1
     IFS=$'\t' read -r w b <<< "$found"
     [[ ! -f "$p" || "$(git hash-object -- "$p")" == "$(git -C "$w" hash-object -- "$p" 2>/dev/null)" ]] \
-      || exloom_is_protected_branch "$(git rev-parse --abbrev-ref HEAD)" || return 1
+      || { h="$(git symbolic-ref --short -q HEAD)" && exloom_is_protected_branch "$h"; } || return 1
     printf 'brief\t%s\t%s\t%s\t%s\n' "$b" "$w" "$p" "$(git -C "$w" hash-object -- "$p" 2>/dev/null)"
   elif [[ "$q" == "Push branch "*" although "*"?" ]]; then
     b="${q#Push branch }"; b="${b%% although *}"; t="${q#* although }"; t="${t%\?}"

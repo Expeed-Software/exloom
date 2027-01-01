@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 XL_IN=""; if [[ -p /dev/stdin || ! -t 0 ]]; then IFS= read -r -d '' XL_IN || true; fi
-[[ "$XL_IN" == *exloom* || "$XL_IN" == *CLAUDE_CODE_ENTRYPOINT* || "$XL_IN" == *CLAUDE_CODE_SESSION_ID=* ]] || exit 0
+[[ "$XL_IN" == *exloom* || "$XL_IN" == *CLAUDE_CODE_ENTRYPOINT* || "$XL_IN" == *CLAUDE_CODE_SESSION_ID* ]] || exit 0
 _d="${BASH_SOURCE[0]%[/\\]*}"; [[ "$_d" == "${BASH_SOURCE[0]}" ]] && _d=.
 . "$_d/lib.sh" 2>/dev/null || exit 0
 tool="$(xl_in tool_name)"; who="$(xl_in agent_type)"
@@ -18,7 +18,7 @@ if [[ "$tool" != Bash ]]; then
 fi
 
 cmd="$(xl_in tool_input.command)"; [[ -n "$cmd" ]] || exit 0
-if printf '%s' "$cmd" | grep -Eq 'CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SESSION_ID=|(bash|sh|source|\.)[[:space:]][^;|&]*hooks[/\\](on-answer|on-agent-stop|on-prompt)\.sh'; then
+if printf '%s' "$cmd" | sed -E 's/\$(CLAUDE_CODE_SESSION_ID([^A-Za-z0-9_]|$)|\{CLAUDE_CODE_SESSION_ID\})/\2/g; s/printenv CLAUDE_CODE_SESSION_ID//g' | grep -Eq 'CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SESSION_ID|(bash|sh|source|\.)[[:space:]][^;|&]*hooks[/\\](on-answer|on-agent-stop|on-prompt)\.sh'; then
   echo "exloom: the record is written from what happened in this session. A command may not run exloom's recorders or say that nobody is here or that it is another session." >&2; exit 2
 fi
 if printf '%s' "$cmd" | grep -Eq "$REC"; then

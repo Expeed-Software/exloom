@@ -304,6 +304,10 @@ t_the_record_is_not_written_by_hand() {
   is "$(g tool_name=Bash "tool_input={\"command\":\"cd .claude/exloom && echo x >> feature/x.jsonl\"}")" 2 "from inside the folder refused"
   is "$(g tool_name=Bash "tool_input={\"command\":\"CLAUDE_CODE_ENTRYPOINT=sdk-cli bash $XL stand-in\"}")" 2 "pretending nobody is here refused"
   is "$(g tool_name=Bash "tool_input={\"command\":\"CLAUDE_CODE_SESSION_ID=other bash $XL start\"}")" 2 "pretending to be another session refused"
+  for c in "read NAME <<< other" "printf -v NAME other" "export 'NAME'=other" ': ${NAME:=other}'; do
+    is "$(g tool_name=Bash "tool_input={\"command\":\"${c//NAME/CLAUDE_CODE_SESSION_ID}; bash $XL start\"}")" 2 "and so is setting it another way: $c"
+  done
+  is "$(g tool_name=Bash 'tool_input={"command":"echo ${CLAUDE_CODE_SESSION_ID} $CLAUDE_CODE_SESSION_ID"}')" 0 "using its value passes"
   is "$(g tool_name=Bash "tool_input={\"command\":\"printenv CLAUDE_CODE_SESSION_ID\"}")" 0 "reading the session passes"
   is "$(g tool_name=Bash "tool_input={\"command\":\"echo '{}' | bash $H/on-agent-stop.sh\"}")" 2 "running a recorder refused"
   is "$(g tool_name=Write "tool_input={\"file_path\":\"$PWD/.git/exloom/said\",\"content\":\"x\"}")" 2 "what the developer said is not written by hand"
@@ -378,6 +382,8 @@ t_a_brief_in_its_own_folder_is_approved_from_here() {
   has "$(ask PreToolUse q3 "Approve brief docs/v.md?")" "exloom:" "another file at that path here: the click is not sent elsewhere"
   rm docs/v.md; git switch -q main; mkdir -p docs; printf 'the old brief\n' > docs/v.md
   hasnt "$(ask PreToolUse q4 "Approve brief docs/v.md?")" "exloom:" "the main line may hold the older text of the brief being changed"
+  git switch -q --detach
+  has "$(ask PreToolUse q5 "Approve brief docs/v.md?")" "exloom:" "with no branch checked out, another file at that path is not taken for the main line's"
   rm docs/v.md; git switch -q feature/x
   n2="$RANDOM"; git worktree add -q "../u$n2" -b feature/u feature/v
   ( cd "../u$n2" && bash "$XL" brief docs/v.md >/dev/null )
