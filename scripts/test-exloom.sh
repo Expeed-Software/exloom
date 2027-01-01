@@ -177,6 +177,33 @@ PROOF: PROVED")" "not the tip" "the tests still count only for the newest commit
   has "$(review r2 "$b" "$(git rev-parse main~1)" all APPROVED)" "not on a checked-out branch exloom works on" "a commit of the main line is no review of this branch"
 }
 
+t_an_approval_of_older_code_clears_nothing_newer() {
+  say "/exloom fix the total"; bash "$XL" start >/dev/null
+  b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"
+  printf 'three\n' >> app.txt; git commit -q -am "sign-in"; t2="$(git rev-parse HEAD)"
+  review r1 "$b" "$t2" all APPROVED >/dev/null
+  AGENT=exloom:security-reviewer review s1 "$b" "$t2" security CHANGES >/dev/null
+  has "$(AGENT=exloom:security-reviewer review s2 "$b" "$t" security APPROVED)" "as it is now" "a security approval of older code goes back"
+  has "$(review a1 "$b" "$t" docs APPROVED)" "as it is now" "so does an area's"
+  has "$(fact reviewed)" "open	the review left problems open" "the newer rejection stands"
+  printf 'four\n' >> app.txt; git commit -q -am "next"
+  is "$(AGENT=exloom:security-reviewer review s3 "$b" "$t2" security CHANGES)" "" "problems found in older code are always taken"
+}
+
+t_a_review_lands_on_the_branch_it_read() {
+  say "/exloom fix the total"; bash "$XL" start >/dev/null
+  b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"; n="$RANDOM"
+  git worktree add -q "../s$n" -b feature/a-stacked && git worktree add -q "../z$n" -b feature/z main
+  ( cd "../s$n" && say "/exloom build on it" && bash "$XL" start >/dev/null && printf 'y\n' > y.txt && git add y.txt && git commit -q -m y )
+  printf 'three\n' >> app.txt; git commit -q -am "the next slice"
+  has "$(cd "../z$n" && review r1 "$b" "$t" all CHANGES)" "not on a checked-out branch" "a commit of two branches, read from neither, goes back"
+  review r1 "$b" "$t" all CHANGES >/dev/null
+  has "$(cat .claude/exloom/feature/x.jsonl)" '"fact":"review"' "the branch of this folder gets its review"
+  hasnt "$(cat "../s$n/.claude/exloom/feature/a-stacked.jsonl")" '"fact":"review"' "the branch stacked on it does not"
+  ( cd "../z$n" && review r1 "$t" "$(git rev-parse feature/x)" all CHANGES >/dev/null )
+  is "$(grep -c '"fact":"review"' .claude/exloom/feature/x.jsonl)" 2 "read from another folder, it still reaches the one branch it can be"
+}
+
 t_a_new_whole_review_replaces_an_old_one() {
   b="$(git merge-base HEAD main)"; t="$(git rev-parse HEAD)"
   review r1 "$b" "$t" all CHANGES >/dev/null
@@ -381,7 +408,7 @@ t_only_what_the_principles_list() {
 }
 
 for t in t_request_is_the_approval t_work_needs_its_own_branch t_brief_needs_a_click t_nobody_to_ask t_review_is_recorded_from_the_report \
-         t_every_reviewer_must_end_approved t_a_new_whole_review_replaces_an_old_one t_two_reviewers_check_overlapping_fixes t_a_review_while_the_builder_works_on t_code_removed_and_put_back_is_read_again t_a_rejected_point_is_no_place_to_start t_tests_and_proof t_push_waits_for_the_three_facts \
+         t_every_reviewer_must_end_approved t_a_new_whole_review_replaces_an_old_one t_two_reviewers_check_overlapping_fixes t_a_review_while_the_builder_works_on t_an_approval_of_older_code_clears_nothing_newer t_a_review_lands_on_the_branch_it_read t_code_removed_and_put_back_is_read_again t_a_rejected_point_is_no_place_to_start t_tests_and_proof t_push_waits_for_the_three_facts \
          t_a_person_may_accept_what_is_open t_the_record_is_not_written_by_hand t_reviewers_and_the_tester_change_nothing \
          t_a_branch_from_an_earlier_exloom t_notes_reach_the_pull_request t_work_in_another_folder t_a_project_that_ignores_the_claude_folder t_the_main_line_merged_into_the_branch t_a_later_request t_the_work_never_waits_for_a_click t_only_what_the_principles_list; do run "$t"; done
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
